@@ -8,4 +8,4 @@ moving units, burning battles, pulsing fronts, day/night terminator option.
 Persian RTL first, English second; numbers and names localized; no vertical text; creator corner
 discreet. Beginner path: pick country → guided first orders on the map → first war/peace tutorial
 in-context, at most three main choices per card, advanced options folded.
-Screenshots fa/en desktop+mobile are evidence for every stage; Amin visual gate after stage 09.
+Screenshots fa/en desktop+mobile are evidence for every stage; Amin visual gate after stage 03.
