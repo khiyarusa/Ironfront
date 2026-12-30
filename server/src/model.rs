@@ -70,26 +70,33 @@ pub struct CountryPublic {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
-pub enum UnitKind { Infantry, Armor, Artillery, Air }
+pub enum UnitKind { Infantry, Armor, Artillery, Air, Navy, Missile }
 
 impl UnitKind {
     pub fn speed_km(&self) -> f64 {
-        match self { UnitKind::Infantry => 230.0, UnitKind::Armor => 340.0, UnitKind::Artillery => 190.0, UnitKind::Air => 950.0 }
+        match self {
+            UnitKind::Infantry => 230.0, UnitKind::Armor => 340.0, UnitKind::Artillery => 190.0,
+            UnitKind::Air => 950.0, UnitKind::Navy => 520.0, UnitKind::Missile => 0.0,
+        }
     }
     pub fn is_air(&self) -> bool { matches!(self, UnitKind::Air) }
+    pub fn is_naval(&self) -> bool { matches!(self, UnitKind::Navy) }
+    pub fn is_missile(&self) -> bool { matches!(self, UnitKind::Missile) }
     pub fn recruit_cost(&self) -> (f64, f64) {
         match self {
             UnitKind::Infantry => (220.0, 900.0),
             UnitKind::Armor => (620.0, 1400.0),
             UnitKind::Artillery => (380.0, 700.0),
             UnitKind::Air => (900.0, 500.0),
+            UnitKind::Navy => (1100.0, 600.0),
+            UnitKind::Missile => (1400.0, 300.0),
         }
     }
     pub fn recruit_ticks(&self) -> u32 {
-        match self { UnitKind::Infantry => 5, UnitKind::Armor => 8, UnitKind::Artillery => 6, UnitKind::Air => 10 }
+        match self { UnitKind::Infantry => 5, UnitKind::Armor => 8, UnitKind::Artillery => 6, UnitKind::Air => 10, UnitKind::Navy => 12, UnitKind::Missile => 14 }
     }
     pub fn power(&self) -> f32 {
-        match self { UnitKind::Infantry => 10.0, UnitKind::Armor => 19.0, UnitKind::Artillery => 15.0, UnitKind::Air => 24.0 }
+        match self { UnitKind::Infantry => 10.0, UnitKind::Armor => 19.0, UnitKind::Artillery => 15.0, UnitKind::Air => 24.0, UnitKind::Navy => 22.0, UnitKind::Missile => 20.0 }
     }
 }
 
@@ -117,6 +124,9 @@ pub struct Unit {
     /// Army/front stance: hold, advance, push, fallback, reserve.
     #[serde(default = "default_stance")]
     pub stance: String,
+    /// Naval/air mission: bombing, superiority, patrol, blockade.
+    #[serde(default)]
+    pub mission: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -135,6 +145,8 @@ pub struct UnitView {
     pub target: Option<Pid>,
     #[serde(default = "default_stance")]
     pub stance: String,
+    #[serde(default)]
+    pub mission: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -204,6 +216,27 @@ pub struct Pocket {
     /// Supply ring 0..100, shrinks while closed.
     pub ring: f32,
     pub closed: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Strike {
+    pub id: u64,
+    pub tick: u64,
+    pub pid: Pid,
+    pub owner: Cid,
+    pub kind: String,
+    pub damage: f32,
+    pub intercepted: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct StraitStatus {
+    pub id: String,
+    pub name: String,
+    pub fa: String,
+    pub lon: f32,
+    pub lat: f32,
+    pub blocked_by: Option<Cid>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -348,6 +381,12 @@ pub enum Order {
         #[serde(default)]
         execute_tick: Option<u64>,
     },
+    /// Air wing mission: kind = superiority | bombing.
+    AirMission { unit_id: u64, target: Pid, kind: String },
+    /// Naval mission: kind = patrol | blockade.
+    NavalMission { unit_id: u64, target: Pid, kind: String },
+    /// Missile battery launch at an enemy province.
+    LaunchMissile { unit_id: u64, target: Pid },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -387,6 +426,10 @@ pub struct GameState {
     pub next_army_id: u64,
     #[serde(default)]
     pub next_plan_id: u64,
+    #[serde(default)]
+    pub strikes: Vec<Strike>,
+    #[serde(default)]
+    pub next_strike_id: u64,
 }
 
 /// Last-known enemy contact kept for a viewer after the unit leaves sensor range.
@@ -433,6 +476,10 @@ pub struct PlayerView {
     pub frontlines: Vec<FrontlineView>,
     #[serde(default)]
     pub pockets: Vec<Pocket>,
+    #[serde(default)]
+    pub strikes: Vec<Strike>,
+    #[serde(default)]
+    pub straits: Vec<StraitStatus>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -467,5 +514,7 @@ pub enum DeltaOp {
     SetPlans { plans: Vec<BattlePlan> },
     SetFrontlines { frontlines: Vec<FrontlineView> },
     SetPockets { pockets: Vec<Pocket> },
+    SetStrikes { strikes: Vec<Strike> },
+    SetStraits { straits: Vec<StraitStatus> },
     SetFinished { finished: bool },
 }

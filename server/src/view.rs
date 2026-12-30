@@ -128,6 +128,8 @@ impl GameState {
             p
         }).unwrap_or_default();
         let frontlines = self.compute_frontlines(world, viewer);
+        let strikes = self.visible_strikes(world, viewer);
+        let straits = self.strait_status(world, viewer);
         let mut pockets: Vec<Pocket> = if spectator || viewer.is_none() {
             Vec::new()
         } else {
@@ -164,6 +166,8 @@ impl GameState {
             plans,
             frontlines,
             pockets,
+            strikes,
+            straits,
         }
     }
 }
@@ -184,6 +188,7 @@ impl Unit {
             state: self.state.clone(),
             target: if friendly { self.target } else { None },
             stance: self.stance.clone(),
+            mission: if friendly { self.mission.clone() } else { None },
         }
     }
 }
@@ -244,6 +249,8 @@ pub fn diff_views(old: &PlayerView, new: &PlayerView) -> Vec<DeltaOp> {
     if old.plans != new.plans { ops.push(DeltaOp::SetPlans { plans: new.plans.clone() }); }
     if old.frontlines != new.frontlines { ops.push(DeltaOp::SetFrontlines { frontlines: new.frontlines.clone() }); }
     if old.pockets != new.pockets { ops.push(DeltaOp::SetPockets { pockets: new.pockets.clone() }); }
+    if old.strikes != new.strikes { ops.push(DeltaOp::SetStrikes { strikes: new.strikes.clone() }); }
+    if old.straits != new.straits { ops.push(DeltaOp::SetStraits { straits: new.straits.clone() }); }
     if old.finished != new.finished { ops.push(DeltaOp::SetFinished { finished: new.finished }); }
     ops
 }
@@ -293,6 +300,8 @@ pub fn apply_delta(view: &mut PlayerView, delta: &StateDelta) {
             DeltaOp::SetPlans { plans } => view.plans = plans.clone(),
             DeltaOp::SetFrontlines { frontlines } => view.frontlines = frontlines.clone(),
             DeltaOp::SetPockets { pockets } => view.pockets = pockets.clone(),
+            DeltaOp::SetStrikes { strikes } => view.strikes = strikes.clone(),
+            DeltaOp::SetStraits { straits } => view.straits = straits.clone(),
             DeltaOp::SetFinished { finished } => view.finished = *finished,
         }
     }
