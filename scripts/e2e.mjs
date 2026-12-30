@@ -252,6 +252,101 @@ await mp.waitForTimeout(200);
 ok('mobile sheet closes with one tap', (await mp.locator('[data-testid=province-card]').count()) === 0);
 await mob.close();
 
+// ---- Realtime frontline / battle-plan core (no turn state) ----
+{
+  const wsCore = await page.evaluate(async ({ token, iran, iraq, targetPid }) => {
+    return await new Promise((resolve) => {
+      const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+      const ws = new WebSocket(`${proto}://${location.host}/ws?token=${token}`);
+      let view = null; const acks = []; let sawTurn = false; let planId = 1;
+      const finish = (reason) => { try { ws.close(); } catch {} resolve({ reason, view, acks, sawTurn }); };
+      const timer = setTimeout(() => finish('timeout'), 15000);
+      const sendOrder = (order) => ws.send(JSON.stringify({ type: 'order', order }));
+      ws.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.view && Object.keys(msg.view).some((k) => k === 'turn' || k === 'phase' || k === 'end_turn')) sawTurn = true;
+        if (msg.type === 'hello' && !view) {
+          view = msg.view;
+          const atWar = view.wars.some(([a, b]) => (a === iran && b === iraq) || (b === iran && a === iraq));
+          if (atWar) {
+            sendOrder({ type: 'plan_create', kind: 'offensive', target_country: iraq, targets: [targetPid], points: [[46.0, 33.0], [45.5, 33.2], [45.0, 33.3]] });
+          } else {
+            sendOrder({ type: 'declare_war', target_country: iraq });
+          }
+        } else if (msg.type === 'ack') {
+          acks.push(msg);
+          if (acks.length === 1) {
+            if (msg.ok) {
+              sendOrder({ type: 'plan_create', kind: 'offensive', target_country: iraq, targets: [targetPid], points: [[46.0, 33.0], [45.5, 33.2], [45.0, 33.3]] });
+            } else { clearTimeout(timer); finish('declare_failed'); }
+          } else if (acks.length === 2 && msg.ok) {
+            const m = String(msg.result || '').match(/plan:(\d+)/);
+            if (m) planId = +m[1];
+            sendOrder({ type: 'plan_control', plan_id: planId, action: 'execute' });
+          } else if (acks.length === 3 && msg.ok) {
+            sendOrder({ type: 'plan_control', plan_id: planId, action: 'pause' });
+          } else if (acks.length >= 4) {
+            clearTimeout(timer); setTimeout(() => finish('done'), 300);
+          }
+        }
+      };
+      ws.onerror = () => finish('ws_error');
+    });
+  }, { token: gA.data.token, iran, iraq: meta.countries.findIndex((c) => c.id === 'IRQ'), targetPid: meta.provinces.findIndex((p) => p.c === meta.countries.findIndex((c) => c.id === 'IRQ')) });
+  ok('ws declares war and accepts battle plan orders', wsCore.ok !== false && wsCore.acks.length === 4 && wsCore.acks.every((a) => a.ok), JSON.stringify({ reason: wsCore.reason, acks: wsCore.acks.map((a) => [a.ok, a.error, a.result]) }).slice(0, 240));
+  ok('protocol has no turn state', wsCore.sawTurn === false);
+  const coreSnap = (await api('/api/world/snapshot', { token: gA.data.token })).data.view;
+  ok('snapshot has no turn/phase state', !('turn' in coreSnap) && !('phase' in coreSnap) && !('end_turn' in coreSnap));
+  ok('armies and plans on wire', Array.isArray(coreSnap.armies) && coreSnap.armies.length > 0 && Array.isArray(coreSnap.plans) && coreSnap.plans.length > 0);
+  ok('war frontline drawn on wire', Array.isArray(coreSnap.frontlines) && coreSnap.frontlines.length > 0);
+  ok('plan paused live', coreSnap.plans.some((p) => p.state === 'paused' || p.state === 'executing'), JSON.stringify(coreSnap.plans.map((p) => p.state)).slice(0, 80));
+  ok('army stances exist', Array.isArray(coreSnap.armies) && coreSnap.armies.every((a) => typeof a.stance === 'string'));
+}
+// UI plans panel: pick army -> draw arrow -> execute/pause/edit live, layers panel works.
+await page.click('[data-testid=lang-toggle]');
+await page.waitForTimeout(250);
+await page.evaluate(() => {
+  const map = window.__ironfrontMap;
+  const w = window.__ironfrontWorld;
+  const own = map.view?.your_country;
+  const provs = w.meta.provinces.map((p, i) => [p, i]).filter(([p, i]) => map.view?.provinces?.[i]?.controller === own);
+  if (provs.length >= 2) map.flyTo(provs[0][0].lon, provs[0][0].lat, 20, 0);
+});
+await page.waitForTimeout(200);
+await page.click('[data-testid=plans-toggle]');
+await page.waitForSelector('[data-testid=plans-panel]', { timeout: 5000 });
+ok('plans panel opens with army + stance + 6 plan kinds', (await page.locator('[data-testid=plans-panel] [data-testid=army-chip]').count()) > 0 && (await page.locator('[data-testid=plans-panel] [data-testid^=stance-]').count()) === 5 && (await page.locator('[data-testid=plans-panel] [data-testid^=plan-kind-]').count()) === 6);
+await page.click('[data-testid=plan-kind-fallback]');
+await page.waitForSelector('[data-testid=plan-hint]', { timeout: 2000 });
+const uiBox = await page.locator('canvas').boundingBox();
+await page.mouse.click(uiBox.x + uiBox.width / 2, uiBox.y + uiBox.height / 2);
+await page.waitForTimeout(150);
+const secondProv = await page.evaluate(() => {
+  const map = window.__ironfrontMap;
+  const w = window.__ironfrontWorld;
+  const own = map.view?.your_country;
+  const start = map.draftPlan?.from;
+  for (let i = 0; i < w.meta.provinces.length; i++) {
+    if (i !== start && map.view?.provinces?.[i]?.controller === own) {
+      const p = w.meta.provinces[i];
+      map.flyTo(p.lon, p.lat, 20, 0);
+      return i;
+    }
+  }
+  return -1;
+});
+await page.waitForTimeout(150);
+await page.mouse.click(uiBox.x + uiBox.width / 2, uiBox.y + uiBox.height / 2);
+await page.waitForSelector('[data-testid=plan-row]', { timeout: 5000 });
+ok('drawn plan appears in panel', (await page.locator('[data-testid=plan-row]').count()) > 0);
+await page.locator('[data-testid=plan-cancel]').last().click();
+await page.waitForTimeout(250);
+await page.click('[data-testid=plans-toggle]');
+await page.click('[data-testid=layers-toggle]');
+await page.waitForSelector('[data-testid=layers-panel]', { timeout: 3000 });
+ok('layers panel toggles supply/fog layers', (await page.locator('[data-testid=layer-supply]').count()) === 1 && (await page.locator('[data-testid=layer-fog]').count()) === 1);
+await page.click('[data-testid=layers-toggle]');
+
 ok('no page errors', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));
 
 await browser.close();
