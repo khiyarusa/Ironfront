@@ -70,6 +70,11 @@ impl GameState {
             controlled,
             at_war,
             ai_personality: c.ai_personality.clone(),
+            tech_industry: c.tech_industry,
+            tech_arms: c.tech_arms,
+            tech_logistics: c.tech_logistics,
+            war_weariness: (c.war_weariness * 10.0).round() / 10.0,
+            refugees: (c.refugees * 10.0).round() / 10.0,
         }
     }
 

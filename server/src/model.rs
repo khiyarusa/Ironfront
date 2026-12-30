@@ -52,6 +52,16 @@ pub struct CountryState {
     pub sanctioned_by: Vec<Cid>,
     #[serde(default)]
     pub ai_personality: String,
+    #[serde(default)]
+    pub tech_industry: u8,
+    #[serde(default)]
+    pub tech_arms: u8,
+    #[serde(default)]
+    pub tech_logistics: u8,
+    #[serde(default)]
+    pub war_weariness: f32,
+    #[serde(default)]
+    pub refugees: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -66,6 +76,16 @@ pub struct CountryPublic {
     pub at_war: bool,
     #[serde(default)]
     pub ai_personality: String,
+    #[serde(default)]
+    pub tech_industry: u8,
+    #[serde(default)]
+    pub tech_arms: u8,
+    #[serde(default)]
+    pub tech_logistics: u8,
+    #[serde(default)]
+    pub war_weariness: f32,
+    #[serde(default)]
+    pub refugees: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -381,6 +401,8 @@ pub enum Order {
         #[serde(default)]
         execute_tick: Option<u64>,
     },
+    /// Start small tech tree research: branch = industry | arms | logistics.
+    Research { branch: String },
     /// Air wing mission: kind = superiority | bombing.
     AirMission { unit_id: u64, target: Pid, kind: String },
     /// Naval mission: kind = patrol | blockade.

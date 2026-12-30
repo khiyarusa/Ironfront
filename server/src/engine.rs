@@ -116,6 +116,8 @@ pub fn initialize_game(
             queues: Vec::new(),
             sanctioned_by: Vec::new(),
             ai_personality: if is_picked { "player".to_string() } else { ai_personality_for(seed, cid) },
+            tech_industry: 0, tech_arms: 0, tech_logistics: 0,
+            war_weariness: 0.0, refugees: 0.0,
         });
         let _ = c;
     }
@@ -608,6 +610,7 @@ impl GameState {
         self.tick_air(world);
         self.tick_navy(world);
         self.tick_control();
+        self.tick_weariness(world);
         self.update_pockets(world);
         if self.tick % 8 == 0 { self.settle_economy(world); }
         self.tick_queues(world);
@@ -993,7 +996,8 @@ impl GameState {
             }
             let mut moved = 0.0_f64;
             let supply_factor = 0.55 + 0.45 * ((u.supply / 100.0).clamp(0.15, 1.0) as f64);
-            let step_km = u.kind.speed_km() * (0.65 + 0.35 * ((u.morale / 100.0).clamp(0.2, 1.0) as f64)) * supply_factor;
+            let tech_log = self.countries.get(u.owner as usize).map(|c| c.tech_logistics as f64).unwrap_or(0.0);
+            let step_km = u.kind.speed_km() * (0.65 + 0.35 * ((u.morale / 100.0).clamp(0.2, 1.0) as f64)) * supply_factor * (1.0 + tech_log * 0.035);
             let mut guard = 0;
             while u.route_idx + 1 < u.route.len() && guard < 64 {
                 guard += 1;
@@ -1040,16 +1044,19 @@ impl GameState {
         let supplied = self.supplied_provinces(world);
         let nprov = self.provinces.len();
         for (pid, p) in self.provinces.iter_mut().enumerate() {
+            let ctrl_tech = self.countries.get(p.controller as usize).map(|c| c.tech_logistics as f32).unwrap_or(0.0);
             if supplied[pid] {
-                p.supply = (p.supply + 22.0 + p.infra * 0.6).min(100.0);
+                p.supply = (p.supply + 22.0 + p.infra * 0.6 + ctrl_tech * 1.2).min(100.0);
             } else {
                 p.supply = (p.supply - 16.0).max(0.0);
             }
         }
+        let unit_tech: HashMap<Cid, f32> = self.countries.iter().map(|c| (c.cid, c.tech_logistics as f32)).collect();
         for u in self.units.values_mut() {
             let pid = u.location as usize;
             if pid < nprov && supplied[pid] {
-                u.supply = (u.supply + 20.0).min(100.0);
+                let tl = unit_tech.get(&u.owner).copied().unwrap_or(0.0);
+                u.supply = (u.supply + 20.0 + tl * 2.4).min(100.0);
             } else {
                 u.supply = (u.supply - 14.0).max(0.0);
                 if u.supply < 30.0 {
@@ -1206,6 +1213,13 @@ impl GameState {
         }
     }
 
+    pub fn country_combat_factor(&self, cid: Cid) -> f32 {
+        let c = &self.countries[cid as usize];
+        let tech = 1.0 + c.tech_arms as f32 * 0.05;
+        let weary = (1.0 - c.war_weariness / 300.0).clamp(0.60, 1.0);
+        tech * weary
+    }
+
     fn terrain_defense(world: &World, pid: usize) -> f32 {
         match world.meta.provinces[pid].terrain.as_str() {
             "mountain" => 1.45, "plateau" => 1.25, "jungle" => 1.30, "marsh" => 1.15,
@@ -1266,6 +1280,7 @@ impl GameState {
                 let stance_mult = match u.stance.as_str() { "push" => 1.25, "advance" => 1.10, "hold" => 0.92, _ => 1.0 };
                 (u.strength / 100.0).max(0.05) * (u.morale / 100.0).max(0.15) * u.kind.power()
                     * (0.5 + 0.5 * (u.supply / 100.0).clamp(0.2, 1.0)) * stance_mult * self.plan_bonus_for(u.owner, pid)
+                    * self.country_combat_factor(u.owner)
             }).sum();
             let jitter = self.deterministic_jitter(pid);
             if defender_ids.is_empty() {
@@ -1326,6 +1341,7 @@ impl GameState {
                 let stance_mult = match u.stance.as_str() { "hold" => 1.20, "push" => 1.10, "fallback" => 0.9, "reserve" => 0.8, _ => 1.0 };
                 (u.strength / 100.0).max(0.05) * (u.morale / 100.0).max(0.15) * u.kind.power()
                     * (0.5 + 0.5 * (u.supply / 100.0).clamp(0.2, 1.0)) * stance_mult
+                    * self.country_combat_factor(u.owner)
             }).sum::<f32>() * defense_mult;
             let att_eff = attacker_power * jitter;
             let def_eff = defender_power / jitter.max(0.5);
@@ -1457,6 +1473,41 @@ impl GameState {
         }
     }
 
+    /// War weariness, refugees from occupied provinces, population/manpower pressure.
+    fn tick_weariness(&mut self, world: &World) {
+        let n = self.countries.len();
+        let mut at_war = vec![false; n];
+        for &(a, b) in &self.wars {
+            if (a as usize) < n { at_war[a as usize] = true; }
+            if (b as usize) < n { at_war[b as usize] = true; }
+        }
+        let mut occupied_pops = vec![0.0f64; n];
+        for (pid, p) in self.provinces.iter().enumerate() {
+            if p.owner != p.controller && (p.owner as usize) < n {
+                occupied_pops[p.owner as usize] += world.meta.provinces[pid].pop;
+            }
+        }
+        let mut high_weary_owners: Vec<Cid> = Vec::new();
+        for cid in 0..n {
+            if !self.countries[cid].alive { continue; }
+            let c = &mut self.countries[cid];
+            if at_war[cid] {
+                c.war_weariness = (c.war_weariness + 0.09 + ((occupied_pops[cid] / 1_000_000.0).min(2.0) * 0.02) as f32).min(100.0);
+            } else {
+                c.war_weariness = (c.war_weariness - 0.14).max(0.0);
+            }
+            if occupied_pops[cid] > 0.0 {
+                c.refugees += (occupied_pops[cid] / 1_000_000.0) * 0.04;
+            }
+            if c.war_weariness > 70.0 { high_weary_owners.push(cid as Cid); }
+        }
+        for u in self.units.values_mut() {
+            if high_weary_owners.contains(&u.owner) {
+                u.morale = (u.morale - 0.15).max(5.0);
+            }
+        }
+    }
+
     fn settle_economy(&mut self, world: &World) {
         let ncountry = self.countries.len();
         let mut pop = vec![0.0f64; ncountry];
@@ -1464,6 +1515,10 @@ impl GameState {
         let mut res_oil = vec![0.0f64; ncountry];
         let mut res_food = vec![0.0f64; ncountry];
         let mut occupied = vec![0u32; ncountry];
+        let mut refineries = vec![0u32; ncountry];
+        let mut farms = vec![0u32; ncountry];
+        let mut recruiting = vec![0u32; ncountry];
+        let mut airbases = vec![0u32; ncountry];
         for (pid, p) in self.provinces.iter().enumerate() {
             let c = p.controller as usize;
             if c >= ncountry { continue; }
@@ -1472,6 +1527,10 @@ impl GameState {
             industry[c] += p.industry as f64 + p.factory as f64 * 6.0;
             res_oil[c] += m.res.oil;
             res_food[c] += m.res.food;
+            refineries[c] += p.refinery as u32;
+            farms[c] += p.farm as u32;
+            recruiting[c] += p.recruitment as u32;
+            airbases[c] += p.airbase as u32;
             if p.owner != p.controller { occupied[c] += 1; }
         }
         let mut unit_counts = vec![0u32; ncountry];
@@ -1488,13 +1547,18 @@ impl GameState {
             let sanctions = self.countries[cid].sanctioned_by.len() as f64;
             let trade_factor = (1.0 - 0.16 * sanctions).max(0.25);
             let at_war = self.wars.iter().any(|&(a, b)| a as usize == cid || b as usize == cid);
+            let weariness = self.countries[cid].war_weariness as f64;
+            let tech_ind = 1.0 + self.countries[cid].tech_industry as f64 * 0.06;
             let tax = (pop[cid] / 1_000_000.0) * 0.42 * trade_factor
-                + industry[cid] * 0.11 * trade_factor
+                + industry[cid] * 0.11 * trade_factor * tech_ind
                 + if at_war { 0.0 } else { 2.5 };
             let upkeep = unit_counts[cid] as f64 * 0.65 + occupied[cid] as f64 * 0.8;
-            let oil_gain = res_oil[cid] * 0.045 + 0.4 - fuel_units[cid] as f64 * 0.28;
-            let food_gain = res_food[cid] * 0.05 + 0.5 - (unit_counts[cid] as f64 * 0.05);
-            let mp_gain = (pop[cid] / 1_000_000.0) * if at_war { 0.22 } else { 0.34 } * (1.0 - self.countries[cid].sanctioned_by.len() as f64 * 0.05).max(0.5);
+            let oil_gain = res_oil[cid] * 0.045 + 0.4 + refineries[cid] as f64 * 0.55 - fuel_units[cid] as f64 * 0.28;
+            let food_gain = res_food[cid] * 0.05 + 0.5 + farms[cid] as f64 * 0.42 - (unit_counts[cid] as f64 * 0.05);
+            let mp_gain = (pop[cid] / 1_000_000.0) * if at_war { 0.22 } else { 0.34 }
+                * (1.0 - self.countries[cid].sanctioned_by.len() as f64 * 0.05).max(0.5)
+                * (1.0 - weariness / 220.0).max(0.35)
+                * (1.0 + recruiting[cid] as f64 * 0.035 + airbases[cid] as f64 * 0.01);
             let c = &mut self.countries[cid];
             c.money = (c.money + tax - upkeep).max(0.0);
             c.oil = (c.oil + oil_gain).max(0.0);
@@ -1519,6 +1583,20 @@ impl GameState {
                 }
             }
             for item in completed {
+                if let Some(branch) = item.kind.strip_prefix("research_") {
+                    let c = &mut self.countries[cid];
+                    match branch {
+                        "industry" => c.tech_industry = c.tech_industry.saturating_add(1).min(8),
+                        "arms" => c.tech_arms = c.tech_arms.saturating_add(1).min(8),
+                        "logistics" => c.tech_logistics = c.tech_logistics.saturating_add(1).min(8),
+                        _ => {}
+                    }
+                    self.push_event("tech_done",
+                        &format!("فناوری {branch} تمام شد."),
+                        &format!("{branch} tech done."),
+                        None, Some(cid as Cid), 1);
+                    continue;
+                }
                 if let Some(kind) = kind_from_queue(&item.kind) {
                     let pidx = item.province as usize;
                     if pidx < self.provinces.len() && self.team(cid as Cid).contains(&self.provinces[pidx].controller) {
@@ -2096,6 +2174,23 @@ impl GameState {
                     }
                     _ => Err("invalid_plan_action".into()),
                 }
+            }
+            Order::Research { branch } => {
+                let level = match branch.as_str() {
+                    "industry" => self.countries[aidx].tech_industry,
+                    "arms" => self.countries[aidx].tech_arms,
+                    "logistics" => self.countries[aidx].tech_logistics,
+                    _ => return Err("invalid_research".into()),
+                };
+                if self.countries[aidx].queues.len() >= 6 { return Err("queue_full".into()); }
+                let cost = 350.0 + level as f64 * 250.0;
+                if self.countries[aidx].money < cost { return Err("insufficient_money".into()); }
+                let ticks = 5 + level as u32 * 2;
+                let id = self.next_queue_id; self.next_queue_id += 1;
+                let c = &mut self.countries[aidx];
+                c.money = (c.money - cost).max(0.0);
+                c.queues.push(QueueItem { id, kind: format!("research_{branch}"), province: world.meta.countries[aidx].capital.unwrap_or(0) as Pid, ticks_left: ticks, total_ticks: ticks });
+                Ok(format!("research:{branch}"))
             }
             Order::AirMission { unit_id, target, kind } => {
                 if !matches!(kind.as_str(), "superiority" | "bombing") { return Err("invalid_mission".into()); }
@@ -2914,9 +3009,68 @@ mod tests {
         assert_eq!(a.state_hash(), b.state_hash());
     }
 
+    #[test]
+    fn tech_tree_research_and_deep_buildings_effects() {
+        let w = world();
+        let mut st = initialize_game(&w, "season", 1.0, 601, &test_picks());
+        let iran = w.country_by_code["IRN"] as Cid;
+        st.countries[iran as usize].money = 9000.0;
+        let cap = w.meta.countries[iran as usize].capital.unwrap() as Pid;
+        let combat0 = st.country_combat_factor(iran);
+        let r = st.apply_order(w, iran, Order::Research { branch: "industry".into() });
+        assert!(r.is_ok(), "{r:?}");
+        assert!(st.apply_order(w, iran, Order::Research { branch: "bad_branch".into() }).is_err());
+        assert!(st.apply_order(w, iran, Order::Research { branch: "arms".into() }).is_ok());
+        assert!(st.apply_order(w, iran, Order::Research { branch: "logistics".into() }).is_ok());
+        for _ in 0..12 { st.tick(w); }
+        assert!(st.countries[iran as usize].tech_industry >= 1, "industry research completes");
+        assert!(st.countries[iran as usize].tech_arms >= 1, "arms research completes");
+        assert!(st.countries[iran as usize].tech_logistics >= 1, "logistics research completes");
+        assert!(st.country_combat_factor(iran) > combat0, "arms tech raises combat factor");
+        // Deep buildings: each spec can be built and changes the province/economy.
+        let prov = w.country_provinces(iran as usize).iter().copied().find(|&p| st.provinces[p].port > 0).unwrap_or(cap as usize);
+        st.countries[iran as usize].money = 9000.0;
+        for b in ["refinery", "farm", "recruitment", "port", "airbase", "airdefense", "factory", "fortification", "infrastructure"] {
+            let before = st.provinces[prov].clone();
+            let res = st.apply_order(w, iran, Order::Build { province: prov as Pid, building: b.to_string() });
+            assert!(res.is_ok(), "build {b}: {res:?}");
+            for _ in 0..10 { st.tick(w); }
+            let after = &st.provinces[prov];
+            let changed = before.refinery != after.refinery || before.farm != after.farm || before.recruitment != after.recruitment
+                || before.port != after.port || before.airbase != after.airbase || before.airdefense != after.airdefense
+                || before.factory != after.factory || before.fort != after.fort || before.infra != after.infra;
+            assert!(changed, "building {b} changed province");
+        }
+        for c in &st.countries {
+            assert!(c.money >= 0.0 && c.oil >= 0.0 && c.food >= 0.0 && c.manpower >= 0.0);
+            assert!(c.war_weariness >= 0.0 && c.war_weariness <= 100.0);
+        }
+    }
+
+    #[test]
+    fn war_weariness_refugees_rise_in_war_and_cool_in_peace() {
+        let w = world();
+        let mut st = initialize_game(&w, "season", 1.0, 602, &test_picks());
+        let iran = w.country_by_code["IRN"] as Cid;
+        let irq = w.country_by_code["IRQ"] as Cid;
+        assert!(st.apply_order(w, iran, Order::DeclareWar { target_country: irq }).is_ok());
+        let prov = w.country_provinces(iran as usize)[0];
+        st.provinces[prov].owner = iran;
+        st.provinces[prov].controller = irq;
+        for _ in 0..12 { st.tick(w); }
+        let wear = st.countries[iran as usize].war_weariness;
+        let refs = st.countries[iran as usize].refugees;
+        assert!(wear > 0.0 && wear <= 100.0, "weariness grows in war: {wear}");
+        assert!(refs > 0.0, "refugees accumulate from occupied province: {refs}");
+        st.apply_peace(&w, iran, irq, &[]);
+        let before = st.countries[iran as usize].war_weariness;
+        for _ in 0..12 { st.tick(w); }
+        assert!(st.countries[iran as usize].war_weariness < before, "weariness cools after peace");
+    }
+
         proptest! {
         #[test]
-        fn random_orders_never_crash_or_negative(seed in any::<u64>(), ops in prop::collection::vec(0u8..25, 1..40)) {
+        fn random_orders_never_crash_or_negative(seed in any::<u64>(), ops in prop::collection::vec(0u8..28, 1..40)) {
             let w = world();
             let picks = test_picks();
             let mut st = initialize_game(w, "quick", 1.0, seed, &picks);
@@ -2927,7 +3081,7 @@ mod tests {
                 let unit_ids: Vec<u64> = st.units.values().filter(|u| u.owner == iran).map(|u| u.id).collect();
                 let uid = unit_ids.get(i % unit_ids.len().max(1)).copied().unwrap_or(1);
                 let seed_pid = ((seed.wrapping_add(i as u64 * 7919)) % nprov as u64) as u32;
-                let order = match op % 25 {
+                let order = match op % 28 {
                     0 => Order::Move { unit_id: uid, target: seed_pid },
                     1 => Order::Attack { unit_id: uid, target: seed_pid },
                     2 => Order::Defend { unit_id: uid },
@@ -2952,6 +3106,9 @@ mod tests {
                     21 => Order::Recruit { province: seed_pid, kind: UnitKind::Navy },
                     22 => Order::Recruit { province: seed_pid, kind: UnitKind::Missile },
                     23 => Order::Recruit { province: seed_pid, kind: UnitKind::Air },
+                    24 => Order::Research { branch: ["industry", "arms", "logistics"][(seed_pid as usize) % 3].into() },
+                    25 => Order::Research { branch: "industry".into() },
+                    26 => Order::Research { branch: "nope".into() },
                     _ => Order::DeclareWar { target_country: other },
                 };
                 let _ = st.apply_order(w, iran, order);
