@@ -1,0 +1,23 @@
+{
+  "anomalies": [
+    {
+      "cid": 92,
+      "detail": "5 rejected orders in one tick: no_such_province",
+      "id": 1,
+      "kind": "invalid_burst",
+      "tick": 6
+    },
+    {
+      "cid": 92,
+      "detail": "6 rejected orders in one tick: no_such_province",
+      "id": 2,
+      "kind": "invalid_burst",
+      "tick": 6
+    }
+  ],
+  "anomaly_count": 2,
+  "multi_account_ip_count": 0,
+  "multi_account_ips": [],
+  "pending_orders": 2,
+  "world": "shared"
+}

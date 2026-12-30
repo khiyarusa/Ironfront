@@ -1,0 +1,63 @@
+{
+  "iran": 92,
+  "unit": 579,
+  "targets": [
+    399,
+    926
+  ],
+  "pending": [
+    {
+      "id": 1,
+      "target": 399,
+      "execute_tick": 59
+    },
+    {
+      "id": 2,
+      "target": 926,
+      "execute_tick": 69
+    }
+  ],
+  "audit": {
+    "anomaly_count": 2,
+    "anomalies": [
+      {
+        "cid": 92,
+        "detail": "5 rejected orders in one tick: no_such_province",
+        "id": 1,
+        "kind": "invalid_burst",
+        "tick": 6
+      },
+      {
+        "cid": 92,
+        "detail": "6 rejected orders in one tick: no_such_province",
+        "id": 2,
+        "kind": "invalid_burst",
+        "tick": 6
+      }
+    ],
+    "multi_account_ip_count": 0,
+    "pending_orders": 2
+  },
+  "noTurnState": true,
+  "seen-desktop-fa": {
+    "pending": 2,
+    "diplo": true,
+    "pendingUi": 2
+  },
+  "seen-desktop-en": {
+    "pending": 2,
+    "diplo": true,
+    "pendingUi": 2
+  },
+  "seen-mobile-fa": {
+    "pending": 2,
+    "diplo": false,
+    "pendingUi": 0
+  },
+  "seen-mobile-en": {
+    "pending": 2,
+    "diplo": false,
+    "pendingUi": 0
+  },
+  "errors": []
+}

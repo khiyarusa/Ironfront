@@ -526,6 +526,41 @@ await page.click('[data-testid=layers-toggle]');
   await page.locator('.modal-close').click();
 }
 
+// ---- Stage 09: offline scheduled orders, caretaker, anti-cheat audit ----
+{
+  const s9 = (await api('/api/world/snapshot', { token: gA.data.token })).data.view;
+  ok('pending_orders field on wire', Array.isArray(s9.pending_orders));
+  const iran9 = meta.countries.findIndex((c) => c.id === 'IRN');
+  const g9 = s9.units.find((u) => u.owner === iran9 && ['infantry', 'armor', 'artillery'].includes(u.kind));
+  const ws9 = await page.evaluate(async ({ token, uid }) => {
+    return await new Promise((resolve) => {
+      const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?token=${token}`);
+      const orders = [
+        { type: 'schedule', delay_ticks: 5, order: { type: 'defend', unit_id: uid } },
+        { type: 'schedule', delay_ticks: 0, order: { type: 'defend', unit_id: uid } },
+      ];
+      let started = false, idx = 0; const acks = [];
+      const finish = (reason) => { try { ws.close(); } catch {} resolve({ reason, acks }); };
+      const timer = setTimeout(() => finish('timeout'), 10000);
+      const sendNext = () => { if (idx < orders.length) ws.send(JSON.stringify({ type: 'order', order: orders[idx++] })); else { clearTimeout(timer); setTimeout(() => finish('done'), 150); } };
+      ws.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'hello' && !started) { started = true; sendNext(); }
+        else if (msg.type === 'ack') { acks.push({ ok: msg.ok, error: msg.error || null, result: msg.result || null }); sendNext(); }
+      };
+      ws.onerror = () => finish('ws_error');
+    });
+  }, { token: gA.data.token, uid: g9.id });
+  ok('WS schedules offline order', ws9.acks.length === 2 && ws9.acks[0].ok && String(ws9.acks[0].result).startsWith('scheduled:'), JSON.stringify(ws9).slice(0, 180));
+  ok('WS rejects bad schedule delay', ws9.acks.length === 2 && ws9.acks[1].ok === false && ws9.acks[1].error === 'invalid_delay');
+  const after9 = (await api('/api/world/snapshot', { token: gA.data.token })).data.view;
+  ok('own scheduled order visible in snapshot', after9.pending_orders.length >= 1 && after9.pending_orders.some((p) => p.execute_tick >= after9.tick));
+  const other9 = (await api('/api/world/snapshot', { token: gB.data.token })).data.view;
+  ok('other player cannot see pending order', other9.pending_orders.every((p) => p.actor !== iran9));
+  const audit = await api('/api/world/audit');
+  ok('audit endpoint reports anomalies + multi-account review', audit.status === 200 && Array.isArray(audit.data.anomalies) && typeof audit.data.anomaly_count === 'number' && Array.isArray(audit.data.multi_account_ips) && typeof audit.data.pending_orders === 'number');
+}
+
 ok('no page errors', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));
 
 await browser.close();
