@@ -1088,8 +1088,26 @@ fn main() {
             "railEdges": rail_pairs.len(), "airEdges": air_pairs.len(),
             "curatedPoints": curated_json.len(),
         },
-        "countries": countries_json,
+        "countries": countries_json.clone(),
         "provinces": provinces_json,
+    });
+    // First-paint meta: countries are tiny; province/point detail arrives with the map detail pass.
+    let meta_base = json!({
+        "version": "1.0.0",
+        "generated": "2026-12-30",
+        "projection": "equirectangular",
+        "bounds": {"west": -180.0, "east": 180.0, "south": -85.0, "north": 85.0},
+        "source": "Natural Earth 10m vector commit ca96624a56bd078437bca8184e78163e5039ad19",
+        "counts": {
+            "countries": countries.len(), "provinces": nprov,
+            "cities": cities.len(), "ports": port_recs.len(), "airports": airport_recs.len(),
+            "seaZones": sea_zones.len(), "straits": straits_json.len(),
+            "landEdges": land_pairs.len(), "roadEdges": road_pairs.len(),
+            "railEdges": rail_pairs.len(), "airEdges": air_pairs.len(),
+            "curatedPoints": curated_json.len(),
+        },
+        "countries": countries_json,
+        "provinces": [],
     });
 
     let lod0: Vec<Value> = countries.iter().map(|c| {
@@ -1145,6 +1163,7 @@ fn main() {
         (s.len(), hex::encode(hasher.finalize()))
     };
     let files: Vec<(&str, Value)> = vec![
+        ("meta-base.json", meta_base),
         ("meta.json", meta),
         ("lod0.json", Value::Array(lod0)),
         ("lod1.json", Value::Array(lod1)),

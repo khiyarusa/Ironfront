@@ -1,63 +1,69 @@
 {
   "files": [
     {
-      "bytes": 1397933,
+      "file": "meta-base.json",
+      "bytes": 76482,
+      "gzip": 16120,
+      "sha256": "d146c4afe2e2973d237844d6a511f955815e688f17918c07e6c6beceee180ab7"
+    },
+    {
       "file": "meta.json",
-      "gzip": 206154,
+      "bytes": 1397933,
+      "gzip": 205089,
       "sha256": "e4d3e4c91e70cc68142681a396cb239e432c87797c15a05fcc2de7c7c0b2058f"
     },
     {
-      "bytes": 121322,
       "file": "lod0.json",
-      "gzip": 44507,
+      "bytes": 121322,
+      "gzip": 44384,
       "sha256": "ddfb5b5963787caf8c49a87436874bef9c708fed3249d30e5258f320c5a6bfc7"
     },
     {
-      "bytes": 723044,
       "file": "lod1.json",
-      "gzip": 235445,
+      "bytes": 723044,
+      "gzip": 235323,
       "sha256": "d0c3fe64bb62f4545ec92ca9d168d77901c76be77b49425d5605c790b01668fd"
     },
     {
-      "bytes": 1124329,
       "file": "lod2.json",
-      "gzip": 363776,
+      "bytes": 1124329,
+      "gzip": 363563,
       "sha256": "48236fd0849661ed185c51b7f4a12ff78567b7d4e726314c4aca6e1c0c5ae64c"
     },
     {
-      "bytes": 455721,
       "file": "graph.json",
-      "gzip": 136491,
+      "bytes": 455721,
+      "gzip": 135941,
       "sha256": "b941dfe10002de41e26847c3b9cf8a47ca9c564d14fadfd3b4a8ce3803ade288"
     },
     {
-      "bytes": 95008,
       "file": "seas.json",
-      "gzip": 34222,
+      "bytes": 95008,
+      "gzip": 34228,
       "sha256": "141425383fd56b86571ee90d5a082432c88a11ff9e0ec4dad7dca0a6dbb66f4b"
     },
     {
-      "bytes": 507003,
       "file": "roadslines.json",
-      "gzip": 95444,
+      "bytes": 507003,
+      "gzip": 95225,
       "sha256": "22b329a18b99dfd394e83a9c5ee38131315af493716fe11e0114c435d13d4719"
     },
     {
-      "bytes": 111708,
       "file": "raillines.json",
-      "gzip": 21482,
+      "bytes": 111708,
+      "gzip": 21490,
       "sha256": "9ec05a1ecc91b7a5206509284a2eecfdfbc625ed687a25a07460e38f94f0197f"
     },
     {
-      "bytes": 2,
       "file": "rivers.json",
+      "bytes": 2,
       "gzip": 22,
       "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     },
     {
-      "bytes": 896282,
       "file": "points.json",
-      "gzip": 239811,
+      "bytes": 896282,
+      "gzip": 239375,
       "sha256": "f0225dbd564f844840300d11d6b61e8006d90b676fc3265fbbe564ba26231bdf"
     }
   ],

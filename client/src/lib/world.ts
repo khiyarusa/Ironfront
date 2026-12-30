@@ -29,7 +29,7 @@ function bboxesFor(rings: Rings): Float32Array {
 export async function loadWorldBase(onProgress?: (pct: number, key: string) => void): Promise<WorldData> {
   onProgress?.(10, 'loadingWorld');
   const [meta, lod0] = await Promise.all([
-    fetchJSON<WorldMeta>('/world/meta.json'),
+    fetchJSON<WorldMeta>('/world/meta-base.json'),
     fetchJSON<Rings>('/world/lod0.json'),
   ]);
   onProgress?.(40, 'base');
@@ -59,10 +59,11 @@ export async function loadWorldBase(onProgress?: (pct: number, key: string) => v
 }
 
 export async function loadWorldDetail(world: WorldData, onProgress?: (pct: number, key: string) => void): Promise<void> {
-  const keys = ['lod1', 'lod2', 'graph', 'seas', 'points', 'roads'];
+  const keys = ['meta', 'lod1', 'lod2', 'graph', 'seas', 'points', 'roads'];
   let done = 0;
   const step = () => { done++; onProgress?.(40 + Math.round((done / keys.length) * 55), 'loadingDetail'); };
-  const [lod1, lod2, graph, seas, points, roads, rails, rivers] = await Promise.all([
+  const [meta, lod1, lod2, graph, seas, points, roads, rails, rivers] = await Promise.all([
+    fetchJSON<WorldMeta>('/world/meta.json').then((r) => { step(); return r; }),
     fetchJSON<Rings>('/world/lod1.json').then((r) => { step(); return r; }),
     fetchJSON<Rings>('/world/lod2.json').then((r) => { step(); return r; }),
     fetchJSON<GraphFile>('/world/graph.json').then((r) => { step(); return r; }),
@@ -72,6 +73,7 @@ export async function loadWorldDetail(world: WorldData, onProgress?: (pct: numbe
     fetchJSON<LineFeature[]>('/world/raillines.json').catch(() => [] as LineFeature[]),
     fetchJSON<LineFeature[]>('/world/rivers.json').catch(() => [] as LineFeature[]),
   ]);
+  world.meta = meta;
   world.lod1 = lod1;
   world.lod2 = lod2;
   world.graph = graph;

@@ -395,7 +395,7 @@
     {:else if world}
       <div class="top-stats">
         <span><b>{fmtNum(world.meta.countries.length, lang)}</b> {tr('countries')}</span>
-        <span><b>{fmtNum(world.meta.provinces.length, lang)}</b> {tr('provinces')}</span>
+        <span><b>{fmtNum(world.meta.provinces.length || world.meta.counts.provinces || 0, lang)}</b> {tr('provinces')}</span>
       </div>
     {/if}
 
@@ -710,8 +710,8 @@
         {#if world}
           <div class="about-stats">
             <span><b>{fmtNum(world.meta.countries.length, lang)}</b> {tr('countries')}</span>
-            <span><b>{fmtNum(world.meta.provinces.length, lang)}</b> {tr('provinces')}</span>
-            <span><b>{fmtNum(world.graph.straits.length, lang)}</b> {tr('straits')}</span>
+            <span><b>{fmtNum(world.meta.provinces.length || world.meta.counts.provinces || 0, lang)}</b> {tr('provinces')}</span>
+            <span><b>{fmtNum(world.graph.straits.length || world.meta.counts.straits || 0, lang)}</b> {tr('straits')}</span>
           </div>
         {/if}
       </div>
