@@ -1,0 +1,19 @@
+[
+  {"id":"hormuz","name":"Strait of Hormuz","fa":"تنگه هرمز","lat":26.57,"lon":56.25,"zones":["Persian Gulf","Gulf of Oman"]},
+  {"id":"suez","name":"Suez Canal","fa":"کانال سوئز","lat":30.6,"lon":32.3,"zones":["Mediterranean Sea","Red Sea"]},
+  {"id":"malacca","name":"Strait of Malacca","fa":"تنگه مالاکا","lat":2.5,"lon":101.0,"zones":["Andaman Sea","South China Sea"]},
+  {"id":"bosphorus","name":"Bosphorus / Turkish Straits","fa":"تنگه بسفر","lat":41.1,"lon":29.05,"zones":["Black Sea","Sea of Marmara"]},
+  {"id":"panama","name":"Panama Canal","fa":"کانال پاناما","lat":9.08,"lon":-79.68,"zones":["Caribbean Sea","North Pacific Ocean"]},
+  {"id":"gibraltar","name":"Strait of Gibraltar","fa":"تنگه جبل‌طارق","lat":35.95,"lon":-5.6,"zones":["North Atlantic Ocean","Mediterranean Sea"]},
+  {"id":"bab_el_mandeb","name":"Bab el-Mandeb","fa":"باب‌المندب","lat":12.6,"lon":43.4,"zones":["Red Sea","Gulf of Aden"]},
+  {"id":"danish","name":"Danish Straits","fa":"تنگه‌های دانمارک","lat":55.5,"lon":11.0,"zones":["North Sea","Baltic Sea"]},
+  {"id":"taiwan","name":"Taiwan Strait","fa":"تنگه تایوان","lat":24.5,"lon":119.5,"zones":["East China Sea","South China Sea"]},
+  {"id":"english","name":"English Channel","fa":"کانال مانش","lat":50.2,"lon":-1.2,"zones":["North Atlantic Ocean","North Sea"]},
+  {"id":"korea","name":"Korea Strait","fa":"تنگه کره","lat":34.0,"lon":129.0,"zones":["East China Sea","Sea of Japan"]},
+  {"id":"luzon","name":"Luzon Strait","fa":"تنگه لوزون","lat":21.0,"lon":121.0,"zones":["South China Sea","Philippine Sea"]},
+  {"id":"mozambique","name":"Mozambique Channel","fa":"کانال موزامبیک","lat":-18.0,"lon":41.5,"zones":["Indian Ocean","Mozambique Channel"]},
+  {"id":"goodhope","name":"Cape of Good Hope Route","fa":"مسیر دماغه امید نیک","lat":-34.35,"lon":18.47,"zones":["South Atlantic Ocean","Indian Ocean"]},
+  {"id":"magellan","name":"Strait of Magellan","fa":"تنگه ماژلان","lat":-53.5,"lon":-70.5,"zones":["South Pacific Ocean","South Atlantic Ocean"]},
+  {"id":"bering","name":"Bering Strait","fa":"تنگه برینگ","lat":65.8,"lon":-169.0,"zones":["North Pacific Ocean","Arctic Ocean"]},
+  {"id":"dardanelles","name":"Dardanelles","fa":"تنگه داردانل","lat":40.2,"lon":26.4,"zones":["Sea of Marmara","Aegean Sea"]}
+]

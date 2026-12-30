@@ -1,0 +1,322 @@
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeSet, HashMap};
+
+pub type Cid = u16;
+pub type Pid = u32;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ProvinceState {
+    pub owner: Cid,
+    pub controller: Cid,
+    /// Controller's hold on the province, 0..100. Rises after capture; never drops without battle/peace.
+    pub control: f32,
+    /// Resistance in occupied provinces (owner != controller), 0..100.
+    pub resistance: f32,
+    pub infra: f32,
+    pub defense: f32,
+    pub industry: f32,
+    pub fort: u8,
+    pub factory: u8,
+    pub farm: u8,
+    pub refinery: u8,
+    pub port: u8,
+    pub airbase: u8,
+    pub airdefense: u8,
+    pub recruitment: u8,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CountryResources {
+    pub money: f64,
+    pub oil: f64,
+    pub food: f64,
+    pub manpower: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CountryState {
+    pub cid: Cid,
+    pub alive: bool,
+    pub is_ai: bool,
+    pub user_id: Option<String>,
+    pub username: Option<String>,
+    pub money: f64,
+    pub oil: f64,
+    pub food: f64,
+    pub manpower: f64,
+    pub score: f64,
+    pub queues: Vec<QueueItem>,
+    pub sanctioned_by: Vec<Cid>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CountryPublic {
+    pub cid: Cid,
+    pub alive: bool,
+    pub is_ai: bool,
+    pub username: Option<String>,
+    pub score: f64,
+    pub provinces: u32,
+    pub controlled: u32,
+    pub at_war: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum UnitKind { Infantry, Armor, Artillery, Air }
+
+impl UnitKind {
+    pub fn speed_km(&self) -> f64 {
+        match self { UnitKind::Infantry => 230.0, UnitKind::Armor => 340.0, UnitKind::Artillery => 190.0, UnitKind::Air => 950.0 }
+    }
+    pub fn is_air(&self) -> bool { matches!(self, UnitKind::Air) }
+    pub fn recruit_cost(&self) -> (f64, f64) {
+        match self {
+            UnitKind::Infantry => (220.0, 900.0),
+            UnitKind::Armor => (620.0, 1400.0),
+            UnitKind::Artillery => (380.0, 700.0),
+            UnitKind::Air => (900.0, 500.0),
+        }
+    }
+    pub fn recruit_ticks(&self) -> u32 {
+        match self { UnitKind::Infantry => 5, UnitKind::Armor => 8, UnitKind::Artillery => 6, UnitKind::Air => 10 }
+    }
+    pub fn power(&self) -> f32 {
+        match self { UnitKind::Infantry => 10.0, UnitKind::Armor => 19.0, UnitKind::Artillery => 15.0, UnitKind::Air => 24.0 }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum UnitState { Idle, Moving, Attacking, Defending, Retreating }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Unit {
+    pub id: u64,
+    pub owner: Cid,
+    pub kind: UnitKind,
+    pub strength: f32,
+    pub morale: f32,
+    pub supply: f32,
+    pub location: Pid,
+    pub route: Vec<Pid>,
+    pub route_idx: usize,
+    pub progress: f32,
+    pub state: UnitState,
+    pub target: Option<Pid>,
+    pub created_tick: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct UnitView {
+    pub id: u64,
+    pub owner: Cid,
+    pub kind: UnitKind,
+    pub strength: f32,
+    pub morale: f32,
+    pub supply: f32,
+    pub location: Pid,
+    pub route: Vec<Pid>,
+    pub route_idx: usize,
+    pub progress: f32,
+    pub state: UnitState,
+    pub target: Option<Pid>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Battle {
+    pub pid: Pid,
+    pub attacker: Cid,
+    pub defender: Cid,
+    /// Attacker progress toward taking the province, 0..100.
+    pub control: f32,
+    pub attacker_casualties: f64,
+    pub defender_casualties: f64,
+    pub started_tick: u64,
+    pub attackers: u32,
+    pub defenders: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct QueueItem {
+    pub id: u64,
+    pub kind: String,
+    pub province: Pid,
+    pub ticks_left: u32,
+    pub total_ticks: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PeaceOffer {
+    pub id: u64,
+    pub from: Cid,
+    pub to: Cid,
+    pub take: Vec<Pid>,
+    pub created_tick: u64,
+    pub ai_decide_tick: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PeaceOfferView {
+    pub id: u64,
+    pub from: Cid,
+    pub to: Cid,
+    pub take: Vec<Pid>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AllianceOffer {
+    pub id: u64,
+    pub from: Cid,
+    pub to: Cid,
+    pub created_tick: u64,
+    pub ai_decide_tick: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AllianceOfferView {
+    pub id: u64,
+    pub from: Cid,
+    pub to: Cid,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct GameEvent {
+    pub id: u64,
+    pub tick: u64,
+    pub kind: String,
+    pub text_fa: String,
+    pub text_en: String,
+    pub pid: Option<Pid>,
+    pub cid: Option<Cid>,
+    pub severity: u8,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TradeRoute {
+    pub from: Pid,
+    pub to: Pid,
+    pub a: Cid,
+    pub b: Cid,
+    pub active: bool,
+    pub value: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RankingRow {
+    pub cid: Cid,
+    pub score: f64,
+    pub provinces: u32,
+    pub controlled: u32,
+    pub alive: bool,
+    pub username: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct OrderRecord {
+    pub seq: u64,
+    pub tick: u64,
+    pub actor: Cid,
+    pub order: serde_json::Value,
+    pub ok: bool,
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Order {
+    Move { unit_id: u64, target: Pid },
+    Attack { unit_id: u64, target: Pid },
+    Defend { unit_id: u64 },
+    Retreat { unit_id: u64 },
+    Recruit { province: Pid, kind: UnitKind },
+    Build { province: Pid, building: String },
+    DeclareWar { target_country: Cid },
+    ProposePeace { target_country: Cid, take: Vec<Pid> },
+    RespondPeace { from_country: Cid, accept: bool },
+    ProposeAlliance { target_country: Cid },
+    RespondAlliance { from_country: Cid, accept: bool },
+    Sanction { target_country: Cid },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GameState {
+    pub seed: u64,
+    pub tick: u64,
+    pub seq: u64,
+    pub speed: f32,
+    pub kind: String,
+    pub next_unit_id: u64,
+    pub next_event_id: u64,
+    pub next_offer_id: u64,
+    pub next_queue_id: u64,
+    pub provinces: Vec<ProvinceState>,
+    pub countries: Vec<CountryState>,
+    pub units: HashMap<u64, Unit>,
+    pub battles: HashMap<Pid, Battle>,
+    pub wars: BTreeSet<(Cid, Cid)>,
+    pub alliances: BTreeSet<(Cid, Cid)>,
+    pub sanctions: BTreeSet<(Cid, Cid)>,
+    pub peace_offers: Vec<PeaceOffer>,
+    pub alliance_offers: Vec<AllianceOffer>,
+    pub events: Vec<GameEvent>,
+    pub trade_routes: Vec<TradeRoute>,
+    pub finished: bool,
+    pub order_log: Vec<OrderRecord>,
+    pub rng_counter: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PlayerView {
+    pub spectator: bool,
+    pub your_country: Option<Cid>,
+    pub tick: u64,
+    pub seq: u64,
+    pub speed: f32,
+    pub room_kind: String,
+    pub finished: bool,
+    pub ranking: Vec<RankingRow>,
+    pub countries: Vec<CountryPublic>,
+    pub provinces: Vec<ProvinceState>,
+    pub units: Vec<UnitView>,
+    pub battles: Vec<Battle>,
+    pub wars: Vec<[Cid; 2]>,
+    pub alliances: Vec<[Cid; 2]>,
+    pub sanctions: Vec<[Cid; 2]>,
+    pub peace_offers: Vec<PeaceOfferView>,
+    pub alliance_offers: Vec<AllianceOfferView>,
+    pub resources: Option<CountryResources>,
+    pub queues: Vec<QueueItem>,
+    pub events: Vec<GameEvent>,
+    pub trade_routes: Vec<TradeRoute>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct StateDelta {
+    pub seq: u64,
+    pub tick: u64,
+    pub ops: Vec<DeltaOp>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum DeltaOp {
+    SetResources { country: Cid, resources: CountryResources },
+    SetProvince { pid: Pid, province: ProvinceState },
+    UpsertUnit { unit: UnitView },
+    RemoveUnit { unit_id: u64 },
+    SetBattle { pid: Pid, battle: Option<Battle> },
+    SetDiplomacy {
+        wars: Vec<[Cid; 2]>,
+        alliances: Vec<[Cid; 2]>,
+        sanctions: Vec<[Cid; 2]>,
+        peace_offers: Vec<PeaceOfferView>,
+        alliance_offers: Vec<AllianceOfferView>,
+    },
+    SetQueues { queues: Vec<QueueItem> },
+    AddEvent { event: GameEvent },
+    SetCountry { country: CountryPublic },
+    SetRanking { ranking: Vec<RankingRow> },
+    SetTradeRoutes { routes: Vec<TradeRoute> },
+    SetFinished { finished: bool },
+}

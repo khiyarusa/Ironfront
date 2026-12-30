@@ -1,0 +1,250 @@
+use crate::model::*;
+use crate::world::World;
+use std::collections::{BTreeSet, HashMap, HashSet};
+
+pub fn pair(a: Cid, b: Cid) -> (Cid, Cid) { if a <= b { (a, b) } else { (b, a) } }
+
+impl GameState {
+    pub fn are_allied(&self, a: Cid, b: Cid) -> bool {
+        a == b || self.alliances.contains(&pair(a, b))
+    }
+    pub fn at_war(&self, a: Cid, b: Cid) -> bool {
+        self.wars.contains(&pair(a, b))
+    }
+    pub fn team(&self, viewer: Cid) -> HashSet<Cid> {
+        let mut t = HashSet::new();
+        t.insert(viewer);
+        for &(a, b) in &self.alliances {
+            if a == viewer { t.insert(b); }
+            if b == viewer { t.insert(a); }
+        }
+        t
+    }
+
+    /// Provinces currently seen by a player: owned/controlled by viewer or allies,
+    /// plus land/road neighbours, plus provinces occupied by friendly units and their neighbours.
+    pub fn visible_provinces(&self, world: &World, viewer: Option<Cid>) -> HashSet<Pid> {
+        let mut vis = HashSet::new();
+        let Some(v) = viewer else { return vis; };
+        let team = self.team(v);
+        let n = self.provinces.len();
+        for pid in 0..n {
+            let p = &self.provinces[pid];
+            if team.contains(&p.owner) || team.contains(&p.controller) {
+                vis.insert(pid as Pid);
+                for &(nb, _) in world.land_adj[pid].iter().chain(world.road_adj[pid].iter()) {
+                    vis.insert(nb as Pid);
+                }
+            }
+        }
+        for u in self.units.values() {
+            if team.contains(&u.owner) {
+                let pid = u.location as usize;
+                vis.insert(u.location);
+                if pid < n {
+                    for &(nb, _) in world.land_adj[pid].iter().chain(world.road_adj[pid].iter()) {
+                        vis.insert(nb as Pid);
+                    }
+                }
+            }
+        }
+        vis
+    }
+
+    pub fn country_public(&self, cid: usize) -> CountryPublic {
+        let c = &self.countries[cid];
+        let mut owned = 0u32;
+        let mut controlled = 0u32;
+        for p in &self.provinces {
+            if p.owner as usize == cid { owned += 1; }
+            if p.controller as usize == cid { controlled += 1; }
+        }
+        let at_war = self.wars.iter().any(|&(a, b)| a as usize == cid || b as usize == cid);
+        CountryPublic {
+            cid: cid as Cid,
+            alive: c.alive,
+            is_ai: c.is_ai,
+            username: c.username.clone(),
+            score: (c.score * 100.0).round() / 100.0,
+            provinces: owned,
+            controlled,
+            at_war,
+        }
+    }
+
+    pub fn ranking(&self) -> Vec<RankingRow> {
+        let mut rows: Vec<RankingRow> = (0..self.countries.len()).map(|cid| {
+            let cp = self.country_public(cid);
+            RankingRow { cid: cp.cid, score: cp.score, provinces: cp.provinces, controlled: cp.controlled, alive: cp.alive, username: cp.username }
+        }).collect();
+        rows.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal).then(a.cid.cmp(&b.cid)));
+        rows
+    }
+
+    pub fn snapshot(&self, world: &World, viewer: Option<Cid>, spectator: bool) -> PlayerView {
+        let vis = self.visible_provinces(world, viewer);
+        let mut units: Vec<UnitView> = self.units.values().filter_map(|u| {
+            let team = viewer.map(|v| self.team(v)).unwrap_or_default();
+            let friendly = viewer.map(|_v| team.contains(&u.owner)).unwrap_or(false);
+            if spectator && viewer.is_none() { return None; }
+            if !friendly && !vis.contains(&u.location) { return None; }
+            Some(u.redacted(friendly))
+        }).collect();
+        units.sort_by_key(|u| u.id);
+        let mut battles: Vec<Battle> = self.battles.values().cloned().collect();
+        battles.sort_by_key(|b| b.pid);
+        let countries: Vec<CountryPublic> = (0..self.countries.len()).map(|c| self.country_public(c)).collect();
+        let resources = viewer.and_then(|v| self.countries.get(v as usize)).map(|c| CountryResources {
+            money: (c.money * 100.0).round() / 100.0,
+            oil: (c.oil * 100.0).round() / 100.0,
+            food: (c.food * 100.0).round() / 100.0,
+            manpower: (c.manpower * 100.0).round() / 100.0,
+        });
+        let queues = viewer.and_then(|v| self.countries.get(v as usize)).map(|c| c.queues.clone()).unwrap_or_default();
+        let events: Vec<GameEvent> = self.events.iter().rev().take(60).cloned().collect::<Vec<_>>().into_iter().rev().collect();
+        PlayerView {
+            spectator: spectator || viewer.is_none(),
+            your_country: viewer,
+            tick: self.tick,
+            seq: self.seq,
+            speed: self.speed,
+            room_kind: self.kind.clone(),
+            finished: self.finished,
+            ranking: self.ranking(),
+            countries,
+            provinces: self.provinces.clone(),
+            units,
+            battles,
+            wars: self.wars.iter().map(|&(a, b)| [a, b]).collect(),
+            alliances: self.alliances.iter().map(|&(a, b)| [a, b]).collect(),
+            sanctions: self.sanctions.iter().map(|&(a, b)| [a, b]).collect(),
+            peace_offers: self.peace_offers.iter().map(|o| PeaceOfferView { id: o.id, from: o.from, to: o.to, take: o.take.clone() }).collect(),
+            alliance_offers: self.alliance_offers.iter().map(|o| AllianceOfferView { id: o.id, from: o.from, to: o.to }).collect(),
+            resources,
+            queues,
+            events,
+            trade_routes: self.trade_routes.clone(),
+        }
+    }
+}
+
+impl Unit {
+    pub fn redacted(&self, friendly: bool) -> UnitView {
+        UnitView {
+            id: self.id,
+            owner: self.owner,
+            kind: self.kind.clone(),
+            strength: (self.strength * 10.0).round() / 10.0,
+            morale: (self.morale * 10.0).round() / 10.0,
+            supply: (self.supply * 10.0).round() / 10.0,
+            location: self.location,
+            route: if friendly { self.route.clone() } else { Vec::new() },
+            route_idx: if friendly { self.route_idx } else { 0 },
+            progress: if friendly { self.progress } else { 0.0 },
+            state: self.state.clone(),
+            target: if friendly { self.target } else { None },
+        }
+    }
+}
+
+/// Compute minimal ops turning `old` into `new` (same viewer).
+pub fn diff_views(old: &PlayerView, new: &PlayerView) -> Vec<DeltaOp> {
+    let mut ops = Vec::new();
+    if old.resources != new.resources {
+        if let (Some(c), Some(r)) = (new.your_country, &new.resources) {
+            ops.push(DeltaOp::SetResources { country: c, resources: r.clone() });
+        }
+    }
+    for (pid, (a, b)) in old.provinces.iter().zip(new.provinces.iter()).enumerate() {
+        if a != b { ops.push(DeltaOp::SetProvince { pid: pid as Pid, province: b.clone() }); }
+    }
+    let old_units: HashMap<u64, &UnitView> = old.units.iter().map(|u| (u.id, u)).collect();
+    let new_units: HashMap<u64, &UnitView> = new.units.iter().map(|u| (u.id, u)).collect();
+    let mut ids: BTreeSet<u64> = old_units.keys().chain(new_units.keys()).copied().collect();
+    for id in ids.drain_filter_placeholder() {
+        match (old_units.get(&id), new_units.get(&id)) {
+            (Some(a), Some(b)) if *a == *b => {}
+            (_, Some(b)) => ops.push(DeltaOp::UpsertUnit { unit: (*b).clone() }),
+            (Some(_), None) => ops.push(DeltaOp::RemoveUnit { unit_id: id }),
+            (None, None) => {}
+        }
+    }
+    let old_battles: HashMap<Pid, &Battle> = old.battles.iter().map(|b| (b.pid, b)).collect();
+    let new_battles: HashMap<Pid, &Battle> = new.battles.iter().map(|b| (b.pid, b)).collect();
+    let mut bpids: BTreeSet<Pid> = old_battles.keys().chain(new_battles.keys()).copied().collect();
+    for pid in bpids.drain_filter_placeholder() {
+        if old_battles.get(&pid) != new_battles.get(&pid) {
+            ops.push(DeltaOp::SetBattle { pid, battle: new_battles.get(&pid).map(|b| (*b).clone()) });
+        }
+    }
+    if old.wars != new.wars || old.alliances != new.alliances || old.sanctions != new.sanctions
+        || old.peace_offers != new.peace_offers || old.alliance_offers != new.alliance_offers {
+        ops.push(DeltaOp::SetDiplomacy {
+            wars: new.wars.clone(), alliances: new.alliances.clone(), sanctions: new.sanctions.clone(),
+            peace_offers: new.peace_offers.clone(), alliance_offers: new.alliance_offers.clone(),
+        });
+    }
+    if old.queues != new.queues {
+        ops.push(DeltaOp::SetQueues { queues: new.queues.clone() });
+    }
+    let old_max_event = old.events.last().map(|e| e.id).unwrap_or(0);
+    for e in &new.events {
+        if e.id > old_max_event {
+            ops.push(DeltaOp::AddEvent { event: e.clone() });
+        }
+    }
+    for (a, b) in old.countries.iter().zip(new.countries.iter()) {
+        if a != b { ops.push(DeltaOp::SetCountry { country: b.clone() }); }
+    }
+    if old.ranking != new.ranking { ops.push(DeltaOp::SetRanking { ranking: new.ranking.clone() }); }
+    if old.trade_routes != new.trade_routes { ops.push(DeltaOp::SetTradeRoutes { routes: new.trade_routes.clone() }); }
+    if old.finished != new.finished { ops.push(DeltaOp::SetFinished { finished: new.finished }); }
+    ops
+}
+
+/// Small helper trait to avoid unstable drain_filter: returns collected sorted keys.
+trait DrainAll<T> { fn drain_filter_placeholder(&mut self) -> Vec<T>; }
+impl<T: Ord + Copy> DrainAll<T> for BTreeSet<T> {
+    fn drain_filter_placeholder(&mut self) -> Vec<T> { self.iter().copied().collect() }
+}
+
+pub fn apply_delta(view: &mut PlayerView, delta: &StateDelta) {
+    for op in &delta.ops {
+        match op {
+            DeltaOp::SetResources { resources, .. } => view.resources = Some(resources.clone()),
+            DeltaOp::SetProvince { pid, province } => {
+                if let Some(slot) = view.provinces.get_mut(*pid as usize) { *slot = province.clone(); }
+            }
+            DeltaOp::UpsertUnit { unit } => {
+                if let Some(e) = view.units.iter_mut().find(|u| u.id == unit.id) { *e = unit.clone(); }
+                else { view.units.push(unit.clone()); view.units.sort_by_key(|u| u.id); }
+            }
+            DeltaOp::RemoveUnit { unit_id } => view.units.retain(|u| u.id != *unit_id),
+            DeltaOp::SetBattle { pid, battle } => {
+                view.battles.retain(|b| b.pid != *pid);
+                if let Some(b) = battle { view.battles.push(b.clone()); view.battles.sort_by_key(|b| b.pid); }
+            }
+            DeltaOp::SetDiplomacy { wars, alliances, sanctions, peace_offers, alliance_offers } => {
+                view.wars = wars.clone();
+                view.alliances = alliances.clone();
+                view.sanctions = sanctions.clone();
+                view.peace_offers = peace_offers.clone();
+                view.alliance_offers = alliance_offers.clone();
+            }
+            DeltaOp::SetQueues { queues } => view.queues = queues.clone(),
+            DeltaOp::AddEvent { event } => {
+                if !view.events.iter().any(|e| e.id == event.id) { view.events.push(event.clone()); }
+                let len = view.events.len();
+                if len > 60 { view.events.drain(0..len - 60); }
+            }
+            DeltaOp::SetCountry { country } => {
+                if let Some(slot) = view.countries.get_mut(country.cid as usize) { *slot = country.clone(); }
+            }
+            DeltaOp::SetRanking { ranking } => view.ranking = ranking.clone(),
+            DeltaOp::SetTradeRoutes { routes } => view.trade_routes = routes.clone(),
+            DeltaOp::SetFinished { finished } => view.finished = *finished,
+        }
+    }
+    view.seq = delta.seq;
+    view.tick = delta.tick;
+}

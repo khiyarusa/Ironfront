@@ -1,0 +1,17 @@
+# dependencies and build outputs
+client/node_modules/
+client/dist/
+server/target/
+*.log
+
+# local runtime state
+server/*.db
+server/*.db-shm
+server/*.db-wal
+*.db
+*.db-shm
+*.db-wal
+
+# editor/os
+.DS_Store
+*.swp

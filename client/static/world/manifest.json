@@ -1,0 +1,73 @@
+{
+  "files": [
+    {
+      "bytes": 792589,
+      "file": "meta-base.json",
+      "gzip": 164535,
+      "sha256": "d480396270ee2c475a23c534aaec06f38aa45fcca3ff9a174dc1005dd76b93a7"
+    },
+    {
+      "bytes": 1546347,
+      "file": "meta.json",
+      "gzip": 229967,
+      "sha256": "fe3ce36d2b04989260fe0bc1b4c9cb3dd1e3489dc1b7a9a44e8396968e090f1f"
+    },
+    {
+      "bytes": 121322,
+      "file": "lod0.json",
+      "gzip": 44507,
+      "sha256": "ddfb5b5963787caf8c49a87436874bef9c708fed3249d30e5258f320c5a6bfc7"
+    },
+    {
+      "bytes": 1313313,
+      "file": "lod1.json",
+      "gzip": 433677,
+      "sha256": "a0ac2f6cd8b3f8ea715926cb74326c29b75f7424ef570534a41d5e32d2a3c6d3"
+    },
+    {
+      "bytes": 3257486,
+      "file": "lod2.json",
+      "gzip": 996115,
+      "sha256": "ccf05b1ee4ec0db671b5a7d03633b1de89e5d230d752d9d5d8a6cd9408ea9338"
+    },
+    {
+      "bytes": 554162,
+      "file": "graph.json",
+      "gzip": 172492,
+      "sha256": "cf60e7b7e80b682945fdd47387b6e97e742d3f3a6c5641b69e1b1c7468d99b7a"
+    },
+    {
+      "bytes": 96091,
+      "file": "seas.json",
+      "gzip": 35048,
+      "sha256": "e33d00fb14ca0dcf37831d04212f780c159c1bc1f76bab4151ed24373767b36b"
+    },
+    {
+      "bytes": 4088622,
+      "file": "roadslines.json",
+      "gzip": 800620,
+      "sha256": "aee8c7ad7169e92bb14a58ef1ba339b87124e16b8cbab459ab88d5db7a47136c"
+    },
+    {
+      "bytes": 1174990,
+      "file": "raillines.json",
+      "gzip": 275825,
+      "sha256": "4db6453e9af7bfd41d786c6583eb8c03fb8b1033b68b1d830986222a3e009b92"
+    },
+    {
+      "bytes": 205891,
+      "file": "rivers.json",
+      "gzip": 79595,
+      "sha256": "39b605fbc84aa8805ed72a0fda24984e3ada107b794b7a5a1447c9d69bf0e0ff"
+    },
+    {
+      "bytes": 1009191,
+      "file": "points.json",
+      "gzip": 284423,
+      "sha256": "c6d1c06daa64ba8b3107b462cc6e53ba12acfcbaf0c4815401a8dae7ed01f265"
+    }
+  ],
+  "generated": "2026-12-30",
+  "source": "Natural Earth 10m commit ca96624a56bd078437bca8184e78163e5039ad19",
+  "version": "1.0.0"
+}
