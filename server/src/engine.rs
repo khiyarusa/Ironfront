@@ -174,8 +174,8 @@ pub fn initialize_game(
     st.trade_routes = routes;
     st.push_event(
         "world_started",
-        "جهان زنده شد؛ نقشه کامل جهان با همه کشورها و استان‌ها بارگذاری شد.",
-        "The world is live; the full world map with every country and province is loaded.",
+        "جهان شروع شد.",
+        "The world is live.",
         None, None, 1,
     );
     st.recompute_scores(world);
@@ -386,13 +386,13 @@ impl GameState {
                     let pname_fa = world.meta.provinces[pidx].fa.clone();
                     let pname_en = world.meta.provinces[pidx].name.clone();
                     self.push_event("province_captured",
-                        &format!("{cname_fa} کنترل {pname_fa} را در دست گرفت."),
-                        &format!("{cname_en} captured control of {pname_en}."),
+                        &format!("{cname_fa} {pname_fa} را گرفت."),
+                        &format!("{cname_en} took {pname_en}."),
                         Some(pid), Some(b.attacker), if cap { 3 } else { 2 });
                     if cap {
                         self.push_event("capital_occupied",
-                            &format!("پایتخت {pname_fa} اشغال شد!"),
-                            &format!("Capital {pname_en} is under occupation!"),
+                            &format!("پایتخت {pname_fa} اشغال شد."),
+                            &format!("{pname_en} capital occupied."),
                             Some(pid), Some(b.attacker), 3);
                     }
                     battle_updates.push((pid, None));
@@ -490,8 +490,8 @@ impl GameState {
                 let pname_fa = world.meta.provinces[pidx].fa.clone();
                 let pname_en = world.meta.provinces[pidx].name.clone();
                 self.push_event("battle_won",
-                    &format!("مدافعان در {pname_fa} شکست خوردند؛ اشغال آغاز شد."),
-                    &format!("Defenders routed in {pname_en}; occupation begins."),
+                    &format!("مدافعان {pname_fa} شکست خوردند."),
+                    &format!("Defenders lost {pname_en}."),
                     Some(pid), Some(primary), 2);
                 self.battles.insert(pid, b.clone());
                 battle_updates.push((pid, Some(b)));
@@ -500,7 +500,7 @@ impl GameState {
                 let pname_en = world.meta.provinces[pidx].name.clone();
                 self.push_event("attack_repelled",
                     &format!("حمله به {pname_fa} دفع شد."),
-                    &format!("Attack on {pname_en} was repelled."),
+                    &format!("Attack on {pname_en} failed."),
                     Some(pid), Some(controller), 2);
                 self.battles.remove(&pid);
                 battle_updates.push((pid, None));
@@ -614,13 +614,13 @@ impl GameState {
                         let pfa = world.meta.provinces[pidx].fa.clone();
                         let pen = world.meta.provinces[pidx].name.clone();
                         self.push_event("unit_recruited",
-                            &format!("یگان جدید در {pfa} آموزش دید و مستقر شد."),
-                            &format!("A new unit finished training and deployed in {pen}."),
+                            &format!("نیروی جدید در {pfa} آماده شد."),
+                            &format!("New unit ready in {pen}."),
                             Some(item.province), Some(cid as Cid), 1);
                     } else {
                         self.push_event("queue_cancelled",
-                            "صف ساخت به دلیل از دست رفتن استان لغو شد.",
-                            "Queue cancelled because the province was lost.",
+                            "صف ساخت لغو شد؛ استان از دست رفت.",
+                            "Build cancelled; province lost.",
                             Some(item.province), Some(cid as Cid), 2);
                     }
                 } else if let Some(_) = building_spec(&item.kind) {
@@ -643,8 +643,8 @@ impl GameState {
                         let pfa = world.meta.provinces[pidx].fa.clone();
                         let pen = world.meta.provinces[pidx].name.clone();
                         self.push_event("building_completed",
-                            &format!("ساخت‌وساز در {pfa} کامل شد."),
-                            &format!("Construction completed in {pen}."),
+                            &format!("ساخت در {pfa} تمام شد."),
+                            &format!("Build done in {pen}."),
                             Some(item.province), Some(cid as Cid), 1);
                     }
                 }
@@ -673,8 +673,8 @@ impl GameState {
                 let to_fa = world.meta.countries[offer.to as usize].fa.clone();
                 let to_en = world.meta.countries[offer.to as usize].name.clone();
                 self.push_event("peace_rejected",
-                    &format!("{to_fa} پیشنهاد صلح را رد کرد."),
-                    &format!("{to_en} rejected the peace offer."),
+                    &format!("{to_fa} صلح را رد کرد."),
+                    &format!("{to_en} rejected peace."),
                     None, Some(offer.to), 2);
             }
         }
@@ -693,15 +693,15 @@ impl GameState {
                 let a_en = world.meta.countries[offer.from as usize].name.clone();
                 let b_en = world.meta.countries[offer.to as usize].name.clone();
                 self.push_event("alliance_formed",
-                    &format!("پیمان اتحاد میان {a_fa} و {b_fa} بسته شد."),
-                    &format!("An alliance was formed between {a_en} and {b_en}."),
+                    &format!("{a_fa} و {b_fa} متحد شدند."),
+                    &format!("{a_en} and {b_en} allied."),
                     None, Some(offer.from), 2);
             } else {
                 let to_fa = world.meta.countries[offer.to as usize].fa.clone();
                 let to_en = world.meta.countries[offer.to as usize].name.clone();
                 self.push_event("alliance_rejected",
-                    &format!("{to_fa} پیشنهاد اتحاد را نپذیرفت."),
-                    &format!("{to_en} declined the alliance offer."),
+                    &format!("{to_fa} اتحاد را نپذیرفت."),
+                    &format!("{to_en} declined alliance."),
                     None, Some(offer.to), 1);
             }
         }
@@ -724,8 +724,8 @@ impl GameState {
                 let pfa = world.meta.provinces[pidx].fa.clone();
                 let pen = world.meta.provinces[pidx].name.clone();
                 self.push_event("province_ceded",
-                    &format!("بر پایه پیمان صلح، {pfa} واگذار شد."),
-                    &format!("Under the peace treaty, {pen} was ceded."),
+                    &format!("{pfa} در صلح واگذار شد."),
+                    &format!("{pen} ceded in peace."),
                     Some(pid), Some(new_owner), 2);
             }
         }
@@ -754,8 +754,8 @@ impl GameState {
         let p_en = world.meta.countries[proposer as usize].name.clone();
         let t_en = world.meta.countries[target as usize].name.clone();
         self.push_event("peace_signed",
-            &format!("صلح میان {p_fa} و {t_fa} امضا شد."),
-            &format!("Peace signed between {p_en} and {t_en}."),
+            &format!("{p_fa} و {t_fa} صلح کردند."),
+            &format!("{p_en} and {t_en} made peace."),
             None, Some(proposer), 3);
         self.recompute_scores(world);
     }
@@ -915,7 +915,7 @@ impl GameState {
                 let a_en = world.meta.countries[aidx].name.clone();
                 let t_en = world.meta.countries[tidx].name.clone();
                 self.push_event("war_declared",
-                    &format!("{a_fa} به {t_fa} اعلان جنگ داد."),
+                    &format!("{a_fa} به {t_fa} جنگ اعلام کرد."),
                     &format!("{a_en} declared war on {t_en}."),
                     None, Some(actor), 3);
                 Ok("war_declared".into())
@@ -945,8 +945,8 @@ impl GameState {
                 let a_en = world.meta.countries[aidx].name.clone();
                 let t_en = world.meta.countries[tidx].name.clone();
                 self.push_event("peace_offered",
-                    &format!("{a_fa} به {t_fa} پیشنهاد صلح داد ({} استان).", take.len()),
-                    &format!("{a_en} offered peace to {t_en} ({} province(s)).", take.len()),
+                    &format!("{a_fa} به {t_fa} صلح پیشنهاد داد."),
+                    &format!("{a_en} offered peace to {t_en}."),
                     None, Some(actor), 2);
                 Ok("peace_offered".into())
             }
@@ -962,8 +962,8 @@ impl GameState {
                     let a_fa = world.meta.countries[aidx].fa.clone();
                     let a_en = world.meta.countries[aidx].name.clone();
                     self.push_event("peace_rejected",
-                        &format!("{a_fa} پیشنهاد صلح را رد کرد."),
-                        &format!("{a_en} rejected the peace offer."),
+                        &format!("{a_fa} صلح را رد کرد."),
+                        &format!("{a_en} rejected peace."),
                         None, Some(actor), 2);
                     Ok("peace_rejected".into())
                 }
@@ -985,8 +985,8 @@ impl GameState {
                 let a_en = world.meta.countries[aidx].name.clone();
                 let t_en = world.meta.countries[tidx].name.clone();
                 self.push_event("alliance_offered",
-                    &format!("{a_fa} به {t_fa} پیشنهاد اتحاد داد."),
-                    &format!("{a_en} proposed an alliance to {t_en}."),
+                    &format!("{a_fa} به {t_fa} اتحاد پیشنهاد داد."),
+                    &format!("{a_en} offered alliance to {t_en}."),
                     None, Some(actor), 2);
                 Ok("alliance_offered".into())
             }
@@ -1003,16 +1003,16 @@ impl GameState {
                     let a_en = world.meta.countries[aidx].name.clone();
                     let b_en = world.meta.countries[fidx].name.clone();
                     self.push_event("alliance_formed",
-                        &format!("پیمان اتحاد میان {a_fa} و {b_fa} بسته شد."),
-                        &format!("An alliance was formed between {a_en} and {b_en}."),
+                        &format!("{a_fa} و {b_fa} متحد شدند."),
+                        &format!("{a_en} and {b_en} allied."),
                         None, Some(actor), 2);
                     Ok("alliance_accepted".into())
                 } else {
                     let a_fa = world.meta.countries[aidx].fa.clone();
                     let a_en = world.meta.countries[aidx].name.clone();
                     self.push_event("alliance_rejected",
-                        &format!("{a_fa} پیشنهاد اتحاد را نپذیرفت."),
-                        &format!("{a_en} declined the alliance offer."),
+                        &format!("{a_fa} اتحاد را نپذیرفت."),
+                        &format!("{a_en} declined alliance."),
                         None, Some(actor), 1);
                     Ok("alliance_rejected".into())
                 }
@@ -1029,8 +1029,8 @@ impl GameState {
                 let a_en = world.meta.countries[aidx].name.clone();
                 let t_en = world.meta.countries[tidx].name.clone();
                 self.push_event("sanction_imposed",
-                    &format!("{a_fa} تحریم‌هایی علیه {t_fa} اعمال کرد."),
-                    &format!("{a_en} imposed sanctions on {t_en}."),
+                    &format!("{a_fa} {t_fa} را تحریم کرد."),
+                    &format!("{a_en} sanctioned {t_en}."),
                     None, Some(actor), 2);
                 Ok("sanction_imposed".into())
             }
@@ -1040,7 +1040,7 @@ impl GameState {
     pub fn end_game(&mut self) {
         if !self.finished {
             self.finished = true;
-            self.push_event("season_ended", "فصل به پایان رسید؛ رتبه‌بندی نهایی ثبت شد.", "The season ended; final ranking recorded.", None, None, 3);
+            self.push_event("season_ended", "دور تمام شد.", "The round ended.", None, None, 3);
             self.seq += 1;
         }
     }

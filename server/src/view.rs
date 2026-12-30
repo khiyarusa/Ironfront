@@ -108,7 +108,6 @@ impl GameState {
             tick: self.tick,
             seq: self.seq,
             speed: self.speed,
-            room_kind: self.kind.clone(),
             finished: self.finished,
             ranking: self.ranking(),
             countries,

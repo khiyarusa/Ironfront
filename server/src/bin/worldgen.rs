@@ -227,11 +227,12 @@ fn prop_f64(v: &Value, k: &str) -> Option<f64> {
 }
 
 fn palette() -> Vec<&'static str> {
-    // 18 muted-but-distinct command-map colours (deterministic greedy country colouring)
+    // Rich, readable command-map colours; neighbours never share one.
     vec![
-        "#5b8dd6", "#c96b5f", "#6aa874", "#c9a24d", "#8a72c9", "#4fa8a3",
-        "#c47b9e", "#7f9a5a", "#d08a4a", "#5f7fae", "#a75d6a", "#4f9670",
-        "#b2a357", "#7c6bb0", "#3f8f9c", "#b36f52", "#6d8f3f", "#a06b9c",
+        "#3f7fbf", "#b8524c", "#4f9a63", "#c48f3a", "#7b63b5", "#3f9a98",
+        "#b56a91", "#7e9146", "#c9783d", "#4d6fa8", "#9c4b5c", "#3d8668",
+        "#b09a3f", "#6d5da6", "#35838f", "#a35f44", "#5f8239", "#8f5a8f",
+        "#2f76a6", "#a9444f", "#4c8f52", "#b67f2f", "#6453a0", "#3a8c8a",
     ]
 }
 
@@ -364,8 +365,8 @@ fn main() {
         for r in &rings_full {
             let a = ring_area(r);
             if a < 0.02 && rings_full.len() > 1 { continue; }
-            if let Some(s) = simplify_ring(r, 0.06) { lod1.push(s); }
-            if let Some(s) = simplify_ring(r, 0.018) { lod2.push(s); }
+            if let Some(s) = simplify_ring(r, 0.16) { lod1.push(s); }
+            if let Some(s) = simplify_ring(r, 0.085) { lod2.push(s); }
         }
         if lod1.is_empty() {
             if let Some(r) = rings_full.iter().max_by(|a, b| ring_area(a).partial_cmp(&ring_area(b)).unwrap()) {
@@ -701,7 +702,8 @@ fn main() {
                     if let Some(pos) = pal.iter().position(|&x| x == countries[n].color) { used.insert(pos); }
                 }
             }
-            let idx = (0..pal.len()).find(|i| !used.contains(i)).unwrap_or((cid * 7 + cid / 3) % pal.len());
+            let start = (cid * 7 + cid / 3) % pal.len();
+            let idx = (0..pal.len()).map(|k| (start + k) % pal.len()).find(|i| !used.contains(i)).unwrap_or(start);
             countries[cid].color = pal[idx].to_string();
         }
     }
@@ -967,35 +969,37 @@ fn main() {
         let rtype = prop_str(p, "type").unwrap_or_default();
         if rtype.contains("Ferry") || rtype.contains("Track") { continue; }
         let rank = p.get("scalerank").and_then(|v| v.as_i64()).unwrap_or(9);
+        if rank > 4 { continue; }
         let lines = extract_lines(&f["geometry"]);
         let mut out_lines: Vec<Value> = Vec::new();
         for l in &lines {
             if l.len() < 2 { continue; }
-            let s = dp_simplify(l, 0.025);
+            let s = dp_simplify(l, 0.14);
             if s.len() < 2 { continue; }
             let mut flat: Vec<Value> = Vec::with_capacity(s.len() * 2);
             for (x, y) in &s {
-                flat.push(json!(((x * 100.0).round()) / 100.0));
-                flat.push(json!(((y * 100.0).round()) / 100.0));
+                flat.push(json!(((x * 10.0).round()) / 10.0));
+                flat.push(json!(((y * 10.0).round()) / 10.0));
             }
             if flat.len() >= 4 { out_lines.push(Value::Array(flat)); }
         }
-        if !out_lines.is_empty() {
-            roads_json.push(json!({"r": rank, "t": rtype, "l": out_lines}));
-        }
+        if !out_lines.is_empty() { roads_json.push(json!({"l": out_lines})); }
     }
     let mut rail_json: Vec<Value> = Vec::new();
     for f in &railroads {
+        let p = &f["properties"];
+        let rank = p.get("scalerank").and_then(|v| v.as_i64()).unwrap_or(9);
+        if rank > 5 { continue; }
         let lines = extract_lines(&f["geometry"]);
         let mut out_lines: Vec<Value> = Vec::new();
         for l in &lines {
             if l.len() < 2 { continue; }
-            let s = dp_simplify(l, 0.03);
+            let s = dp_simplify(l, 0.16);
             if s.len() < 2 { continue; }
             let mut flat: Vec<Value> = Vec::with_capacity(s.len() * 2);
             for (x, y) in &s {
-                flat.push(json!(((x * 100.0).round()) / 100.0));
-                flat.push(json!(((y * 100.0).round()) / 100.0));
+                flat.push(json!(((x * 10.0).round()) / 10.0));
+                flat.push(json!(((y * 10.0).round()) / 10.0));
             }
             if flat.len() >= 4 { out_lines.push(Value::Array(flat)); }
         }
@@ -1005,34 +1009,35 @@ fn main() {
     for f in &rivers {
         let p = &f["properties"];
         if prop_str(p, "featurecla").unwrap_or_default() != "River" { continue; }
+        let rank = p.get("scalerank").and_then(|v| v.as_i64()).unwrap_or(9);
+        if rank > 4 { continue; }
         let lines = extract_lines(&f["geometry"]);
         let mut out_lines: Vec<Value> = Vec::new();
         for l in &lines {
             if l.len() < 2 { continue; }
-            let s = dp_simplify(l, 0.08);
+            let s = dp_simplify(l, 0.20);
             if s.len() < 2 { continue; }
             let mut flat: Vec<Value> = Vec::with_capacity(s.len() * 2);
             for (x, y) in &s {
-                flat.push(json!(((x * 100.0).round()) / 100.0));
-                flat.push(json!(((y * 100.0).round()) / 100.0));
+                flat.push(json!(((x * 10.0).round()) / 10.0));
+                flat.push(json!(((y * 10.0).round()) / 10.0));
             }
             if flat.len() >= 4 { out_lines.push(Value::Array(flat)); }
         }
-        if !out_lines.is_empty() { rivers_json.push(json!({"n": prop_str(p, "name").unwrap_or_default(), "l": out_lines})); }
+        if !out_lines.is_empty() { rivers_json.push(json!({"l": out_lines})); }
     }
 
     // ---------- Points: cities, ports, airports, curated ----------
     // Include all populated places (real world points, labels by zoom).
     let cities_json: Vec<Value> = cities.iter().map(|c| json!({
-        "n": c.name, "fa": c.fa, "lat": round4(c.lat), "lon": round4(c.lon),
+        "n": c.name, "fa": c.fa, "lat": round2(c.lat), "lon": round2(c.lon),
         "pop": c.pop.round(), "cap": c.cap, "c": c.cid, "p": c.pid,
     })).collect();
     let ports_json: Vec<Value> = port_recs.iter().map(|p| json!({
-        "n": p.name, "lat": round4(p.lat), "lon": round4(p.lon), "p": p.pid,
-        "z": p.zone,
+        "lat": round2(p.lat), "lon": round2(p.lon), "p": p.pid, "z": p.zone,
     })).collect();
     let airports_json: Vec<Value> = airport_recs.iter().map(|a| json!({
-        "n": a.name, "fa": a.fa, "code": a.code, "lat": round4(a.lat), "lon": round4(a.lon),
+        "code": a.code, "lat": round2(a.lat), "lon": round2(a.lon),
         "p": a.pid, "k": a.kind,
     })).collect();
 
@@ -1046,11 +1051,9 @@ fn main() {
         let minerals: f64 = cprovs.iter().map(|&p| res[p].minerals).sum::<f64>().min(100.0);
         countries_json.push(json!({
             "id": c.code, "name": c.name, "fa": c.fa, "iso2": c.iso2,
-            "continent": c.continent, "subregion": c.subregion,
-            "economy": c.economy, "income": c.income, "type": c.ctype,
-            "sovereign": c.sovereign,
+            "continent": c.continent,
             "pop": c.pop.round(), "gdp": c.gdp_md.round(), "area": c.area.round(),
-            "lat": round4(c.lat), "lon": round4(c.lon),
+            "lat": round2(c.lat), "lon": round2(c.lon),
             "capital": c.capital, "color": c.color, "military": c.military, "tier": c.tier,
             "disputed": c.disputed,
             "res": {"oil": oil.round(), "gas": gas.round(), "food": food.round(), "minerals": minerals.round()},
@@ -1060,8 +1063,8 @@ fn main() {
     let mut provinces_json: Vec<Value> = Vec::new();
     for p in &provs {
         provinces_json.push(json!({
-            "c": p.cid, "name": p.name, "fa": p.fa, "type": p.ptype,
-            "lat": round4(p.lat), "lon": round4(p.lon), "area": p.area.round(),
+            "c": p.cid, "name": p.name, "fa": p.fa,
+            "lat": round2(p.lat), "lon": round2(p.lon), "area": p.area.round(),
             "pop": p.pop.round(), "gdp": p.gdp.round(), "industry": p.industry.round(),
             "terrain": p.terrain, "port": p.port, "air": p.air, "cap": p.cap,
             "disputed": p.disputed,
@@ -1105,7 +1108,7 @@ fn main() {
     let air_edges: Vec<Value> = air_pairs.iter().map(|&(a, b)| json!([a, b, edge_km(a, b).round()])).collect();
     let sea_zones_json: Vec<Value> = sea_zones.iter().enumerate().map(|(i, z)| json!({
         "id": i, "name": z.name, "fa": z.fa, "class": z.class,
-        "lat": round4(z.lat), "lon": round4(z.lon),
+        "lat": round2(z.lat), "lon": round2(z.lon),
         "polys": z.polys.iter().map(|r| Value::Array(flat_ring(r))).collect::<Vec<_>>(),
     })).collect();
     let sea_edges_json: Vec<Value> = sea_edges.iter().map(|&(a, b)| {
@@ -1119,7 +1122,6 @@ fn main() {
         "road": road_edges,
         "rail": rail_edges,
         "air": air_edges,
-        "seaZones": sea_zones_json,
         "seaEdges": sea_edges_json,
         "portZones": ports_edges,
         "countryAdj": country_adj_json,
@@ -1149,7 +1151,7 @@ fn main() {
         ("lod2.json", Value::Array(lod2)),
         ("graph.json", graph),
         ("seas.json", Value::Array(sea_zones.iter().map(|z| json!({
-            "name": z.name, "fa": z.fa, "class": z.class, "lat": round4(z.lat), "lon": round4(z.lon),
+            "name": z.name, "fa": z.fa, "class": z.class, "lat": round2(z.lat), "lon": round2(z.lon),
             "polys": z.polys.iter().map(|r| Value::Array(flat_ring(r))).collect::<Vec<_>>(),
         })).collect())),
         ("roadslines.json", Value::Array(roads_json)),
@@ -1178,6 +1180,7 @@ fn main() {
 }
 
 fn round4(x: f64) -> f64 { (x * 10000.0).round() / 10000.0 }
+fn round2(x: f64) -> f64 { (x * 100.0).round() / 100.0 }
 
 fn gzip_size(data: &[u8]) -> usize {
     use flate2::write::GzEncoder;

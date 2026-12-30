@@ -116,7 +116,7 @@ pub struct CityPoint {
 
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
 pub struct PortPoint {
-    pub n: String,
+    #[serde(default)] pub n: String,
     pub lat: f64,
     pub lon: f64,
     #[serde(default)] pub p: usize,
@@ -125,7 +125,7 @@ pub struct PortPoint {
 
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
 pub struct AirportPoint {
-    pub n: String,
+    #[serde(default)] pub n: String,
     #[serde(default)] pub fa: String,
     #[serde(default)] pub code: String,
     pub lat: f64,

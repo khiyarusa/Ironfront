@@ -3,15 +3,14 @@ export type Lang = 'fa' | 'en';
 export interface ResourceMeta { oil: number; gas: number; food: number; minerals: number }
 
 export interface CountryMeta {
-  id: string; name: string; fa: string; iso2: string; continent: string; subregion: string;
-  economy: string; income: string; type?: string; sovereign: string;
+  id: string; name: string; fa: string; iso2: string; continent?: string;
   pop: number; gdp: number; area: number; lat: number; lon: number; capital: number | null;
   color: string; military: number; tier: number; disputed: boolean; res: ResourceMeta;
   provinceCount: number;
 }
 
 export interface ProvinceMeta {
-  c: number; name: string; fa: string; type: string; lat: number; lon: number; area: number;
+  c: number; name: string; fa: string; lat: number; lon: number; area: number;
   pop: number; gdp: number; industry: number; terrain: string; port: number; air: number;
   cap: boolean; disputed: boolean; res: ResourceMeta; infra: number; defense: number;
 }
@@ -40,7 +39,6 @@ export interface GraphFile {
   road: [number, number, number][];
   rail: [number, number, number][];
   air: [number, number, number][];
-  seaZones: SeaZone[];
   seaEdges: [number, number, number][];
   portZones: [number, number][];
   straits: Strait[];
@@ -49,15 +47,15 @@ export interface GraphFile {
 }
 
 export interface CityPoint { n: string; fa: string; lat: number; lon: number; pop: number; cap: boolean; c: number; p: number }
-export interface PortPoint { n: string; lat: number; lon: number; p: number; z?: number | null }
-export interface AirportPoint { n: string; fa: string; code: string; lat: number; lon: number; p: number; k?: string }
+export interface PortPoint { n?: string; lat: number; lon: number; p: number; z?: number | null }
+export interface AirportPoint { n?: string; fa?: string; code: string; lat: number; lon: number; p: number; k?: string }
 export interface CuratedPoint { cat: string; name: string; fa: string; lat: number; lon: number; pid: number; c: number }
 
 export interface PointsFile {
   cities: CityPoint[]; ports: PortPoint[]; airports: AirportPoint[]; curated: CuratedPoint[];
 }
 
-export interface LineFeature { l: number[][]; t?: string; r?: number; n?: string }
+export interface LineFeature { l: number[][]; }
 
 export interface WorldData {
   meta: WorldMeta;
@@ -70,7 +68,7 @@ export interface WorldData {
   roads: LineFeature[];
   rails: LineFeature[];
   rivers: LineFeature[];
-  provinceBBox: Float32Array; // 4 per province minLon,minLat,maxLon,maxLat
+  provinceBBox: Float32Array;
   countryBBox: Float32Array;
   loaded: { base: boolean; detail: boolean; roads: boolean };
 }
@@ -108,7 +106,7 @@ export interface RankingRow {
 export interface CountryResources { money: number; oil: number; food: number; manpower: number }
 export interface PlayerView {
   spectator: boolean; your_country: number | null; tick: number; seq: number; speed: number;
-  room_kind: string; finished: boolean; ranking: RankingRow[]; countries: CountryPublic[];
+  finished: boolean; ranking: RankingRow[]; countries: CountryPublic[];
   provinces: ProvinceState[]; units: UnitView[]; battles: Battle[];
   wars: [number, number][]; alliances: [number, number][]; sanctions: [number, number][];
   peace_offers: OfferView[]; alliance_offers: OfferView[];
@@ -118,23 +116,7 @@ export interface PlayerView {
 export interface DeltaOp { op: string; [k: string]: any }
 export interface StateDelta { seq: number; tick: number; ops: DeltaOp[] }
 
-export interface RoomPlayer {
-  user_id: string; username: string; guest: boolean; cid: number | null;
-  country_code: string; country_name: string; country_fa: string;
-}
-export interface RoomInfo {
-  id: string; code: string; name: string; kind: 'quick' | 'season'; speed: number;
-  max_players: number; private: boolean; status: 'lobby' | 'running' | 'finished';
-  host_user: string; host_name: string; created_at: string; end_tick: number;
-  tick: number; seq: number; players: RoomPlayer[];
-}
 export interface User { id: string; username: string; guest: boolean }
-export interface ArchiveEntry {
-  id: string; room_id: string; name: string; kind: string; speed: number; ended_at: string;
-  winner_cid: number | null; winner_name: string | null;
-  ranking: Array<{ cid: number; code: string; name: string; fa: string; score: number; provinces: number; controlled: number; username: string | null }>;
-  summary: any;
-}
 
 export type Order =
   | { type: 'move'; unit_id: number; target: number }

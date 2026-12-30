@@ -1,14 +1,13 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
-  import { MapRenderer, defaultLayers, type Layers } from './lib/map';
+  import { MapRenderer, defaultLayers } from './lib/map';
   import { loadWorldBase, loadWorldDetail } from './lib/world';
-  import { t, fmtNum, countryName } from './lib/i18n';
+  import { t, fmtNum, countryName, flagEmoji, errorText } from './lib/i18n';
   import {
-    getToken, setToken, apiMe, apiRegister, apiLogin, apiGuest, apiListRooms, apiCreateRoom,
-    apiJoinRoom, apiPickCountry, apiStartRoom, apiEndRoom, apiSnapshot, apiArchive,
+    getToken, setToken, apiMe, apiRegister, apiLogin, apiPickCountry,
     GameSocket, applyDelta, searchWorld, type SearchEntry,
   } from './lib/api';
-  import type { Lang, WorldData, PlayerView, RoomInfo, User, ArchiveEntry, Order, UnitView } from './lib/types';
+  import type { Lang, WorldData, PlayerView, User, Order, UnitView } from './lib/types';
 
   let canvas: HTMLCanvasElement;
   let map: MapRenderer | null = null;
@@ -17,83 +16,50 @@
   let progress = 0;
   let progressKey = 'loadingWorld';
   let ready = false;
-  let layers: Layers = { ...defaultLayers };
-  let showLabels = true;
-  let showLayers = false;
-  let showCreator = false;
-  let showRooms = false;
-  let showDiplomacy = false;
   let toast = '';
   let toastTimer: any = null;
 
-  const layerDefs: Array<[keyof Layers, string]> = [
-    ['ownership', 'layerOwnership'],
-    ['provinces', 'layerProvinces'],
-    ['roads', 'layerRoads'],
-    ['seas', 'layerSeas'],
-    ['points', 'layerPoints'],
-    ['terrain', 'layerTerrain'],
-    ['live', 'layerLive'],
-  ];
-
-  // ---- Account ----
+  // account
   let user: User | null = null;
   let showAuth = false;
-  let authMode: 'login' | 'register' | 'guest' = 'login';
+  let authMode: 'login' | 'register' = 'login';
   let authName = '';
   let authPass = '';
-  let authGuestName = '';
   let authError = '';
   let authBusy = false;
 
-  // ---- Search ----
-  let searchQuery = '';
-  let searchFocus = false;
-  let searchResults: SearchEntry[] = [];
-
-  // ---- Rooms ----
-  let roomsList: RoomInfo[] = [];
-  let archiveList: ArchiveEntry[] = [];
-  let roomsError = '';
-  let joinCodeInput = '';
-  let createName = '';
-  let createKind: 'quick' | 'season' = 'quick';
-  let createSpeed = 1;
-  let createMaxPlayers = 8;
-  let createPrivate = false;
-  let createDays = 30;
-
-  // ---- Current room / live game ----
-  let room: RoomInfo | null = null;
+  // shared world socket
   let view: PlayerView | null = null;
-  let spectate = false;
   let socket: GameSocket | null = null;
-  let wsStatus = 'disconnected';
-  let lobbyCountryCid: number | null = null;
+  let wsStatus = 'connecting';
+
+  // map / selection
   let selectedPid: number | null = null;
   let selectedUnitId: number | null = null;
-  let pendingProposal: { from: number; to: number; kind: 'move' | 'attack' } | null = null;
-  let provinceTab: 'info' | 'orders' | 'diplomacy' = 'info';
+  let cardTab: 'main' | 'build' | 'recruit' | 'army' = 'main';
+  let pickCid: number | null = null;
+  let picking = false;
+  let showDiplomacy = false;
+  let showSearch = false;
+  let searchQuery = '';
+  let searchResults: SearchEntry[] = [];
+  let showAbout = false;
+
+  const layers = { ...defaultLayers };
 
   $: tr = (key: string) => t(lang, key);
   $: if (map) map.setLang(lang);
-  $: if (map) map.setLayers(layers);
-  $: if (map) map.setShowLabels(showLabels);
   $: if (map && world) map.setWorld(world);
-  $: if (map) map.setRoom(room);
   $: if (map) map.setView(view);
   $: if (map) map.setSelection(selectedPid, selectedUnitId, pendingProposal);
-
   $: {
     if (typeof document !== 'undefined') {
       document.documentElement.lang = lang;
       document.documentElement.dir = lang === 'fa' ? 'rtl' : 'ltr';
     }
   }
+  $: searchResults = world && searchQuery.trim() ? searchWorld(world, lang, searchQuery, 7) : [];
 
-  $: searchResults = world && searchQuery.trim() ? searchWorld(world, lang, searchQuery, 10) : [];
-
-  // Reactive province / room derivations (explicit args so Svelte tracks them).
   $: selectedProv = metaProv(world, selectedPid);
   $: selectedState = viewProv(view, selectedPid);
   $: selectedCountry = metaCountry(world, selectedProv ? selectedProv.c : null);
@@ -104,16 +70,15 @@
   $: pendingProposal = computePending(view, selectedUnit, selectedState, selectedPid);
   $: myCountryCid = view ? view.your_country : null;
   $: myCountry = metaCountry(world, myCountryCid);
-  $: lobbyCountry = metaCountry(world, lobbyCountryCid);
-  $: topEvents = view ? view.events.slice(-3).reverse() : [];
+  $: pickingMode = !!user && !!view && view.your_country === null;
+  $: pickedCountry = pickingMode && pickCid !== null ? metaCountry(world, pickCid) : null;
+  $: topEvent = view && view.events.length ? view.events[view.events.length - 1] : null;
   $: myOwned = !!(view && view.your_country !== null && selectedState && selectedState.controller === view.your_country);
-  $: warWithSelected = isAtWarWith(selectedProv ? selectedProv.c : null, view);
-  $: alliedWithSelected = isAlliedWith(selectedProv ? selectedProv.c : null, view);
-  $: sanctionedWithSelected = isSanctioned(selectedState ? selectedState.controller : null, view);
-  $: myRankNum = computeMyRank(view);
-  $: myScore = computeMyScore(view);
+  $: warWithSelected = isAtWarWith(selectedState ? selectedState.controller : null, view);
+  $: alliedWithSelected = isAlliedWith(selectedState ? selectedState.controller : null, view);
   $: myPeaceOffers = view ? view.peace_offers.filter((o) => view && o.to === view.your_country) : [];
   $: myAllianceOffers = view ? view.alliance_offers.filter((o) => view && o.to === view.your_country) : [];
+  $: sheetOpen = !!(selectedProv && selectedState && !pickingMode) || showDiplomacy || !!pickedCountry;
 
   function metaProv(w: WorldData | null, pid: number | null) {
     if (!w || pid === null) return null;
@@ -135,7 +100,6 @@
     if (!v || id === null) return null;
     return v.units.find((u) => u.id === id) || null;
   }
-
   function computePending(v: PlayerView | null, unit: UnitView | null, ps: any, pid: number | null) {
     if (!v || !unit || !ps || pid === null) return null;
     if (v.your_country === null || unit.owner !== v.your_country) return null;
@@ -149,43 +113,6 @@
     if (atWar) return { from: unit.location, to: pid, kind: 'attack' as const };
     return null;
   }
-
-  // ---- Helpers ----
-  function ls(c: { name: string; fa: string } | null, lang: Lang): string {
-    if (!c) return '—';
-    return lang === 'fa' ? (c.fa || c.name) : c.name;
-  }
-  function showToast(msg: string) {
-    toast = msg;
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { toast = ''; }, 2600);
-  }
-  function countryLabel(cid: number | null | undefined, l: Lang): string {
-    if (!world || cid === null || cid === undefined) return '—';
-    const c = world.meta.countries[cid];
-    if (!c) return '—';
-    return l === 'fa' ? (c.fa || c.name) : c.name;
-  }
-  function provLabel(pid: number): string {
-    if (!world) return '—';
-    const p = world.meta.provinces[pid];
-    return p ? (lang === 'fa' ? (p.fa || p.name) : p.name) : '—';
-  }
-  function unitKindLabel(k: string): string {
-    return tr('unit_' + k);
-  }
-  function buildingLabel(k: string): string {
-    if (k.startsWith('recruit_')) return tr('unit_' + k.slice(8));
-    return tr('building_' + k);
-  }
-  function terrainLabel(k: string, l: Lang): string {
-    const key = 'terrain_' + k;
-    const v = t(l, key);
-    return v === key ? k : v;
-  }
-  function eventText(e: { text_fa: string; text_en: string }): string {
-    return lang === 'fa' ? e.text_fa : e.text_en;
-  }
   function isAtWarWith(cid: number | null, v: PlayerView | null): boolean {
     if (!v || v.your_country === null || cid === null) return false;
     const me = v.your_country;
@@ -196,40 +123,45 @@
     const me = v.your_country;
     return me === cid || v.alliances.some(([a, b]) => (a === me && b === cid) || (b === me && a === cid));
   }
-  function isSanctioned(cid: number | null, v: PlayerView | null): boolean {
-    if (!v || v.your_country === null || cid === null) return false;
-    const me = v.your_country;
-    return v.sanctions.some(([a, b]) => (a === me && b === cid) || (b === me && a === cid));
+  function labelOf(c: { name: string; fa: string } | null | undefined, l: Lang): string {
+    if (!c) return '—';
+    return l === 'fa' ? (c.fa || c.name) : c.name;
   }
-  function computeMyRank(v: PlayerView | null): number {
-    if (!v || v.your_country === null) return 0;
-    return v.ranking.findIndex((r) => r.cid === v.your_country) + 1;
+  function countryLabel(cid: number | null | undefined): string {
+    if (!world || cid === null || cid === undefined) return '—';
+    return labelOf(world.meta.countries[cid], lang);
   }
-  function computeMyScore(v: PlayerView | null): number {
-    if (!v || v.your_country === null) return 0;
-    return v.ranking.find((r) => r.cid === v.your_country)?.score || 0;
+  function showToast(msg: string) {
+    toast = msg;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toast = ''; }, 2200);
+  }
+  function eventText(e: { text_fa: string; text_en: string }): string {
+    return lang === 'fa' ? e.text_fa : e.text_en;
+  }
+  function myFlag(cid: number | null): string {
+    if (!world || cid === null) return '🏳️';
+    return flagEmoji(world.meta.countries[cid]?.iso2);
   }
 
-  // ---- World load ----
+  // ---- world + socket ----
   onMount(() => {
-    map = new MapRenderer(canvas, {
-      onTap: (pid, _lon, _lat) => handleMapTap(pid),
-    });
-    map.setShowLabels(showLabels);
+    map = new MapRenderer(canvas, { onTap: (pid) => handleMapTap(pid) });
     (window as any).__ironfrontMap = map;
     map.start();
     if (getToken()) {
-      apiMe().then((u) => { user = u; }).catch(() => { setToken(null); });
+      apiMe().then((u) => { user = u; reconnectSocket(); }).catch(() => { setToken(null); });
     }
+    connectSocket();
     (async () => {
       try {
         progress = 0; progressKey = 'loadingWorld';
-        const w = await loadWorldBase((p) => { progress = p; });
+        const w = await loadWorldBase((p) => { progress = p; if (p < 30) progressKey = 'loadingWorld'; });
         world = w;
         (window as any).__ironfrontWorld = w;
         map?.setWorld(w);
+        map?.fitWorld(false);
         ready = true;
-        map?.fitWorld();
         progress = 45; progressKey = 'loadingDetail';
         await loadWorldDetail(w, (p) => { progress = p; });
         map?.refreshWorldData();
@@ -240,78 +172,81 @@
     })();
     return () => { socket?.close(); map?.dispose(); };
   });
-
   onDestroy(() => {
     socket?.close();
     map?.dispose();
     clearTimeout(toastTimer);
   });
 
-  // ---- Map interactions ----
+  function connectSocket() {
+    socket?.close();
+    socket = new GameSocket({
+      onHello: (v) => { view = { ...v }; },
+      onDelta: (delta) => { if (view) view = { ...applyDelta(view, delta) }; },
+      onAck: (msg) => {
+        if (msg.ok) showToast(tr('orderSent'));
+        else showToast(errorText(lang, msg.error || 'generic'));
+      },
+      onStatus: (s) => { wsStatus = s; },
+    });
+  }
+  function reconnectSocket() {
+    connectSocket();
+  }
+
+  // ---- map taps ----
   function handleMapTap(pid: number | null) {
-    if (room && room.status === 'lobby') {
-      if (pid !== null && world) {
-        const p = world.meta.provinces[pid];
-        if (p) lobbyCountryCid = p.c;
-      }
+    if (pid === null) {
+      selectedPid = null; selectedUnitId = null; pickCid = null;
       return;
     }
-    if (pid === null) {
-      selectedPid = null;
+    if (pickingMode) {
+      selectedPid = pid;
+      const prov = world?.meta.provinces[pid];
+      pickCid = prov ? prov.c : null;
       return;
     }
     selectedPid = pid;
-    provinceTab = 'info';
+    cardTab = 'main';
     if (view && selectedUnitId !== null) {
       const u = view.units.find((x) => x.id === selectedUnitId);
       if (!u) selectedUnitId = null;
     }
   }
-
-  function toggleLang() {
-    lang = lang === 'fa' ? 'en' : 'fa';
-  }
-  function toggleLayer(k: keyof Layers) { layers = { ...layers, [k]: !layers[k] }; }
+  function toggleLang() { lang = lang === 'fa' ? 'en' : 'fa'; }
   function zoom(f: number) { map?.zoomBy(f); }
-  function resetView() { map?.fitWorld(); }
-
+  function resetView() { map?.fitWorld(true); }
   function focusSearch(e: SearchEntry) {
     if (!map) return;
     if (e.kind === 'province') {
       selectedPid = e.id;
-      map.flyTo(e.lon, e.lat, 22);
+      map.flyTo(e.lon, e.lat, 26);
     } else if (e.kind === 'country') {
-      map.flyTo(e.lon, e.lat, 9);
-      if (world) {
-        const c = world.meta.countries[e.id];
-        if (c && c.capital !== null) selectedPid = c.capital;
-      }
+      map.flyTo(e.lon, e.lat, 13);
     } else {
-      map.flyTo(e.lon, e.lat, 30);
+      map.flyTo(e.lon, e.lat, 32);
     }
-    searchFocus = false;
+    showSearch = false;
     searchQuery = '';
   }
 
-  // ---- Auth ----
-  function openAuth(mode: 'login' | 'register' | 'guest' = 'login') {
-    authMode = mode; authError = ''; showAuth = true; showRooms = false;
+  // ---- auth ----
+  function openAuth(mode: 'login' | 'register' = 'login') {
+    authMode = mode; authError = ''; showAuth = true;
   }
   async function submitAuth() {
     authError = ''; authBusy = true;
     try {
-      let res: { token: string; user: User };
-      if (authMode === 'guest') res = await apiGuest(authGuestName);
-      else if (authMode === 'register') res = await apiRegister(authName.trim(), authPass);
-      else res = await apiLogin(authName.trim(), authPass);
+      const res = authMode === 'register'
+        ? await apiRegister(authName.trim(), authPass)
+        : await apiLogin(authName.trim(), authPass);
       setToken(res.token);
       user = res.user;
       showAuth = false;
       authPass = '';
-      showRooms = true;
-      await refreshRooms();
+      reconnectSocket();
     } catch (e: any) {
-      authError = e?.message || tr('serverError');
+      authError = errorText(lang, e?.message || e?.code || 'generic');
     } finally {
       authBusy = false;
     }
@@ -319,708 +254,413 @@
   function logout() {
     setToken(null);
     user = null;
-    leaveRoom();
-    showRooms = false;
+    selectedPid = null;
+    selectedUnitId = null;
+    pickCid = null;
     showDiplomacy = false;
+    reconnectSocket();
   }
 
-  // ---- Rooms ----
-  async function refreshRooms() {
-    roomsError = '';
+  // ---- pick / orders ----
+  async function pickCountry() {
+    if (pickCid === null || picking) return;
+    picking = true;
     try {
-      const [r, a] = await Promise.all([apiListRooms(), apiArchive().catch(() => [])]);
-      roomsList = r;
-      archiveList = a;
-    } catch (e: any) {
-      roomsError = e?.message || tr('serverError');
-    }
-  }
-  async function openRoomsPanel() {
-    showRooms = !showRooms;
-    if (showRooms) {
-      showLayers = false;
-      if (!user) openAuth('guest');
-      else await refreshRooms();
-    }
-  }
-  async function createRoom() {
-    roomsError = '';
-    if (!user) { openAuth('login'); return; }
-    try {
-      const r = await apiCreateRoom({
-        name: createName || undefined, kind: createKind, speed: createSpeed,
-        max_players: createMaxPlayers, private: createPrivate, season_days: createDays,
-      });
-      joinRoomObj(r);
-    } catch (e: any) { roomsError = e?.message || tr('serverError'); }
-  }
-  async function joinByCode() {
-    roomsError = '';
-    if (!user) { openAuth('login'); return; }
-    const code = joinCodeInput.trim().toUpperCase();
-    if (!code) return;
-    try {
-      const res = await apiJoinRoom({ code });
-      joinRoomObj(res.room);
-    } catch (e: any) { roomsError = e?.message || tr('serverError'); }
-  }
-  async function joinRoomClick(r: RoomInfo) {
-    if (!user) { openAuth('login'); return; }
-    roomsError = '';
-    try {
-      const res = await apiJoinRoom({ room_id: r.id });
-      joinRoomObj(res.room);
-    } catch (e: any) { roomsError = e?.message || tr('serverError'); }
-  }
-  function joinRoomObj(r: RoomInfo) {
-    socket?.close(); socket = null; view = null; selectedPid = null; selectedUnitId = null;
-    lobbyCountryCid = null; showRooms = false; showDiplomacy = false;
-    room = r;
-    map?.setView(null);
-    if (r.status !== 'lobby') {
-      spectate = false;
-      enterLive(r.id, false);
-    }
-  }
-  async function pickLobbyCountry() {
-    if (!room || lobbyCountryCid === null) return;
-    roomsError = '';
-    try {
-      const updated = await apiPickCountry(room.id, lobbyCountryCid);
-      room = updated;
-      lobbyCountryCid = null;
-    } catch (e: any) { roomsError = e?.message || tr('serverError'); }
-  }
-  async function startLobby() {
-    if (!room) return;
-    roomsError = '';
-    try {
-      const updated = await apiStartRoom(room.id);
-      room = updated;
-      spectate = false;
-      enterLive(room.id, false);
-    } catch (e: any) { roomsError = e?.message || tr('serverError'); }
-  }
-  async function enterSpectate(r: RoomInfo) {
-    if (r.status === 'lobby') { roomsError = tr('waiting'); return; }
-    spectate = true;
-    showRooms = false; showDiplomacy = false;
-    room = r;
-    enterLive(r.id, true);
-  }
-  async function endCurrentRoom() {
-    if (!room) return;
-    try {
-      const updated = await apiEndRoom(room.id);
-      room = updated;
-      if (socket && view) {
-        const snap = await apiSnapshot(room.id);
-        if (snap.view) { view = snap.view; map?.setView(view); }
+      await apiPickCountry(pickCid);
+      showToast(tr('saved'));
+      const cap = metaCountry(world, pickCid)?.capital;
+      if (cap !== null && cap !== undefined && world && map) {
+        const p = world.meta.provinces[cap];
+        if (p) map.flyTo(p.lon, p.lat, 15);
       }
-    } catch (e: any) { showToast(e?.message || tr('serverError')); }
+      pickCid = null;
+      selectedPid = null;
+    } catch (e: any) {
+      showToast(errorText(lang, e?.message || 'generic'));
+    } finally {
+      picking = false;
+    }
   }
-  function spectateLobby() {
-    if (!room) return;
-    spectate = true;
-    enterLive(room.id, true);
-  }
-  function enterLive(roomId: string, isSpectate: boolean) {
-    socket?.close();
-    wsStatus = 'connecting';
-    socket = new GameSocket(roomId, {
-      onHello: (v, info) => {
-        view = { ...v };
-        room = info;
-        map?.setView(view);
-        map?.setRoom(room);
-      },
-      onDelta: (delta) => {
-        if (!view) return;
-        view = { ...applyDelta(view, delta) };
-        map?.setView(view);
-      },
-      onRoom: (info) => { room = info; },
-      onAck: (msg) => {
-        if (msg.ok) showToast(tr('actionAccepted'));
-        else showToast(`${tr('actionFailed')}: ${msg.error || ''}`);
-      },
-      onStatus: (s) => { wsStatus = s; },
-    }, isSpectate || spectate);
-  }
-  function leaveRoom() {
-    socket?.close(); socket = null;
-    view = null; room = null; spectate = false; selectedPid = null; selectedUnitId = null;
-    lobbyCountryCid = null; pendingProposal = null; wsStatus = 'disconnected';
-    map?.setView(null); map?.setRoom(null); map?.setSelection(null, null, null);
-    showDiplomacy = false;
-    if (user) { showRooms = true; refreshRooms(); }
-  }
-
-  // ---- Orders ----
   function sendOrder(order: Order) {
-    if (!socket) { showToast(tr('serverError')); return false; }
+    if (!socket) { showToast(tr('notReady')); return false; }
     const ok = socket.sendOrder(order);
-    if (!ok) showToast(tr('serverError'));
+    if (!ok) showToast(tr('notReady'));
     return ok;
   }
   function selectUnit(u: UnitView) {
     selectedUnitId = selectedUnitId === u.id ? null : u.id;
-    provinceTab = 'orders';
   }
   function confirmPending() {
     if (!selectedUnit || !pendingProposal) return;
-    if (pendingProposal.kind === 'move') {
-      if (sendOrder({ type: 'move', unit_id: selectedUnit.id, target: pendingProposal.to })) {
-        selectedUnitId = null;
-      }
-    } else {
-      if (sendOrder({ type: 'attack', unit_id: selectedUnit.id, target: pendingProposal.to })) {
-        selectedUnitId = null;
-      }
+    const type = pendingProposal.kind;
+    if (sendOrder({ type, unit_id: selectedUnit.id, target: pendingProposal.to })) {
+      selectedUnitId = null;
     }
   }
   function orderDefend() {
     if (!selectedUnit) return;
-    sendOrder({ type: 'defend', unit_id: selectedUnit.id });
-    selectedUnitId = null;
-  }
-  function orderRetreat() {
-    if (!selectedUnit) return;
-    sendOrder({ type: 'retreat', unit_id: selectedUnit.id });
-    selectedUnitId = null;
-  }
-  function recruit(kind: 'infantry' | 'armor' | 'artillery' | 'air') {
-    if (selectedPid === null) return;
-    sendOrder({ type: 'recruit', province: selectedPid, kind });
+    if (sendOrder({ type: 'defend', unit_id: selectedUnit.id })) selectedUnitId = null;
   }
   function build(building: string) {
     if (selectedPid === null) return;
     sendOrder({ type: 'build', province: selectedPid, building });
+    cardTab = 'main';
+  }
+  function recruit(kind: 'infantry' | 'armor' | 'artillery') {
+    if (selectedPid === null) return;
+    sendOrder({ type: 'recruit', province: selectedPid, kind });
+    cardTab = 'main';
   }
   function declareWarOn(cid: number) { sendOrder({ type: 'declare_war', target_country: cid }); }
   function proposeAlliance(cid: number) { sendOrder({ type: 'propose_alliance', target_country: cid }); }
-  function sanctionCountry(cid: number) { sendOrder({ type: 'sanction', target_country: cid }); }
-  function proposePeace(cid: number, take: number[]) { sendOrder({ type: 'propose_peace', target_country: cid, take }); }
+  function proposePeace(cid: number) {
+    const take: number[] = [];
+    if (view && view.your_country !== null) {
+      for (let i = 0; i < view.provinces.length; i++) {
+        const p = view.provinces[i];
+        if (p.owner === cid && p.controller === view.your_country) take.push(i);
+      }
+    }
+    sendOrder({ type: 'propose_peace', target_country: cid, take });
+  }
   function respondPeace(from: number, accept: boolean) { sendOrder({ type: 'respond_peace', from_country: from, accept }); }
   function respondAlliance(from: number, accept: boolean) { sendOrder({ type: 'respond_alliance', from_country: from, accept }); }
+  function closePicking() { pickCid = null; selectedPid = null; }
 
-  const buildOptions = ['factory', 'infrastructure', 'fortification', 'port', 'airbase', 'airdefense', 'refinery', 'farm', 'recruitment'];
-  const recruitOptions: Array<{ kind: 'infantry' | 'armor' | 'artillery' | 'air'; cost: string }> = [
-    { kind: 'infantry', cost: '220 / 900' },
-    { kind: 'armor', cost: '620 / 1400' },
-    { kind: 'artillery', cost: '380 / 700' },
-    { kind: 'air', cost: '900 / 500' },
+  const buildOptions = [
+    { key: 'factory', cost: 480 },
+    { key: 'fortification', cost: 360 },
+    { key: 'farm', cost: 260 },
   ];
-
+  const recruitOptions = [
+    { kind: 'infantry' as const, money: 220, manpower: 900 },
+    { kind: 'armor' as const, money: 620, manpower: 1400 },
+    { kind: 'artillery' as const, money: 380, manpower: 700 },
+  ];
+  function iconSvg(name: string): string {
+    const p: Record<string, string> = {
+      factory: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V11l5 2.4V11l5 2.4V7h5v13H3z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M6 17h3M12 17h3M18 10v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+      fortification: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 2.6v5.6c0 4.4-2.9 7.8-7 9.8-4.1-2-7-5.4-7-9.8V5.6L12 3z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 8v6M9.5 10.5h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+      farm: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M12 11c-3 .2-5-1.4-5.3-4.2 3-.2 5 1.5 5.3 4.2zm0 5c3 .2 5-1.4 5.3-4.2-3-.2-5 1.5-5.3 4.2zm0-5c2.4-1 3.6-2.7 3.6-5.3-2.4.7-3.4 2.4-3.6 5.3z" fill="currentColor" opacity=".8"/></svg>',
+      infantry: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+      armor: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="10" width="15" height="6" rx="2" fill="currentColor"/><path d="M7 10V7h8l2 3M5 16v2M16 16v2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>',
+      artillery: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="16" r="3" fill="currentColor"/><path d="M10 14l7-6M15 8l3 2M5 20h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>',
+      air: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13l18-7-5 14-4-5-5 3 1-4-5-1z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>',
+    };
+    return p[name] || p.infantry;
+  }
+  function focusOnMount(node: HTMLElement) {
+    setTimeout(() => node.focus(), 0);
+  }
 </script>
 
-<div class="map-root">
+<div class="map-root" class:sheet-open={sheetOpen}>
   <div class="map-canvas-wrap">
     <canvas bind:this={canvas} aria-label={tr('appTitle')}></canvas>
+    <div class="map-vignette"></div>
   </div>
 
   <header class="topbar">
     <div class="brand">
-      <div class="brand-mark">IF</div>
-      <div>
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M12 2l8 3v6c0 5.2-3.4 9-8 11-4.6-2-8-5.8-8-11V5l8-3z" fill="url(#g1)"/><path d="M12 6.2l1.5 3.1 3.4.5-2.5 2.4.6 3.4-3-1.6-3 1.6.6-3.4-2.5-2.4 3.4-.5L12 6.2z" fill="#0a1726"/><defs><linearGradient id="g1" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffd98a"/><stop offset="1" stop-color="#b97e2d"/></linearGradient></defs></svg>
+      </div>
+      <div class="brand-text">
         <div class="brand-name">{tr('appTitle')}</div>
-        <div class="brand-sub">{tr('tagline')}</div>
+        <div class="brand-sub"><span class="live-dot"></span>{view && view.countries ? fmtNum(view.countries.filter((c) => !c.is_ai && c.username).length, lang) : '0'} {tr('online')}</div>
       </div>
     </div>
     <div class="top-spacer"></div>
+
     {#if view && view.resources}
       <div class="top-resources" data-testid="resources">
-        <span class="res money"><i>$</i><b>{fmtNum(view.resources.money, lang)}</b></span>
-        <span class="res oil"><i>◈</i><b>{fmtNum(view.resources.oil, lang)}</b></span>
-        <span class="res food"><i>✦</i><b>{fmtNum(view.resources.food, lang)}</b></span>
-        <span class="res manpower"><i>♟</i><b>{fmtNum(view.resources.manpower, lang)}</b></span>
-        <span class="clock"><b>{tr('tick')} {fmtNum(view.tick, lang)}</b><small>{tr('speed')} ×{fmtNum(view.speed, lang, 1)}</small></span>
+        <span class="res money" title={tr('money')}>
+          <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2" fill="#f2c14e"/><path d="M8 4.2v7.6M6 6.1h3.2a1.5 1.5 0 010 3H6.8a1.5 1.5 0 000 3H10" stroke="#5b3a08" stroke-width="1.2" fill="none" stroke-linecap="round"/></svg>
+          <b>{fmtNum(view.resources.money, lang)}</b>
+        </span>
+        <span class="res oil" title={tr('oil')}>
+          <svg viewBox="0 0 16 16"><path d="M8 1.7c2.2 2.8 4 4.9 4 7.3a4 4 0 11-8 0c0-2.4 1.8-4.5 4-7.3z" fill="#4fb6ec"/><path d="M6.4 9.2a2 2 0 001.6 2" stroke="#d8f4ff" stroke-width="1" fill="none" stroke-linecap="round"/></svg>
+          <b>{fmtNum(view.resources.oil, lang)}</b>
+        </span>
+        <span class="res food" title={tr('food')}>
+          <svg viewBox="0 0 16 16"><path d="M8 14V5.2" stroke="#e2c15c" stroke-width="1.3" stroke-linecap="round"/><path d="M8 6.4C6.2 6 4.6 4.7 4.4 2.6 6.4 2.8 7.8 4 8 6.4zm0 2.7c1.9-.4 3.5-1.7 3.7-3.9-2 .2-3.5 1.5-3.7 3.9zm0 2.6c-1.8-.3-3.3-1.4-3.6-3.3 1.9.1 3.3 1.3 3.6 3.3z" fill="#8fd37f"/></svg>
+          <b>{fmtNum(view.resources.food, lang)}</b>
+        </span>
+        <span class="res manpower" title={tr('manpower')}>
+          <svg viewBox="0 0 16 16"><circle cx="8" cy="5.2" r="2.4" fill="#ec9c86"/><path d="M3.4 13.2c.4-2.6 2.2-4 4.6-4s4.2 1.4 4.6 4z" fill="#ec9c86"/></svg>
+          <b>{fmtNum(view.resources.manpower, lang)}</b>
+        </span>
+        <span class="clock"><b>{tr('tick')} {fmtNum(view.tick, lang)}</b></span>
       </div>
     {:else if world}
       <div class="top-stats">
         <span><b>{fmtNum(world.meta.countries.length, lang)}</b> {tr('countries')}</span>
         <span><b>{fmtNum(world.meta.provinces.length, lang)}</b> {tr('provinces')}</span>
-        <span><b>{fmtNum(world.graph.straits.length, lang)}</b> {tr('straits')}</span>
       </div>
     {/if}
+
     <div class="top-actions">
-      {#if room}
-        <span class="badge {room.status === 'running' ? 'green' : room.status === 'finished' ? 'red' : 'gold'}" data-testid="room-status">
-          {room.status === 'running' ? tr('running') : room.status === 'finished' ? tr('finished') : tr('lobby')}
-          {#if spectate}· {tr('spectate')}{/if}
-        </span>
-      {/if}
-      <button class="ghost" on:click={toggleLang} data-testid="lang-toggle">{tr('language')}</button>
-      <button class="ghost" on:click={() => { showLayers = !showLayers; showRooms = false; }} data-testid="layers-toggle">{tr('layers')}</button>
-      {#if view}
-        <button class="ghost" on:click={() => { showDiplomacy = !showDiplomacy; showLayers = false; showRooms = false; }} data-testid="diplomacy-toggle">{tr('diplomacy')}</button>
+      <button class="icon-btn" on:click={() => (showSearch = !showSearch)} aria-label={tr('search')} data-testid="search-toggle">
+        <svg viewBox="0 0 20 20"><circle cx="8.6" cy="8.6" r="5.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12.8 12.8l4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+      <button class="lang-btn" on:click={toggleLang} data-testid="lang-toggle">{tr('language')}</button>
+      {#if view && view.your_country !== null}
+        <button class="icon-btn diplo-btn" class:active={showDiplomacy} on:click={() => { showDiplomacy = !showDiplomacy; }} aria-label={tr('diplomacy')} data-testid="diplomacy-toggle">
+          <svg viewBox="0 0 20 20"><path d="M3 5.5h14v9H3z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 6l7 5 7-5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+          {#if myPeaceOffers.length + myAllianceOffers.length > 0}<span class="badge-dot"></span>{/if}
+        </button>
       {/if}
       {#if user}
-        <button class="ghost user-chip" on:click={openRoomsPanel} data-testid="rooms-toggle">
-          <span class="dot"></span>{user.username}
+        <button class="user-chip" on:click={() => (showDiplomacy = !showDiplomacy)} title={tr('myCountry')}>
+          {#if myCountry}<span class="flag">{flagEmoji(myCountry.iso2)}</span>{/if}
+          <span class="user-name">{user.username}</span>
         </button>
-        <button class="ghost hide-sm" on:click={logout} data-testid="logout-btn">{tr('logout')}</button>
+        <button class="icon-btn" on:click={logout} aria-label={tr('logout')} title={tr('logout')} data-testid="logout-btn">
+          <svg viewBox="0 0 20 20"><path d="M8 4H4v12h4M12.5 6.5L16 10l-3.5 3.5M16 10H8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
       {:else}
-        <button class="ghost primary-ghost" on:click={() => openAuth('login')} data-testid="auth-open">{tr('signIn')}</button>
-        <button class="ghost" on:click={() => openAuth('guest')} data-testid="guest-open">{tr('enterAsGuest')}</button>
+        <button class="login-btn" on:click={() => openAuth('login')} data-testid="auth-open">{tr('login')}</button>
       {/if}
+      <button class="icon-btn about-btn" on:click={() => (showAbout = true)} aria-label={tr('about')} title={tr('about')}>
+        <svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 9v5M10 6.2v.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
     </div>
   </header>
 
-  <!-- Search -->
-  <div class="search-wrap">
-    <div class="search-box">
-      <span class="search-icon">⌕</span>
-      <input
-        type="text"
-        placeholder={tr('searchPlaceholder')}
-        bind:value={searchQuery}
-        on:focus={() => (searchFocus = true)}
-        data-testid="search-input"
-      />
-      {#if searchQuery}
-        <button class="icon ghost search-clear" on:click={() => { searchQuery = ''; }}>×</button>
+  {#if showSearch}
+    <div class="search-wrap" data-testid="search-panel">
+      <div class="search-box">
+        <svg viewBox="0 0 20 20"><circle cx="8.6" cy="8.6" r="5.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12.8 12.8l4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <input type="text" placeholder={tr('searchPlaceholder')} bind:value={searchQuery} data-testid="search-input" use:focusOnMount />
+        <button class="x-btn" on:click={() => { showSearch = false; searchQuery = ''; }}>×</button>
+      </div>
+      {#if searchQuery.trim()}
+        <div class="search-results" data-testid="search-results">
+          {#if searchResults.length === 0}
+            <div class="search-empty">{tr('noResults')}</div>
+          {:else}
+            {#each searchResults as e}
+              <button class="search-item" on:click={() => focusSearch(e)}>
+                <span class="search-kind">{e.kind === 'country' ? '▣' : e.kind === 'province' ? '◆' : '●'}</span>
+                <span class="grow">
+                  <b>{lang === 'fa' ? e.nameFa : e.nameEn}</b>
+                  <small>{lang === 'fa' ? (e.subFa || '') : (e.subEn || '')}</small>
+                </span>
+              </button>
+            {/each}
+          {/if}
+        </div>
       {/if}
     </div>
-    {#if searchFocus && searchQuery.trim()}
-      <div class="search-results" data-testid="search-results">
-        {#if searchResults.length === 0}
-          <div class="search-empty">{tr('noResults')}</div>
-        {:else}
-          {#each searchResults as e}
-            <button class="search-item" on:click={() => focusSearch(e)}>
-              <span class="search-kind">{e.kind === 'country' ? '▣' : e.kind === 'province' ? '◆' : e.kind === 'city' ? '●' : '★'}</span>
-              <span class="grow">
-                <b>{lang === 'fa' ? e.nameFa : e.nameEn}</b>
-                <small>{lang === 'fa' ? (e.subFa || '') : (e.subEn || '')}</small>
-              </span>
-            </button>
-          {/each}
-        {/if}
-      </div>
-    {/if}
-  </div>
+  {/if}
 
-  <!-- Layers -->
-  {#if showLayers}
-    <aside class="side-panel layers-panel" data-testid="layers-panel">
-      <div class="panel-title"><span>{tr('layers')}</span><button class="icon ghost" on:click={() => (showLayers = false)}>×</button></div>
-      {#each layerDefs as [key, label]}
-        <div class="layer-row">
-          <span>{tr(label)}</span>
-          <button class="switch {layers[key] ? 'on' : ''}" aria-label={tr(label)} on:click={() => toggleLayer(key)}></button>
+  <!-- First-run / picking hint -->
+  {#if pickingMode && !pickedCountry}
+    <div class="pick-hint" data-testid="pick-hint">
+      <span class="pulse-ring"></span>{tr('pickPrompt')}
+    </div>
+  {/if}
+
+  <!-- Picked country sheet -->
+  {#if pickedCountry && pickingMode}
+    <aside class="sheet pick-sheet" data-testid="pick-sheet">
+      <div class="sheet-head">
+        <span class="sheet-flag">{flagEmoji(pickedCountry.iso2)}</span>
+        <div class="grow">
+          <b class="sheet-title">{countryName(pickedCountry, lang)}</b>
+          <small class="sheet-sub">{tr('province')} {fmtNum(pickedCountry.provinceCount, lang)} · {tr('military')} {fmtNum(pickedCountry.military, lang)}</small>
         </div>
-      {/each}
-      <div class="layer-row">
-        <span>{tr('labels')}</span>
-        <button class="switch {showLabels ? 'on' : ''}" aria-label={tr('labels')} on:click={() => (showLabels = !showLabels)} data-testid="labels-toggle"></button>
+        <button class="close-btn" on:click={closePicking} aria-label={tr('close')} data-testid="close-sheet">×</button>
+      </div>
+      <div class="sheet-body">
+        <div class="pick-stats">
+          <div><small>{tr('provinces')}</small><b>{fmtNum(pickedCountry.provinceCount, lang)}</b></div>
+          <div><small>{tr('military')}</small><b>{fmtNum(pickedCountry.military, lang)}</b></div>
+        </div>
+        <button class="primary big-btn" on:click={pickCountry} disabled={picking} data-testid="pick-country-btn">
+          {picking ? tr('picking') : tr('pickThisCountry')}
+        </button>
       </div>
     </aside>
   {/if}
 
-  <!-- Rooms / Seasons -->
-  {#if showRooms && !room}
-    <aside class="side-panel rooms-panel" data-testid="rooms-panel">
-      <div class="panel-title">
-        <span>{tr('rooms')}</span>
-        <div class="row">
-          <button class="icon ghost" on:click={refreshRooms} aria-label={tr('refresh')}>↻</button>
-          <button class="icon ghost" on:click={() => (showRooms = false)}>×</button>
+  <!-- Province card (map-first bottom sheet on mobile) -->
+  {#if selectedProv && selectedState && world && !pickingMode}
+    <aside class="sheet province-card" data-testid="province-card">
+      <div class="sheet-grab"></div>
+      <div class="sheet-head">
+        <span class="sheet-flag">{flagEmoji(selectedCountry?.iso2)}</span>
+        <div class="grow">
+          <b class="sheet-title">{selectedProv.cap ? '★ ' : ''}{labelOf(selectedProv, lang)}</b>
+          <small class="sheet-sub">
+            <span style="color: {controllerCountry?.color || '#8fb4d8'}">●</span>
+            {labelOf(controllerCountry, lang)}
+            {#if selectedState.owner !== selectedState.controller} · {tr('occupied')} ({labelOf(ownerCountry, lang)}){/if}
+          </small>
         </div>
+        <button class="close-btn" on:click={() => { selectedPid = null; selectedUnitId = null; }} aria-label={tr('close')} data-testid="close-sheet">×</button>
       </div>
-      {#if roomsError}<div class="form-error">{roomsError}</div>{/if}
+      <div class="sheet-body">
+        <div class="control-bar" title={tr('control')}>
+          <div class="control-fill" style="width: {Math.max(0, Math.min(100, selectedState.control))}%"></div>
+          <span>{tr('control')} {fmtNum(selectedState.control, lang)}%</span>
+        </div>
 
-      <div class="room-form">
-        <div class="form-row">
-          <select bind:value={createKind} data-testid="create-kind">
-            <option value="quick">{tr('quickRoom')}</option>
-            <option value="season">{tr('season')}</option>
-          </select>
-          <input type="text" placeholder={tr('roomName')} bind:value={createName} />
-        </div>
-        <div class="form-row">
-          <label class="mini-field"><span>{tr('speed')}</span>
-            <select bind:value={createSpeed}>
-              <option value={0.5}>×0.5</option>
-              <option value={1}>×1</option>
-              <option value={2}>×2</option>
-              <option value={4}>×4</option>
-            </select>
-          </label>
-          <label class="mini-field"><span>{tr('maxPlayers')}</span>
-            <select bind:value={createMaxPlayers}>
-              {#each [2, 4, 6, 8, 10, 12] as n}<option value={n}>{n}</option>{/each}
-            </select>
-          </label>
-          {#if createKind === 'season'}
-            <label class="mini-field"><span>{tr('seasonDays')}</span>
-              <input type="number" min="1" max="45" bind:value={createDays} />
-            </label>
-          {/if}
-        </div>
-        <div class="form-row between">
-          <label class="check-row"><input type="checkbox" bind:checked={createPrivate} /> <span>{tr('privateRoom')}</span></label>
-          <button class="primary" on:click={createRoom} data-testid="create-room-btn">{tr('createRoom')}</button>
-        </div>
-        <div class="form-row">
-          <input type="text" placeholder={tr('joinCode')} bind:value={joinCodeInput} data-testid="join-code-input" />
-          <button on:click={joinByCode} data-testid="join-code-btn">{tr('joinRoom')}</button>
-        </div>
-      </div>
-
-      <div class="section-title">{tr('rooms')} · {fmtNum(roomsList.length, lang)}</div>
-      {#if roomsList.length === 0}
-        <div class="empty-note">{tr('noRoom')}</div>
-      {:else}
-        <div class="room-list">
-          {#each roomsList as r}
-            <div class="room-card" data-testid="room-card">
-              <div class="row between">
-                <b>{r.name}</b>
-                <span class="badge {r.status === 'running' ? 'green' : r.status === 'finished' ? 'red' : 'gold'}">
-                  {r.status === 'running' ? tr('running') : r.status === 'finished' ? tr('finished') : tr('lobby')}
-                </span>
-              </div>
-              <div class="row wrap small muted">
-                <span>{r.kind === 'season' ? tr('season') : tr('quickRoom')}</span>
-                <span>×{r.speed}</span>
-                <span>{r.players.length}/{r.max_players} {tr('players')}</span>
-                <span>{tr('roomCode')}: <b>{r.code}</b></span>
-              </div>
-              <div class="row">
-                {#if r.status === 'lobby' && user}
-                  <button on:click={() => joinRoomClick(r)}>{tr('joinRoom')}</button>
-                {/if}
-                {#if r.status !== 'lobby'}
-                  <button class="ghost" on:click={() => enterSpectate(r)}>{tr('spectateRoom')}</button>
-                {/if}
-              </div>
-            </div>
-          {/each}
-        </div>
-      {/if}
-
-      <div class="section-title">{tr('archive')}</div>
-      {#if archiveList.length === 0}
-        <div class="empty-note">{tr('noArchive')}</div>
-      {:else}
-        {#each archiveList.slice(0, 5) as a}
-          <div class="room-card archive-card">
-            <div class="row between"><b>{a.name}</b><span class="badge gold">{tr('winner')}: {a.winner_name || '—'}</span></div>
-            <div class="small muted">{a.kind} · ×{a.speed} · {fmtNum(a.summary?.players || 0, lang)} {tr('players')}</div>
-          </div>
-        {/each}
-      {/if}
-    </aside>
-  {/if}
-
-  <!-- Lobby -->
-  {#if room && room.status === 'lobby'}
-    <aside class="side-panel lobby-panel" data-testid="lobby-panel">
-      <div class="panel-title">
-        <span>{room.name}</span>
-        <button class="icon ghost" on:click={leaveRoom}>×</button>
-      </div>
-      <div class="row wrap small">
-        <span class="badge gold">{tr('lobby')}</span>
-        <span class="badge">{tr('roomCode')}: <b>{room.code}</b></span>
-        <span class="badge">{room.kind === 'season' ? tr('season') : tr('quickRoom')}</span>
-        <span class="badge">×{room.speed}</span>
-      </div>
-      {#if roomsError}<div class="form-error">{roomsError}</div>{/if}
-      <div class="section-title">{tr('players')} ({room.players.length}/{room.max_players})</div>
-      <div class="player-list">
-        {#each room.players as p}
-          <div class="player-row">
-            <span class="dot {p.user_id === user?.id ? 'gold' : ''}"></span>
-            <span class="grow"><b>{p.username}</b> {#if p.user_id === room.host_user}<small class="muted">· {tr('host')}</small>{/if}</span>
-            {#if p.cid !== null}
-              <span class="badge green">{lang === 'fa' ? p.country_fa : p.country_name}</span>
+        {#if selectedUnit && selectedUnit.owner === view?.your_country}
+          <div class="unit-selected">
+            <span class="unit-badge">{@html iconSvg(selectedUnit.kind)}</span>
+            <span class="grow"><b>{tr('unit_' + selectedUnit.kind)}</b> <small>{fmtNum(selectedUnit.strength, lang)}%</small></span>
+            {#if pendingProposal}
+              <button class="primary small-btn" on:click={confirmPending} data-testid="confirm-order">
+                {pendingProposal.kind === 'move' ? tr('moveHere') : tr('attackHere')}
+              </button>
+              <button class="small-btn" on:click={() => (selectedUnitId = null)}>{tr('cancel')}</button>
+            {:else if selectedUnit.location === selectedPid}
+              <button class="small-btn" on:click={orderDefend}>{tr('defend')}</button>
             {:else}
-              <span class="badge">{tr('waiting')}</span>
+              <button class="small-btn" on:click={() => (selectedUnitId = null)}>{tr('cancel')}</button>
             {/if}
           </div>
-        {/each}
-      </div>
-      <p class="small muted">{tr('pickHint')}</p>
-      {#if lobbyCountry}
-        <div class="pick-bar">
-          <span class="grow"><small class="muted">{tr('selectedCountry')}</small><br><b>{countryName(lobbyCountry, lang)}</b></span>
-          <button class="primary" on:click={pickLobbyCountry} data-testid="pick-country-btn">{tr('pickThisCountry')}</button>
-        </div>
-      {/if}
-      <div class="row wrap">
-        {#if user && room.host_user === user.id}
-          <button class="primary" on:click={startLobby} data-testid="start-room-btn" disabled={room.players.some((p) => p.cid === null)}>{tr('startGame')}</button>
         {/if}
-        <button on:click={() => spectateLobby()}>{tr('spectateRoom')}</button>
-        <button class="ghost" on:click={leaveRoom}>{tr('leaveRoom')}</button>
-      </div>
-    </aside>
-  {/if}
 
-  <!-- Diplomacy / ranking panel -->
-  {#if view && showDiplomacy}
-    <aside class="side-panel diplo-panel" data-testid="diplomacy-panel">
-      <div class="panel-title"><span>{tr('diplomacy')}</span><button class="icon ghost" on:click={() => (showDiplomacy = false)}>×</button></div>
-      {#if myCountry && myCountryCid !== null}
-        <div class="country-head">
-          <span class="flag-dot" style="background: {myCountry.color}"></span>
-          <div class="grow">
-            <b>{countryName(myCountry, lang)}</b>
-            <div class="small muted">{tr('myCountry')} · #{fmtNum(myRankNum, lang)} · {tr('score')} {fmtNum(myScore, lang)}</div>
+        {#if myOwned && view && view.your_country !== null}
+          <div class="action-row">
+            <button class="action-btn" class:active={cardTab === 'build'} on:click={() => (cardTab = cardTab === 'build' ? 'main' : 'build')} data-testid="action-build">
+              <svg viewBox="0 0 20 20"><path d="M3 16h14M5 16V8l5-4 5 4v8M8 16v-4h4v4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+              <span>{tr('build')}</span>
+            </button>
+            <button class="action-btn" class:active={cardTab === 'recruit'} on:click={() => (cardTab = cardTab === 'recruit' ? 'main' : 'recruit')} data-testid="action-recruit">
+              <svg viewBox="0 0 20 20"><path d="M10 3l2 4 4 .6-3 2.8.8 4.1L10 12.4 6.2 14.5 7 10.4 4 7.6 8 7z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+              <span>{tr('recruit')}</span>
+            </button>
+            <button class="action-btn" class:active={cardTab === 'army'} on:click={() => (cardTab = cardTab === 'army' ? 'main' : 'army')} data-testid="action-army">
+              <svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.4" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6.6 6.6l6.8 6.8M13.4 6.6l-6.8 6.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+              <span>{tr('army')}</span>
+            </button>
           </div>
-        </div>
-        <div class="stat-grid">
-          <div><small>{tr('provinces')}</small><b>{fmtNum(view.countries[myCountryCid]?.controlled || 0, lang)}</b></div>
-          <div><small>{tr('population')}</small><b>{fmtNum(myCountry.pop, lang)}</b></div>
-          <div><small>{tr('gdp')}</small><b>{fmtNum(myCountry.gdp, lang)}</b></div>
-          <div><small>{tr('military')}</small><b>{fmtNum(myCountry.military, lang)}</b></div>
-        </div>
-      {/if}
-      {#if myPeaceOffers.length || myAllianceOffers.length}
-        <div class="section-title">{tr('offers')}</div>
-        {#each myPeaceOffers as o}
-          <div class="offer-row">
-            <span class="grow small">{tr('proposePeace')}: {countryLabel(o.from, lang)} ({fmtNum(o.take?.length || 0, lang)})</span>
-            <button class="primary small-btn" on:click={() => respondPeace(o.from, true)}>{tr('accept')}</button>
-            <button class="small-btn" on:click={() => respondPeace(o.from, false)}>{tr('reject')}</button>
-          </div>
-        {/each}
-        {#each myAllianceOffers as o}
-          <div class="offer-row">
-            <span class="grow small">{tr('proposeAlliance')}: {countryLabel(o.from, lang)}</span>
-            <button class="primary small-btn" on:click={() => respondAlliance(o.from, true)}>{tr('accept')}</button>
-            <button class="small-btn" on:click={() => respondAlliance(o.from, false)}>{tr('reject')}</button>
-          </div>
-        {/each}
-      {/if}
-      <div class="section-title">{tr('activeWars')}</div>
-      {#if view.wars.length === 0}<div class="empty-note">{tr('none')}</div>{:else}
-        {#each view.wars.slice(0, 8) as [a, b]}
-          <div class="mini-row"><span>{countryLabel(a, lang)}</span><span class="red-text">⚔</span><span>{countryLabel(b, lang)}</span></div>
-        {/each}
-      {/if}
-      <div class="section-title">{tr('activeAlliances')}</div>
-      {#if view.alliances.length === 0}<div class="empty-note">{tr('none')}</div>{:else}
-        {#each view.alliances.slice(0, 8) as [a, b]}
-          <div class="mini-row"><span>{countryLabel(a, lang)}</span><span class="green-text">🤝</span><span>{countryLabel(b, lang)}</span></div>
-        {/each}
-      {/if}
-      <div class="section-title">{tr('ranking')}</div>
-      {#each view.ranking.slice(0, 10) as r, i}
-        <div class="rank-row {r.cid === view.your_country ? 'me' : ''}">
-          <span class="rank-num">{fmtNum(i + 1, lang)}</span>
-          <span class="grow"><b>{countryLabel(r.cid, lang)}</b> {#if r.username}<small class="muted">· {r.username}</small>{/if}</span>
-          <span class="rank-score">{fmtNum(r.score, lang)}</span>
-        </div>
-      {/each}
-    </aside>
-  {/if}
 
-  <!-- Selected province card (map-first) -->
-  {#if selectedProv && selectedState && world}
-    <aside class="side-panel province-card" data-testid="province-card">
-      <div class="panel-title">
-        <span>
-          {selectedProv.cap ? '★ ' : ''}{lang === 'fa' ? (selectedProv.fa || selectedProv.name) : selectedProv.name}
-        </span>
-        <button class="icon ghost" on:click={() => { selectedPid = null; selectedUnitId = null; }}>×</button>
-      </div>
-      <div class="row wrap small">
-        <span class="badge" style="border-color: {controllerCountry?.color || '#5b8dd6'}">
-          {ls(controllerCountry, lang)}
-        </span>
-        {#if selectedState.owner !== selectedState.controller}
-          <span class="badge red">{tr('owner')}: {ls(ownerCountry, lang)}</span>
-        {/if}
-        {#if selectedProv.disputed}<span class="badge gold">{tr('disputed')}</span>{/if}
-        <span class="badge">{terrainLabel(selectedProv.terrain, lang)}</span>
-      </div>
-
-      <div class="control-bar" title={tr('control')}>
-        <div class="control-fill" style="width: {Math.max(0, Math.min(100, selectedState.control))}%"></div>
-        <span>{tr('control')} {fmtNum(selectedState.control, lang)}%</span>
-      </div>
-      {#if selectedState.resistance > 1}
-        <div class="control-bar resist" title={tr('resistance')}>
-          <div class="control-fill" style="width: {Math.max(0, Math.min(100, selectedState.resistance))}%"></div>
-          <span>{tr('resistance')} {fmtNum(selectedState.resistance, lang)}%</span>
-        </div>
-      {/if}
-
-      <div class="tab-row">
-        <button class:active={provinceTab === 'info'} on:click={() => (provinceTab = 'info')}>{tr('provinceCard')}</button>
-        <button class:active={provinceTab === 'orders'} on:click={() => (provinceTab = 'orders')}>{tr('orders')}</button>
-        <button class:active={provinceTab === 'diplomacy'} on:click={() => (provinceTab = 'diplomacy')}>{tr('diplomacy')}</button>
-      </div>
-
-      {#if provinceTab === 'info'}
-        <div class="stat-grid">
-          <div><small>{tr('populationShort')}</small><b>{fmtNum(selectedProv.pop, lang)}</b></div>
-          <div><small>{tr('industry')}</small><b>{fmtNum(selectedState.industry, lang, 1)}</b></div>
-          <div><small>{tr('ports')}</small><b>{fmtNum(selectedState.port, lang)}</b></div>
-          <div><small>{tr('airbase')}</small><b>{fmtNum(selectedState.airbase, lang)}</b></div>
-        </div>
-        <div class="small muted resource-line">
-          <span>◈ {fmtNum(selectedProv.res?.oil || 0, lang, 1)}</span>
-          <span>✦ {fmtNum(selectedProv.res?.food || 0, lang, 1)}</span>
-          <span>◆ {fmtNum(selectedProv.res?.minerals || 0, lang, 1)}</span>
-          <span>◉ {tr('infrastructure')} {fmtNum(selectedState.infra, lang, 1)}</span>
-        </div>
-        {#if selectedCountry}
-          <div class="country-brief">
-            <b>{ls(selectedCountry, lang)}</b>
-            <small>{tr('population')} {fmtNum(selectedCountry.pop, lang)} · {tr('gdp')} {fmtNum(selectedCountry.gdp, lang)} · {tr('military')} {fmtNum(selectedCountry.military, lang)}</small>
-          </div>
-        {/if}
-        {#if warWithSelected && view?.your_country !== null}
-          <div class="war-banner">{tr('atWarWith')}: {ls(selectedCountry, lang)}</div>
-        {/if}
-      {/if}
-
-      {#if provinceTab === 'orders'}
-        {#if !view}
-          <div class="empty-note">{tr('viewWorld')}</div>
-        {:else if view.spectator || view.your_country === null}
-          <div class="empty-note">{tr('spectating')}</div>
-        {:else}
-          <div class="section-title">{tr('unitsHere')}</div>
-          {#if provinceUnits.length === 0}
-            <div class="empty-note">{tr('noUnitsHere')}</div>
-          {:else}
-            <div class="unit-list">
-              {#each provinceUnits as u}
-                <button class="unit-chip {selectedUnitId === u.id ? 'selected' : ''} {u.owner === view.your_country ? 'mine' : 'foreign'}" on:click={() => selectUnit(u)} data-testid="unit-chip">
-                  <span class="unit-glyph">{u.kind === 'armor' ? '■' : u.kind === 'infantry' ? '●' : u.kind === 'artillery' ? '▲' : '✈'}</span>
-                  <span class="grow">
-                    <b>{tr('unit_' + u.kind)}</b>
-                    <small>{ls(world.meta.countries[u.owner], lang)} · {fmtNum(u.strength, lang)}% · {u.state}</small>
-                  </span>
-                </button>
-              {/each}
-            </div>
-          {/if}
-          {#if selectedUnit && selectedUnit.owner === view.your_country}
-            <div class="selected-unit-box">
-              <div class="small"><b>{tr('selectedUnit')}:</b> {tr('unit_' + selectedUnit.kind)} · {fmtNum(selectedUnit.strength, lang)}%</div>
-              {#if pendingProposal}
-                <button class="primary block" on:click={confirmPending} data-testid="confirm-order">
-                  {pendingProposal.kind === 'move' ? tr('confirmMove') : tr('confirmAttack')}
-                </button>
-              {:else}
-                <div class="row">
-                  <button on:click={orderDefend}>{tr('defendUnit')}</button>
-                  <button on:click={orderRetreat}>{tr('retreatUnit')}</button>
-                </div>
-              {/if}
-            </div>
-          {:else}
-            <div class="hint-line small muted">{tr('chooseUnit')}</div>
-          {/if}
-
-          {#if myOwned && selectedPid !== null}
-            <div class="section-title">{tr('recruitHere')}</div>
-            <div class="action-grid">
-              {#each recruitOptions as r}
-                <button on:click={() => recruit(r.kind)} data-testid="recruit-btn">
-                  <b>{tr('unit_' + r.kind)}</b>
-                  <small>{r.cost}</small>
-                </button>
-              {/each}
-            </div>
-            <div class="section-title">{tr('buildHere')}</div>
-            <div class="action-grid build-grid">
+          {#if cardTab === 'build'}
+            <div class="choice-row">
               {#each buildOptions as b}
-                <button on:click={() => build(b)} data-testid="build-btn">
-                  <b>{tr('building_' + b)}</b>
+                <button class="choice-btn" on:click={() => build(b.key)} data-testid="build-btn">
+                  <span class="choice-ico">{@html iconSvg(b.key)}</span>
+                  <b>{tr('building_' + b.key)}</b>
+                  <small>{fmtNum(b.cost, lang)} $</small>
                 </button>
               {/each}
             </div>
           {/if}
-        {/if}
-      {/if}
 
-      {#if provinceTab === 'diplomacy'}
-        {#if !view || view.your_country === null}
-          <div class="empty-note">{tr('spectating')}</div>
-        {:else if selectedState.controller === view.your_country}
-          <div class="empty-note">{tr('myCountry')}</div>
-        {:else}
-          <div class="small muted" style="margin-bottom: 6px;">{ls(selectedCountry, lang)}</div>
-          <div class="action-grid">
+          {#if cardTab === 'recruit'}
+            <div class="choice-row">
+              {#each recruitOptions as r}
+                <button class="choice-btn" on:click={() => recruit(r.kind)} data-testid="recruit-btn">
+                  <span class="choice-ico">{@html iconSvg(r.kind)}</span>
+                  <b>{tr('unit_' + r.kind)}</b>
+                  <small>{fmtNum(r.money, lang)} $ · {fmtNum(r.manpower, lang)}</small>
+                </button>
+              {/each}
+            </div>
+          {/if}
+
+          {#if cardTab === 'army'}
+            {#if provinceUnits.length === 0}
+              <div class="empty-note">{tr('noUnits')}</div>
+            {:else}
+              <div class="unit-list">
+                {#each provinceUnits as u}
+                  <button class="unit-chip {selectedUnitId === u.id ? 'selected' : ''} {u.owner === view.your_country ? 'mine' : 'foreign'}"
+                    on:click={() => selectUnit(u)} data-testid="unit-chip">
+                    <span class="unit-badge">{@html iconSvg(u.kind)}</span>
+                    <span class="grow">
+                      <b>{tr('unit_' + u.kind)}</b>
+                      <small>{fmtNum(u.strength, lang)}% · {u.state === 'moving' ? '↗' : u.state === 'attacking' ? '⚔' : '●'}</small>
+                    </span>
+                  </button>
+                {/each}
+              </div>
+            {/if}
+          {/if}
+        {:else if view && view.your_country !== null && selectedState.controller !== view.your_country}
+          <div class="action-row diplo-row">
             {#if !warWithSelected && !alliedWithSelected}
-              <button class="danger" on:click={() => selectedState && declareWarOn(selectedState.controller)} data-testid="declare-war-btn">{tr('declareWar')}</button>
-              <button on:click={() => selectedState && proposeAlliance(selectedState.controller)} data-testid="alliance-btn">{tr('proposeAlliance')}</button>
-            {/if}
-            {#if warWithSelected}
-              <button on:click={() => selectedState && selectedPid !== null && proposePeace(selectedState.controller, [selectedPid])} data-testid="peace-btn">{tr('proposePeace')}</button>
-            {/if}
-            {#if !sanctionedWithSelected}
-              <button on:click={() => selectedState && sanctionCountry(selectedState.controller)} data-testid="sanction-btn">{tr('sanction')}</button>
+              <button class="action-btn danger" on:click={() => declareWarOn(selectedState.controller)} data-testid="declare-war-btn">
+                <svg viewBox="0 0 20 20"><path d="M4 16L15 5M12 4l4 1-1 4M7 13l-3-1 1-3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span>{tr('declareWar')}</span>
+              </button>
+              <button class="action-btn" on:click={() => proposeAlliance(selectedState.controller)} data-testid="alliance-btn">
+                <svg viewBox="0 0 20 20"><path d="M3 10l4-4 3 3-4 4zM17 10l-4-4-3 3 4 4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+                <span>{tr('proposeAlliance')}</span>
+              </button>
+            {:else if warWithSelected}
+              <button class="action-btn" on:click={() => proposePeace(selectedState.controller)} data-testid="peace-btn">
+                <svg viewBox="0 0 20 20"><path d="M4 10c2-4 5-4 7 0s5 4 7 0M4 14c2-4 5-4 7 0s5 4 7 0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                <span>{tr('proposePeace')}</span>
+              </button>
+            {:else}
+              <div class="allied-note">🤝 {tr('alliances')}: {labelOf(controllerCountry, lang)}</div>
             {/if}
           </div>
         {/if}
-      {/if}
+      </div>
     </aside>
   {/if}
 
-  <!-- Lobby map pick hint -->
-  {#if room && room.status === 'lobby' && !lobbyCountry}
-    <div class="lobby-hint">{tr('pickHint')}</div>
+  <!-- Diplomacy sheet -->
+  {#if view && view.your_country !== null && showDiplomacy && world && myCountry}
+    <aside class="sheet diplo-panel" data-testid="diplomacy-panel">
+      <div class="sheet-grab"></div>
+      <div class="sheet-head">
+        <span class="sheet-flag">{flagEmoji(myCountry.iso2)}</span>
+        <div class="grow">
+          <b class="sheet-title">{countryName(myCountry, lang)}</b>
+          <small class="sheet-sub">{tr('score')} {fmtNum(view.countries[view.your_country]?.score || 0, lang)}</small>
+        </div>
+        <button class="close-btn" on:click={() => (showDiplomacy = false)} aria-label={tr('close')} data-testid="close-diplomacy">×</button>
+      </div>
+      <div class="sheet-body diplo-body">
+        {#if myPeaceOffers.length || myAllianceOffers.length}
+          {#each myPeaceOffers as o}
+            <div class="offer-row">
+              <span class="grow"><b>{countryLabel(o.from)}</b> · {tr('peaceOffer')}</span>
+              <button class="primary small-btn" on:click={() => respondPeace(o.from, true)}>{tr('accept')}</button>
+              <button class="small-btn" on:click={() => respondPeace(o.from, false)}>{tr('reject')}</button>
+            </div>
+          {/each}
+          {#each myAllianceOffers as o}
+            <div class="offer-row">
+              <span class="grow"><b>{countryLabel(o.from)}</b> · {tr('allianceOffer')}</span>
+              <button class="primary small-btn" on:click={() => respondAlliance(o.from, true)}>{tr('accept')}</button>
+              <button class="small-btn" on:click={() => respondAlliance(o.from, false)}>{tr('reject')}</button>
+            </div>
+          {/each}
+        {/if}
+        <div class="diplo-cols">
+          <div>
+            <div class="mini-title">{tr('wars')}</div>
+            {#if view.wars.length === 0}<div class="empty-note">{tr('none')}</div>{:else}
+              {#each view.wars.slice(0, 4) as [a, b]}
+                <div class="mini-row"><span>{countryLabel(a)}</span><span class="vs">⚔</span><span>{countryLabel(b)}</span></div>
+              {/each}
+            {/if}
+          </div>
+        </div>
+      </div>
+    </aside>
   {/if}
 
-  <!-- Live events ticker -->
-  {#if view && topEvents.length}
+  {#if topEvent}
     <div class="events-ticker" data-testid="events-ticker">
       <span class="live-dot"></span>
-      <span class="ticker-label">{tr('liveFeed')}</span>
-      <div class="ticker-items">
-        {#each topEvents as e}
-          <span class="ticker-item sev-{e.severity}">{eventText(e)}</span>
-        {/each}
-      </div>
-    </div>
-  {/if}
-
-  <!-- Queue summary + end season -->
-  {#if view && view.your_country !== null}
-    <div class="queue-fab" title={tr('queueTitle')}>
-      <span>{tr('queueTitle')}: <b>{fmtNum(view.queues.length, lang)}</b></span>
-      {#if room && user && room.host_user === user.id && room.status === 'running'}
-        <button class="small-btn danger" on:click={endCurrentRoom} data-testid="end-season-btn">{tr('endGame')}</button>
-      {/if}
-      <button class="small-btn" on:click={leaveRoom}>{tr('leaveRoom')}</button>
-    </div>
-  {/if}
-
-  <!-- Finished / ranking overlay -->
-  {#if view && view.finished}
-    <div class="modal-backdrop">
-      <div class="modal final-modal" data-testid="final-modal">
-        <h2>{tr('finalRanking')}</h2>
-        <p class="small">{tr('seasonEnded')} · {tr('tick')} {fmtNum(view.tick, lang)}</p>
-        {#each view.ranking.slice(0, 10) as r, i}
-          <div class="rank-row {r.cid === view.your_country ? 'me' : ''}">
-            <span class="rank-num">{fmtNum(i + 1, lang)}</span>
-            <span class="grow"><b>{countryLabel(r.cid, lang)}</b></span>
-            <span class="rank-score">{fmtNum(r.score, lang)}</span>
-          </div>
-        {/each}
-        <div class="row" style="margin-top: 12px;">
-          <button class="primary" on:click={leaveRoom}>{tr('leaveRoom')}</button>
-        </div>
-      </div>
+      <span class="ticker-item sev-{topEvent.severity}">{eventText(topEvent)}</span>
     </div>
   {/if}
 
   <div class="zoom-controls">
     <button on:click={() => zoom(1.5)} aria-label={tr('zoomIn')} data-testid="zoom-in">+</button>
     <button on:click={() => zoom(1 / 1.5)} aria-label={tr('zoomOut')} data-testid="zoom-out">−</button>
-    <button class="ghost" on:click={resetView} aria-label={tr('resetView')} data-testid="reset-view">◎</button>
+    <button on:click={resetView} aria-label={tr('worldView')} data-testid="reset-view">◎</button>
   </div>
-
-  <button class="creator-corner" on:click={() => (showCreator = true)} data-testid="creator-corner">{tr('creator')}</button>
 
   {#if toast}
     <div class="toast" data-testid="toast">{toast}</div>
@@ -1029,7 +669,9 @@
   {#if !ready}
     <div class="loading-overlay">
       <div class="loading-card">
-        <div class="brand-mark" style="margin: 0 auto; width: 46px; height: 46px; font-size: 20px; border-radius: 13px;">IF</div>
+        <div class="loading-emblem">
+          <svg viewBox="0 0 64 64"><path d="M32 4l22 8v18c0 15-9.4 25.7-22 30C19.4 55.7 10 45 10 30V12l22-8z" fill="url(#lg)"/><path d="M32 16l4.6 9.3 10.2 1.5-7.4 7.2 1.8 10.2L32 39.4l-9.2 4.8 1.8-10.2-7.4-7.2 10.2-1.5L32 16z" fill="#071522"/><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffe1a0"/><stop offset="1" stop-color="#b77a26"/></linearGradient></defs></svg>
+        </div>
         <h1>{tr('appTitle')}</h1>
         <p>{tr(progressKey)}</p>
         <div class="progress-track"><div class="progress-fill" style="width: {Math.max(8, progress)}%"></div></div>
@@ -1037,51 +679,42 @@
     </div>
   {/if}
 
-  {#if showCreator}
-    <div class="modal-backdrop" on:click={() => (showCreator = false)} role="presentation">
-      <div class="modal" on:click|stopPropagation={() => {}} role="dialog" aria-label={tr('creatorCorner')}>
-        <button class="icon ghost modal-close" on:click={() => (showCreator = false)}>×</button>
-        <h2>{tr('creatorCorner')}</h2>
-        <p>{tr('creatorText')}</p>
-        <p class="small">{tr('attribution')}</p>
+  {#if showAuth}
+    <div class="modal-backdrop" on:click|self={() => (showAuth = false)} role="presentation">
+      <div class="modal auth-modal" role="dialog" aria-label={tr('account')}>
+        <button class="close-btn modal-close" on:click={() => (showAuth = false)} aria-label={tr('close')}>×</button>
+        <div class="modal-flag">⚔</div>
+        <h2>{tr('account')}</h2>
+        <p class="modal-sub">{tr('authHint')}</p>
+        <div class="auth-tabs">
+          <button class:active={authMode === 'login'} on:click={() => { authMode = 'login'; authError = ''; }}>{tr('login')}</button>
+          <button class:active={authMode === 'register'} on:click={() => { authMode = 'register'; authError = ''; }}>{tr('register')}</button>
+        </div>
+        {#if authError}<div class="form-error">{authError}</div>{/if}
+        <input type="text" placeholder={tr('namePh')} bind:value={authName} data-testid="auth-name" autocomplete="username" />
+        <input type="password" placeholder={tr('passPh')} bind:value={authPass} data-testid="auth-pass" autocomplete="current-password" on:keydown={(e) => { if (e.key === 'Enter') submitAuth(); }} />
+        <button class="primary big-btn" on:click={submitAuth} disabled={authBusy} data-testid="auth-submit">
+          {authMode === 'register' ? tr('register') : tr('login')}
+        </button>
+      </div>
+    </div>
+  {/if}
+
+  {#if showAbout}
+    <div class="modal-backdrop" on:click|self={() => (showAbout = false)} role="presentation">
+      <div class="modal" role="dialog" aria-label={tr('about')}>
+        <button class="close-btn modal-close" on:click={() => (showAbout = false)} aria-label={tr('close')}>×</button>
+        <h2>{tr('about')}</h2>
+        <p>{tr('attribution')}</p>
+        <p class="small muted">{tr('creator')}</p>
         {#if world}
-          <div class="row wrap small muted" style="margin-top: 10px;">
-            <span class="badge gold">{fmtNum(world.meta.countries.length, lang)} {tr('countries')}</span>
-            <span class="badge gold">{fmtNum(world.meta.provinces.length, lang)} {tr('provinces')}</span>
-            <span class="badge">{fmtNum(world.points.cities.length, lang)} {tr('cities')}</span>
-            <span class="badge">{fmtNum(world.graph.seaEdges.length, lang)} {tr('seaZones')}</span>
-            <span class="badge">{fmtNum(world.graph.straits.length, lang)} {tr('straits')}</span>
+          <div class="about-stats">
+            <span><b>{fmtNum(world.meta.countries.length, lang)}</b> {tr('countries')}</span>
+            <span><b>{fmtNum(world.meta.provinces.length, lang)}</b> {tr('provinces')}</span>
+            <span><b>{fmtNum(world.graph.straits.length, lang)}</b> {tr('straits')}</span>
           </div>
         {/if}
       </div>
     </div>
   {/if}
-
-  {#if showAuth}
-    <div class="modal-backdrop" on:click={() => (showAuth = false)} role="presentation">
-      <div class="modal auth-modal" on:click|stopPropagation={() => {}} role="dialog" aria-label={tr('account')}>
-        <button class="icon ghost modal-close" on:click={() => (showAuth = false)}>×</button>
-        <h2>{tr('account')}</h2>
-        <p class="small">{tr('authWelcome')}</p>
-        <div class="tab-row auth-tabs">
-          <button class:active={authMode === 'login'} on:click={() => { authMode = 'login'; authError = ''; }}>{tr('login')}</button>
-          <button class:active={authMode === 'register'} on:click={() => { authMode = 'register'; authError = ''; }}>{tr('register')}</button>
-          <button class:active={authMode === 'guest'} on:click={() => { authMode = 'guest'; authError = ''; }}>{tr('guest')}</button>
-        </div>
-        {#if authError}<div class="form-error">{authError}</div>{/if}
-        {#if authMode === 'guest'}
-          <input type="text" placeholder={tr('guestNamePlaceholder')} bind:value={authGuestName} data-testid="guest-name" />
-        {:else}
-          <input type="text" placeholder={tr('namePlaceholder')} bind:value={authName} data-testid="auth-name" />
-          <input type="password" placeholder={tr('passwordPlaceholder')} bind:value={authPass} style="margin-top: 8px;" data-testid="auth-pass" />
-        {/if}
-        <div class="row" style="margin-top: 12px;">
-          <button class="primary grow" on:click={submitAuth} disabled={authBusy} data-testid="auth-submit">
-            {authMode === 'guest' ? tr('enterAsGuest') : authMode === 'register' ? tr('register') : tr('login')}
-          </button>
-        </div>
-      </div>
-    </div>
-  {/if}
 </div>
-

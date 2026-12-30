@@ -1,8 +1,6 @@
-import type {
-  User, RoomInfo, PlayerView, StateDelta, Order, ArchiveEntry, Lang,
-} from './types';
+import type { User, PlayerView, StateDelta, Order, Lang } from './types';
 
-const TOKEN_KEY = 'ironfront_token_v1';
+const TOKEN_KEY = 'ironfront_token_v2';
 let token: string | null = null;
 try { token = localStorage.getItem(TOKEN_KEY); } catch { token = null; }
 
@@ -40,49 +38,16 @@ export async function apiRegister(username: string, password: string): Promise<{
 export async function apiLogin(username: string, password: string): Promise<{ token: string; user: User }> {
   return request('/api/auth/login', { body: { username, password }, auth: false });
 }
-export async function apiGuest(name?: string): Promise<{ token: string; user: User }> {
-  return request('/api/auth/guest', { body: { name: name || '' }, auth: false });
-}
 export async function apiMe(): Promise<User> {
   const r = await request<{ user: User }>('/api/me');
   return r.user;
 }
 export async function apiWorldStats(): Promise<any> { return request('/api/world/stats', { auth: false }); }
-export async function apiListRooms(): Promise<RoomInfo[]> {
-  const r = await request<{ rooms: RoomInfo[] }>('/api/rooms', { auth: false });
-  return r.rooms;
+export async function apiPickCountry(cid: number): Promise<{ ok: boolean; cid: number }> {
+  return request('/api/world/pick', { body: { cid } });
 }
-export async function apiCreateRoom(body: {
-  name?: string; kind?: string; speed?: number; max_players?: number; private?: boolean; season_days?: number;
-}): Promise<RoomInfo> {
-  const r = await request<{ room: RoomInfo }>('/api/rooms', { body });
-  return r.room;
-}
-export async function apiJoinRoom(body: { code?: string; room_id?: string }): Promise<{ room: RoomInfo; reconnected?: boolean }> {
-  return request('/api/rooms/join', { body });
-}
-export async function apiPickCountry(roomId: string, cid: number): Promise<RoomInfo> {
-  const r = await request<{ room: RoomInfo }>(`/api/rooms/${roomId}/pick`, { body: { cid } });
-  return r.room;
-}
-export async function apiStartRoom(roomId: string): Promise<RoomInfo> {
-  const r = await request<{ room: RoomInfo }>(`/api/rooms/${roomId}/start`, { body: {} });
-  return r.room;
-}
-export async function apiEndRoom(roomId: string): Promise<RoomInfo> {
-  const r = await request<{ room: RoomInfo }>(`/api/rooms/${roomId}/end`, { body: {} });
-  return r.room;
-}
-export async function apiGetRoom(roomId: string): Promise<RoomInfo> {
-  const r = await request<{ room: RoomInfo }>(`/api/rooms/${roomId}`);
-  return r.room;
-}
-export async function apiSnapshot(roomId: string): Promise<{ room: RoomInfo; view: PlayerView | null }> {
-  return request(`/api/rooms/${roomId}/snapshot`, { auth: true });
-}
-export async function apiArchive(): Promise<ArchiveEntry[]> {
-  const r = await request<{ archives: ArchiveEntry[] }>('/api/archive', { auth: false });
-  return r.archives;
+export async function apiSnapshot(): Promise<{ view: PlayerView }> {
+  return request('/api/world/snapshot', { auth: true });
 }
 
 export function applyDelta(view: PlayerView, delta: StateDelta): PlayerView {
@@ -97,14 +62,14 @@ export function applyDelta(view: PlayerView, delta: StateDelta): PlayerView {
       }
       case 'upsert_unit': {
         const u = op.unit;
-        const idx = next.units.findIndex((x) => x.id === u.id);
-        if (idx >= 0) next.units[idx] = u; else { next.units.push(u); next.units.sort((a, b) => a.id - b.id); }
+        const idx = next.units.findIndex((x: any) => x.id === u.id);
+        if (idx >= 0) next.units[idx] = u; else { next.units.push(u); next.units.sort((a: any, b: any) => a.id - b.id); }
         break;
       }
-      case 'remove_unit': next.units = next.units.filter((u) => u.id !== op.unit_id); break;
+      case 'remove_unit': next.units = next.units.filter((u: any) => u.id !== op.unit_id); break;
       case 'set_battle': {
-        next.battles = next.battles.filter((b) => b.pid !== op.pid);
-        if (op.battle) { next.battles.push(op.battle); next.battles.sort((a, b) => a.pid - b.pid); }
+        next.battles = next.battles.filter((b: any) => b.pid !== op.pid);
+        if (op.battle) { next.battles.push(op.battle); next.battles.sort((a: any, b: any) => a.pid - b.pid); }
         break;
       }
       case 'set_diplomacy':
@@ -113,7 +78,7 @@ export function applyDelta(view: PlayerView, delta: StateDelta): PlayerView {
         break;
       case 'set_queues': next.queues = op.queues; break;
       case 'add_event':
-        if (!next.events.some((e) => e.id === op.event.id)) next.events.push(op.event);
+        if (!next.events.some((e: any) => e.id === op.event.id)) next.events.push(op.event);
         if (next.events.length > 60) next.events.splice(0, next.events.length - 60);
         break;
       case 'set_country': {
@@ -132,26 +97,21 @@ export function applyDelta(view: PlayerView, delta: StateDelta): PlayerView {
 }
 
 export interface SocketHandlers {
-  onHello?: (view: PlayerView, room: RoomInfo) => void;
+  onHello?: (view: PlayerView) => void;
   onDelta?: (delta: StateDelta) => void;
-  onRoom?: (room: RoomInfo) => void;
   onAck?: (msg: any) => void;
   onStatus?: (status: 'connecting' | 'open' | 'closed' | 'reconnecting') => void;
 }
 
 export class GameSocket {
-  private roomId: string;
   private ws: WebSocket | null = null;
   private handlers: SocketHandlers;
   private closed = false;
   private retry = 0;
   private timer: any = null;
-  private spectate: boolean;
 
-  constructor(roomId: string, handlers: SocketHandlers, spectate = false) {
-    this.roomId = roomId;
+  constructor(handlers: SocketHandlers) {
     this.handlers = handlers;
-    this.spectate = spectate;
     this.connect();
   }
 
@@ -160,9 +120,8 @@ export class GameSocket {
     this.handlers.onStatus?.(this.retry ? 'reconnecting' : 'connecting');
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     const qs = new URLSearchParams();
-    if (token && !this.spectate) qs.set('token', token);
-    if (this.spectate) qs.set('spectate', '1');
-    const url = `${proto}://${location.host}/ws/${this.roomId}?${qs.toString()}`;
+    if (token) qs.set('token', token);
+    const url = `${proto}://${location.host}/ws${qs.toString() ? '?' + qs.toString() : ''}`;
     let ws: WebSocket;
     try { ws = new WebSocket(url); } catch {
       this.scheduleReconnect();
@@ -173,9 +132,8 @@ export class GameSocket {
     ws.onmessage = (ev) => {
       let msg: any;
       try { msg = JSON.parse(ev.data); } catch { return; }
-      if (msg.type === 'hello') this.handlers.onHello?.(msg.view, msg.room);
+      if (msg.type === 'hello') this.handlers.onHello?.(msg.view);
       else if (msg.type === 'delta') this.handlers.onDelta?.(msg.delta);
-      else if (msg.type === 'room') this.handlers.onRoom?.(msg.room);
       else if (msg.type === 'ack') this.handlers.onAck?.(msg);
     };
     ws.onclose = () => {
@@ -200,10 +158,6 @@ export class GameSocket {
     return false;
   }
 
-  sendRaw(obj: any) {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(obj));
-  }
-
   close() {
     this.closed = true;
     clearTimeout(this.timer);
@@ -212,7 +166,7 @@ export class GameSocket {
 }
 
 export interface SearchEntry {
-  kind: 'country' | 'province' | 'city' | 'point';
+  kind: 'country' | 'province' | 'city';
   id: number;
   lon: number;
   lat: number;
@@ -223,7 +177,7 @@ export interface SearchEntry {
   zoom: number;
 }
 
-export function searchWorld(world: any, lang: Lang, query: string, limit = 12): SearchEntry[] {
+export function searchWorld(world: any, lang: Lang, query: string, limit = 8): SearchEntry[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
   const entries: SearchEntry[] = [];
@@ -235,22 +189,19 @@ export function searchWorld(world: any, lang: Lang, query: string, limit = 12): 
     if (hay.includes(q)) {
       entries.push({
         kind: 'country', id: i, lon: cap ? cap.lon : c.lon, lat: cap ? cap.lat : c.lat,
-        nameFa: c.fa || c.name, nameEn: c.name, subFa: `کشور · ${c.id}`, subEn: `Country · ${c.id}`,
-        zoom: 10,
+        nameFa: c.fa || c.name, nameEn: c.name, subFa: 'کشور', subEn: 'Country', zoom: 11,
       });
     }
   }
-  const qFa = q;
   for (let i = 0; i < meta.provinces.length; i++) {
     const p = meta.provinces[i];
     const hay = `${p.name} ${p.fa}`.toLowerCase();
-    if (hay.includes(qFa)) {
+    if (hay.includes(q)) {
       const c = meta.countries[p.c];
       entries.push({
         kind: 'province', id: i, lon: p.lon, lat: p.lat,
         nameFa: p.fa || p.name, nameEn: p.name,
-        subFa: `استان · ${c?.fa || ''}`, subEn: `Province · ${c?.name || ''}`,
-        zoom: 34,
+        subFa: c?.fa || '', subEn: c?.name || '', zoom: 24,
       });
       if (entries.length > 200) break;
     }
@@ -258,14 +209,13 @@ export function searchWorld(world: any, lang: Lang, query: string, limit = 12): 
   if (world.loaded.detail && world.points?.cities) {
     for (const c of world.points.cities) {
       const hay = `${c.n} ${c.fa}`.toLowerCase();
-      if (hay.includes(qFa)) {
+      if (hay.includes(q)) {
         const prov = meta.provinces[c.p];
         const country = prov ? meta.countries[prov.c] : null;
         entries.push({
           kind: 'city', id: c.p, lon: c.lon, lat: c.lat,
           nameFa: c.fa || c.n, nameEn: c.n,
-          subFa: `شهر · ${country?.fa || ''}`, subEn: `City · ${country?.name || ''}`,
-          zoom: 48,
+          subFa: `شهر · ${country?.fa || ''}`, subEn: `City · ${country?.name || ''}`, zoom: 30,
         });
         if (entries.length > 400) break;
       }

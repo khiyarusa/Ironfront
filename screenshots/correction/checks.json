@@ -1,0 +1,112 @@
+{
+  "tag": "o1rtw",
+  "iran": 92,
+  "target": {
+    "pid": 287,
+    "country": "AZE",
+    "name": "Sharur",
+    "unit": 441
+  },
+  "beforeController": 63,
+  "afterController": 92,
+  "labels": {
+    "zoomed-out-desktop-fa": {
+      "total": 0,
+      "owned": 0,
+      "unclaimed": 0,
+      "ppd": 3.76
+    },
+    "zoomed-out-desktop-en": {
+      "total": 0,
+      "owned": 0,
+      "unclaimed": 0,
+      "ppd": 3.76
+    },
+    "zoomed-out-mobile-fa": {
+      "total": 0,
+      "owned": 0,
+      "unclaimed": 0,
+      "ppd": 1.02
+    },
+    "zoomed-out-mobile-en": {
+      "total": 0,
+      "owned": 0,
+      "unclaimed": 0,
+      "ppd": 1.02
+    },
+    "zoomed-in-desktop-fa": {
+      "total": 64,
+      "owned": 1,
+      "unclaimed": 63,
+      "ppd": 15
+    },
+    "zoomed-in-desktop-en": {
+      "total": 64,
+      "owned": 1,
+      "unclaimed": 63,
+      "ppd": 15
+    },
+    "zoomed-in-mobile-fa": {
+      "total": 26,
+      "owned": 1,
+      "unclaimed": 25,
+      "ppd": 11
+    },
+    "zoomed-in-mobile-en": {
+      "total": 26,
+      "owned": 1,
+      "unclaimed": 25,
+      "ppd": 11
+    },
+    "dynamic-border-desktop-fa": {
+      "total": 64,
+      "owned": 1,
+      "unclaimed": 63,
+      "ppd": 17
+    },
+    "dynamic-border-desktop-en": {
+      "total": 64,
+      "owned": 1,
+      "unclaimed": 63,
+      "ppd": 17
+    },
+    "dynamic-border-mobile-fa": {
+      "total": 25,
+      "owned": 1,
+      "unclaimed": 24,
+      "ppd": 13
+    },
+    "dynamic-border-mobile-en": {
+      "total": 24,
+      "owned": 1,
+      "unclaimed": 23,
+      "ppd": 13
+    }
+  },
+  "sheet": {
+    "fa": {
+      "x": 8,
+      "y": 680,
+      "width": 374,
+      "height": 156
+    },
+    "en": {
+      "x": 8,
+      "y": 680,
+      "width": 374,
+      "height": 156
+    }
+  },
+  "orders": [
+    {
+      "ok": true,
+      "error": null,
+      "result": "war_declared"
+    },
+    {
+      "ok": true,
+      "error": null,
+      "result": "attack:330km"
+    }
+  ]
+}

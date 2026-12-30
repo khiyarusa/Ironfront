@@ -27,18 +27,18 @@ function bboxesFor(rings: Rings): Float32Array {
 }
 
 export async function loadWorldBase(onProgress?: (pct: number, key: string) => void): Promise<WorldData> {
-  onProgress?.(5, 'meta');
+  onProgress?.(10, 'loadingWorld');
   const [meta, lod0] = await Promise.all([
-    fetchJSON<WorldMeta>('/world/meta-base.json'),
+    fetchJSON<WorldMeta>('/world/meta.json'),
     fetchJSON<Rings>('/world/lod0.json'),
   ]);
-  onProgress?.(35, 'base');
+  onProgress?.(40, 'base');
   const world: WorldData = {
     meta,
     lod0,
     lod1: [],
     lod2: [],
-    graph: { land: [], road: [], rail: [], air: [], seaZones: [], seaEdges: [], portZones: [], straits: [], hubs: [] },
+    graph: { land: [], road: [], rail: [], air: [], seaEdges: [], portZones: [], straits: [], hubs: [] },
     seas: [],
     points: { cities: [], ports: [], airports: [], curated: [] },
     roads: [],
@@ -48,48 +48,40 @@ export async function loadWorldBase(onProgress?: (pct: number, key: string) => v
     countryBBox: bboxesFor(lod0),
     loaded: { base: true, detail: false, roads: false },
   };
-  // Rough fallback bboxes from centroids until detail loads.
   for (let i = 0; i < meta.provinces.length; i++) {
     const p = meta.provinces[i];
-    world.provinceBBox[i * 4] = p.lon - 1; world.provinceBBox[i * 4 + 1] = p.lat - 1;
-    world.provinceBBox[i * 4 + 2] = p.lon + 1; world.provinceBBox[i * 4 + 3] = p.lat + 1;
+    world.provinceBBox[i * 4] = p.lon - 0.8;
+    world.provinceBBox[i * 4 + 1] = p.lat - 0.8;
+    world.provinceBBox[i * 4 + 2] = p.lon + 0.8;
+    world.provinceBBox[i * 4 + 3] = p.lat + 0.8;
   }
   return world;
 }
 
 export async function loadWorldDetail(world: WorldData, onProgress?: (pct: number, key: string) => void): Promise<void> {
-  const keys = ['meta', 'lod1', 'lod2', 'graph', 'seas', 'points'];
+  const keys = ['lod1', 'lod2', 'graph', 'seas', 'points', 'roads'];
   let done = 0;
-  const step = () => { done++; onProgress?.(50 + Math.round((done / keys.length) * 40), 'detail'); };
-  const [meta, lod1, lod2, graph, seas, points] = await Promise.all([
-    fetchJSON<WorldMeta>('/world/meta.json').then((r) => { step(); return r; }),
+  const step = () => { done++; onProgress?.(40 + Math.round((done / keys.length) * 55), 'loadingDetail'); };
+  const [lod1, lod2, graph, seas, points, roads, rails, rivers] = await Promise.all([
     fetchJSON<Rings>('/world/lod1.json').then((r) => { step(); return r; }),
     fetchJSON<Rings>('/world/lod2.json').then((r) => { step(); return r; }),
     fetchJSON<GraphFile>('/world/graph.json').then((r) => { step(); return r; }),
     fetchJSON<SeaZone[]>('/world/seas.json').then((r) => { step(); return r; }),
     fetchJSON<PointsFile>('/world/points.json').then((r) => { step(); return r; }),
+    fetchJSON<LineFeature[]>('/world/roadslines.json').then((r) => { step(); return r; }),
+    fetchJSON<LineFeature[]>('/world/raillines.json').catch(() => [] as LineFeature[]),
+    fetchJSON<LineFeature[]>('/world/rivers.json').catch(() => [] as LineFeature[]),
   ]);
-  world.meta = meta;
   world.lod1 = lod1;
   world.lod2 = lod2;
   world.graph = graph;
   world.seas = seas;
   world.points = points;
-  world.provinceBBox = bboxesFor(lod1.length === world.meta.provinces.length ? lod1 : lod2);
+  world.roads = roads;
+  world.rails = rails;
+  world.rivers = rivers;
+  world.provinceBBox = bboxesFor(lod2.length === world.meta.provinces.length ? lod2 : lod1);
   world.loaded.detail = true;
-  onProgress?.(92, 'roads');
-  try {
-    const [roads, rails, rivers] = await Promise.all([
-      fetchJSON<LineFeature[]>('/world/roadslines.json'),
-      fetchJSON<LineFeature[]>('/world/raillines.json'),
-      fetchJSON<LineFeature[]>('/world/rivers.json'),
-    ]);
-    world.roads = roads;
-    world.rails = rails;
-    world.rivers = rivers;
-    world.loaded.roads = true;
-  } catch (e) {
-    console.warn('road overlay load failed', e);
-  }
+  world.loaded.roads = true;
   onProgress?.(100, 'ready');
 }

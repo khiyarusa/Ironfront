@@ -1,7 +1,5 @@
-import type {
-  WorldData, Lang, PlayerView, ProvinceState, Battle, UnitView, RoomInfo,
-} from './types';
-import { countryName, t, fmtNum } from './i18n';
+import type { WorldData, Lang, PlayerView, Battle, ProvinceState, UnitView } from './types';
+import { countryName } from './i18n';
 
 export interface Layers {
   ownership: boolean;
@@ -14,7 +12,7 @@ export interface Layers {
 }
 
 export const defaultLayers: Layers = {
-  ownership: true, provinces: true, roads: true, seas: true, points: true, terrain: false, live: true,
+  ownership: true, provinces: true, roads: true, seas: true, points: true, terrain: true, live: true,
 };
 
 export interface MapCallbacks {
@@ -22,29 +20,33 @@ export interface MapCallbacks {
   onCamera?: () => void;
 }
 
-interface LabelCandidate {
-  lon: number; lat: number; text: string; priority: number; kind: string; color?: string; sub?: string;
-}
-
 const TERRAIN_COLORS: Record<string, string> = {
-  mountain: 'rgba(150,120,95,0.42)',
-  plateau: 'rgba(180,150,100,0.34)',
-  desert: 'rgba(225,195,120,0.42)',
-  jungle: 'rgba(40,130,60,0.42)',
-  forest: 'rgba(35,105,55,0.35)',
-  plains: 'rgba(110,160,80,0.20)',
-  tundra: 'rgba(190,210,220,0.38)',
-  marsh: 'rgba(60,140,140,0.38)',
-  basin: 'rgba(170,160,90,0.28)',
-  delta: 'rgba(60,150,100,0.32)',
+  mountain: 'rgba(170,132,94,0.30)',
+  plateau: 'rgba(186,152,98,0.24)',
+  desert: 'rgba(232,196,112,0.30)',
+  jungle: 'rgba(44,138,76,0.30)',
+  forest: 'rgba(40,112,62,0.24)',
+  plains: 'rgba(126,168,86,0.10)',
+  tundra: 'rgba(196,216,228,0.26)',
+  marsh: 'rgba(64,146,146,0.26)',
+  basin: 'rgba(178,164,94,0.20)',
+  delta: 'rgba(70,156,108,0.24)',
 };
 
 function hexToRgba(hex: string, alpha: number): string {
-  if (!hex || hex[0] !== '#' || hex.length < 7) return `rgba(120,140,160,${alpha})`;
+  if (!hex || hex[0] !== '#' || hex.length < 7) return `rgba(120,150,180,${alpha})`;
   const r = parseInt(hex.slice(1, 3), 16);
   const g = parseInt(hex.slice(3, 5), 16);
   const b = parseInt(hex.slice(5, 7), 16);
   return `rgba(${r},${g},${b},${alpha})`;
+}
+
+function shadeHex(hex: string, f: number): string {
+  if (!hex || hex[0] !== '#' || hex.length < 7) return hex;
+  const r = Math.max(0, Math.min(255, Math.round(parseInt(hex.slice(1, 3), 16) * f)));
+  const g = Math.max(0, Math.min(255, Math.round(parseInt(hex.slice(3, 5), 16) * f)));
+  const b = Math.max(0, Math.min(255, Math.round(parseInt(hex.slice(5, 7), 16) * f)));
+  return `rgb(${r},${g},${b})`;
 }
 
 function pointInFlatPoly(lon: number, lat: number, flat: number[]): boolean {
@@ -68,6 +70,11 @@ function pointInRings(lon: number, lat: number, rings: number[][]): boolean {
   return inside;
 }
 
+interface LabelCandidate {
+  lon: number; lat: number; text: string; kind: 'country' | 'city' | 'capital' | 'province' | 'sea' | 'strait';
+  owned?: boolean; color?: string; size?: number;
+}
+
 export class MapRenderer {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
@@ -75,14 +82,13 @@ export class MapRenderer {
   staticCtx: CanvasRenderingContext2D;
   world: WorldData | null = null;
   view: PlayerView | null = null;
-  room: RoomInfo | null = null;
   lang: Lang = 'fa';
   layers: Layers = { ...defaultLayers };
-  showLabels = false;
+  showLabels = true;
   reducedMotion = false;
 
   centerLon = 10;
-  centerLat = 22;
+  centerLat = 20;
   ppd = 4;
   minPpd = 1;
   maxPpd = 130;
@@ -104,19 +110,26 @@ export class MapRenderer {
   private interacting = false;
   private settleTimer: any = null;
   private hasRendered = false;
-  private lastRender = { centerLon: 10, centerLat: 22, ppd: 4, width: 800, height: 600 };
+  private lastRender = { centerLon: 10, centerLat: 20, ppd: 4, width: 800, height: 600 };
   private labelWidthCache = new Map<string, number>();
-  private colorCache: string[] = [];
-  private colorCacheAlpha: string[] = [];
-  private provinceFill: string[] = [];
-  private countryMajority: number[] = [];
-  private labelsFrame = 0;
+  private colorHex: string[] = [];
+  private colorFill: string[] = [];
+  private colorLow: string[] = [];
+  private colorLine: string[] = [];
+  private lastProvSig = '';
+  private lastCountrySig = '';
+  private pulses = new Map<number, number>();
+  lastLabelStats = { total: 0, owned: 0, unclaimed: 0, ppd: 0 };
   private pointers = new Map<number, { x: number; y: number }>();
   private dragMoved = 0;
   private lastTap = { t: 0, x: 0, y: 0 };
   private pinchStart: { dist: number; cx: number; cy: number; ppd: number } | null = null;
   private panLast: { x: number; y: number } | null = null;
+  private lastMove = { x: 0, y: 0, t: 0 };
+  private inertia = { vx: 0, vy: 0, active: false };
+  private anim: { t0: number; dur: number; lon: number; lat: number; ppd: number; fLon: number; fLat: number; fPpd: number } | null = null;
   private boundHandlers: Array<[string, EventListenerOrEventListenerObject]> = [];
+  private ro: ResizeObserver | null = null;
   callbacks: MapCallbacks;
 
   constructor(canvas: HTMLCanvasElement, callbacks: MapCallbacks = {}) {
@@ -125,48 +138,47 @@ export class MapRenderer {
     this.staticCanvas = document.createElement('canvas');
     this.staticCtx = this.staticCanvas.getContext('2d', { alpha: false })!;
     this.callbacks = callbacks;
-    try {
-      this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    } catch { this.reducedMotion = false; }
+    try { this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { this.reducedMotion = false; }
     this.resize();
     this.attachEvents();
-    const ro = new ResizeObserver(() => this.resize());
-    ro.observe(canvas.parentElement || canvas);
+    this.ro = new ResizeObserver(() => this.resize());
+    this.ro.observe(canvas.parentElement || canvas);
   }
 
   setWorld(world: WorldData) {
     this.world = world;
-    const n = world.meta.countries.length;
-    this.colorCache = new Array(n);
-    this.colorCacheAlpha = new Array(n);
-    for (let i = 0; i < n; i++) {
-      const c = world.meta.countries[i].color || '#5b8dd6';
-      this.colorCache[i] = c;
-      this.colorCacheAlpha[i] = hexToRgba(c, 0.72);
-    }
-    this.provinceFill = new Array(world.meta.provinces.length);
-    this.countryMajority = new Array(n);
+    this.lastProvSig = '';
+    this.lastCountrySig = '';
+    this.buildColors();
     this.dirtyStatic();
-    if (!this.world.loaded.detail && world.lod1.length) this.dirtyStatic();
   }
 
   refreshWorldData() {
-    if (this.world) {
-      const n = this.world.meta.countries.length;
-      for (let i = 0; i < n; i++) {
-        const c = this.world.meta.countries[i].color || '#5b8dd6';
-        this.colorCache[i] = c;
-        this.colorCacheAlpha[i] = hexToRgba(c, 0.72);
-      }
-      this.provinceFill = new Array(this.world.meta.provinces.length);
-    }
+    if (!this.world) return;
+    this.buildColors();
     this.dirtyStatic();
+  }
+
+  private buildColors() {
+    const w = this.world;
+    if (!w) return;
+    const n = w.meta.countries.length;
+    this.colorHex = new Array(n);
+    this.colorFill = new Array(n);
+    this.colorLow = new Array(n);
+    this.colorLine = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const c = w.meta.countries[i].color || '#3f7fbf';
+      this.colorHex[i] = c;
+      this.colorFill[i] = hexToRgba(c, 0.82);
+      this.colorLow[i] = hexToRgba(c, 0.30);
+      this.colorLine[i] = shadeHex(c, 0.62);
+    }
   }
 
   setLang(lang: Lang) { if (this.lang !== lang) { this.lang = lang; this.dirtyStatic(); } }
   setLayers(layers: Layers) { this.layers = layers; this.dirtyStatic(); }
   setShowLabels(v: boolean) { this.showLabels = v; this.dirtyStatic(); }
-  setRoom(room: RoomInfo | null) { this.room = room; }
   setSelection(pid: number | null, unitId: number | null, pending: { from: number; to: number; kind: 'move' | 'attack' } | null) {
     if (this.selectedPid !== pid || this.selectedUnitId !== unitId || JSON.stringify(this.pendingOrder) !== JSON.stringify(pending)) {
       this.selectedPid = pid;
@@ -175,61 +187,68 @@ export class MapRenderer {
       this.dirtyStatic();
     }
   }
-  setHover(pid: number | null) {
-    if (this.hoverPid !== pid) { this.hoverPid = pid; this.dirtyStatic(); }
-  }
+  setHover(pid: number | null) { if (this.hoverPid !== pid) { this.hoverPid = pid; this.dirtyStatic(); } }
 
   setView(view: PlayerView | null) {
-    this.view = view;
-    this.rebuildViewColors();
-    this.dirtyStatic();
-  }
-
-  private rebuildViewColors() {
     const w = this.world;
-    if (!w) return;
-    const v = this.view;
-    if (!v) {
-      for (let i = 0; i < this.provinceFill.length; i++) this.provinceFill[i] = '';
-      return;
+    if (!w) { this.view = view; return; }
+    let changed = !this.view !== !view || (this.view && this.view.your_country !== view?.your_country);
+    if (view && view.provinces.length === w.meta.provinces.length) {
+      let h = 2166136261 >>> 0;
+      for (let i = 0; i < view.provinces.length; i++) {
+        const p = view.provinces[i];
+        h ^= (p.controller * 65537 + p.owner + i) | 0;
+        h = Math.imul(h, 16777619) >>> 0;
+      }
+      const sig = String(h);
+      if (sig !== this.lastProvSig) { this.lastProvSig = sig; changed = true; }
+    } else if (!view) {
+      if (this.lastProvSig !== '') changed = true;
+      this.lastProvSig = '';
     }
-    const nCountry = w.meta.countries.length;
-    const counts = new Array(nCountry).fill(0);
-    for (let i = 0; i < v.provinces.length; i++) {
-      const p = v.provinces[i];
-      const c = p.controller < nCountry ? p.controller : 0;
-      counts[c]++;
-      const own = p.owner < nCountry ? p.owner : 0;
-      const ctrl = p.controller < nCountry ? p.controller : 0;
-      this.provinceFill[i] = this.colorCacheAlpha[own] + '|' + this.colorCacheAlpha[ctrl] + '|' + (own !== ctrl ? '1' : '0');
+    if (view && view.countries.length === w.meta.countries.length) {
+      let hc = 2166136261 >>> 0;
+      for (let i = 0; i < view.countries.length; i++) {
+        const c = view.countries[i];
+        if (!c.is_ai && c.username) { hc ^= (i + 1) * 7919; hc = Math.imul(hc, 16777619) >>> 0; }
+      }
+      const cs = String(hc);
+      if (cs !== this.lastCountrySig) { this.lastCountrySig = cs; changed = true; }
+    } else if (!view) {
+      if (this.lastCountrySig !== '') changed = true;
+      this.lastCountrySig = '';
     }
-    for (let c = 0; c < nCountry; c++) {
-      this.countryMajority[c] = c;
-      if (counts[c] === 0 && w.meta.provinces.length) {
-        // leave base color for countries with no controller province
+    if (view && this.view && view.events.length) {
+      const prevMax = this.view.events.length ? this.view.events[this.view.events.length - 1].id : 0;
+      for (let i = view.events.length - 1; i >= 0; i--) {
+        const ev = view.events[i];
+        if (ev.id <= prevMax) break;
+        if (ev.kind === 'province_captured' && ev.pid !== null && ev.pid !== undefined) {
+          this.pulses.set(ev.pid, performance.now());
+        }
       }
     }
-    // majority controller per original owner country
-    const byOwner = new Map<number, Map<number, number>>();
-    for (let i = 0; i < v.provinces.length; i++) {
-      const p = v.provinces[i];
-      let m = byOwner.get(p.owner);
-      if (!m) { m = new Map(); byOwner.set(p.owner, m); }
-      m.set(p.controller, (m.get(p.controller) || 0) + 1);
-    }
-    byOwner.forEach((m, owner) => {
-      let best = owner, bestN = -1;
-      m.forEach((cnt, ctrl) => { if (cnt > bestN) { bestN = cnt; best = ctrl; } });
-      this.countryMajority[owner] = best;
-    });
+    this.view = view;
+    if (changed) this.dirtyStatic();
+  }
+
+  pulseProvince(pid: number) {
+    this.pulses.set(pid, performance.now());
+  }
+
+  getLabelStats() {
+    return { ...this.lastLabelStats };
   }
 
   dirtyStatic() {
     this.staticDirty = true;
-    this.lastInteraction = 0;
-    this.interacting = false;
-    if (this.settleTimer) { clearTimeout(this.settleTimer); this.settleTimer = null; }
+    if (!this.anim) {
+      this.lastInteraction = 0;
+      this.interacting = false;
+      if (this.settleTimer) { clearTimeout(this.settleTimer); this.settleTimer = null; }
+    }
   }
+
   private markCamera() {
     this.staticDirty = true;
     this.lastInteraction = performance.now();
@@ -240,7 +259,7 @@ export class MapRenderer {
       this.lastInteraction = 0;
       this.staticDirty = true;
       this.settleTimer = null;
-    }, 170);
+    }, 150);
   }
 
   resize() {
@@ -248,6 +267,7 @@ export class MapRenderer {
     const w = Math.max(1, parent ? parent.clientWidth : window.innerWidth);
     const h = Math.max(1, parent ? parent.clientHeight : window.innerHeight);
     const dpr = Math.min(window.devicePixelRatio || 1, w < 720 ? 1.25 : 1.5);
+    const first = this.width === 800 && this.height === 600;
     this.width = w; this.height = h; this.dpr = dpr;
     this.screenCssW = w; this.screenCssH = h;
     this.canvas.width = Math.round(w * dpr);
@@ -256,30 +276,52 @@ export class MapRenderer {
     this.canvas.style.height = h + 'px';
     this.staticCanvas.width = this.canvas.width;
     this.staticCanvas.height = this.canvas.height;
-    const fit = Math.min(w / 360, h / 172);
-    this.minPpd = fit * 0.8;
-    if (this.ppd < this.minPpd || !Number.isFinite(this.ppd)) this.ppd = fit * 0.94;
-    this.maxPpd = Math.max(90, fit * 90);
+    const fit = Math.min(w / 360, h / 168);
+    this.minPpd = fit * 0.78;
+    if (first || this.ppd < this.minPpd || !Number.isFinite(this.ppd)) {
+      this.ppd = Math.max(this.minPpd, fit * 0.94);
+      this.centerLon = 8;
+      this.centerLat = 18;
+    }
+    this.maxPpd = Math.max(96, fit * 95);
     this.dirtyStatic();
   }
 
-  fitWorld() {
-    this.centerLon = 8;
-    this.centerLat = 18;
-    this.ppd = Math.min(this.width / 360, this.height / 172) * 0.94;
-    if (this.ppd < this.minPpd) this.ppd = this.minPpd;
-    this.dirtyStatic();
+  fitWorld(animated = true) {
+    const target = Math.max(this.minPpd, Math.min(this.width / 360, this.height / 168) * 0.94);
+    if (animated && !this.reducedMotion) {
+      this.flyTo(8, 18, target, 520);
+    } else {
+      this.centerLon = 8;
+      this.centerLat = 18;
+      this.ppd = target;
+      this.dirtyStatic();
+    }
   }
 
-  flyTo(lon: number, lat: number, targetPpd?: number) {
-    this.centerLon = lon;
-    this.centerLat = lat;
-    if (targetPpd) this.ppd = Math.max(this.minPpd, Math.min(this.maxPpd, targetPpd));
-    this.clampCamera();
-    this.markCamera();
+  flyTo(lon: number, lat: number, targetPpd?: number, duration = 520) {
+    const ppd = targetPpd ? Math.max(this.minPpd, Math.min(this.maxPpd, targetPpd)) : this.ppd;
+    if (this.reducedMotion || duration <= 0) {
+      this.centerLon = lon;
+      this.centerLat = lat;
+      this.ppd = ppd;
+      this.clampCamera();
+      this.dirtyStatic();
+      return;
+    }
+    this.anim = {
+      t0: performance.now(), dur: duration,
+      fLon: this.centerLon, fLat: this.centerLat, fPpd: this.ppd,
+      lon, lat, ppd,
+    };
+    this.interacting = true;
+    this.staticDirty = true;
+    if (this.settleTimer) { clearTimeout(this.settleTimer); this.settleTimer = null; }
   }
 
   zoomBy(factor: number, anchorX = this.width / 2, anchorY = this.height / 2) {
+    this.anim = null;
+    this.inertia.active = false;
     const before = this.screenToLonLat(anchorX, anchorY);
     const next = Math.max(this.minPpd, Math.min(this.maxPpd, this.ppd * factor));
     if (next === this.ppd) return;
@@ -334,6 +376,7 @@ export class MapRenderer {
     add('wheel', (ev) => {
       const e = ev as WheelEvent;
       e.preventDefault();
+      this.anim = null;
       const rect = this.canvas.getBoundingClientRect();
       const f = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015));
       this.zoomBy(f, e.clientX - rect.left, e.clientY - rect.top);
@@ -348,11 +391,14 @@ export class MapRenderer {
 
   private onPointerDown(ev: PointerEvent) {
     const p = this.canvasPos(ev);
+    this.anim = null;
+    this.inertia.active = false;
     try { this.canvas.setPointerCapture(ev.pointerId); } catch { /* ignore */ }
     this.pointers.set(ev.pointerId, p);
     this.dragMoved = 0;
     if (this.pointers.size === 1) {
       this.panLast = { ...p };
+      this.lastMove = { x: p.x, y: p.y, t: performance.now() };
       this.pinchStart = null;
     } else if (this.pointers.size === 2) {
       const [a, b] = [...this.pointers.values()];
@@ -377,18 +423,24 @@ export class MapRenderer {
           const target = this.pinchStart.ppd * (dist / this.pinchStart.dist);
           this.zoomBy(target / this.ppd, this.pinchStart.cx, this.pinchStart.cy);
           this.panBy(cx - this.pinchStart.cx, cy - this.pinchStart.cy);
-          // Zoom around moving center as well.
           this.pinchStart.cx = cx; this.pinchStart.cy = cy;
           this.pinchStart.dist = dist;
           this.pinchStart.ppd = this.ppd;
         }
         this.dragMoved += 10;
       } else if (this.panLast) {
+        const now = performance.now();
         const dx = p.x - this.panLast.x;
         const dy = p.y - this.panLast.y;
+        const dt = Math.max(1, now - this.lastMove.t);
         this.dragMoved += Math.abs(dx) + Math.abs(dy);
-        if (this.dragMoved > 4) this.panBy(dx, dy);
+        if (this.dragMoved > 4) {
+          this.panBy(dx, dy);
+          this.inertia.vx = dx / dt;
+          this.inertia.vy = dy / dt;
+        }
         this.panLast = { ...p };
+        this.lastMove = { x: p.x, y: p.y, t: now };
       }
     } else if (ev.pointerType === 'mouse') {
       this.updateHover(p.x, p.y);
@@ -413,6 +465,8 @@ export class MapRenderer {
           this.handleTap(p.x, p.y);
         }
         this.lastTap = { t: now, x: p.x, y: p.y };
+      } else if (!this.reducedMotion && (Math.abs(this.inertia.vx) > 0.04 || Math.abs(this.inertia.vy) > 0.04)) {
+        this.inertia.active = true;
       }
     } else if (this.pointers.size === 1) {
       const [rest] = [...this.pointers.values()];
@@ -436,7 +490,6 @@ export class MapRenderer {
     const w = this.world;
     if (!w) return null;
     const { lon, lat } = this.screenToLonLat(x, y);
-    const rings = w.loaded.detail ? w.lod2 : w.lod0;
     const n = w.meta.provinces.length;
     if (w.loaded.detail && w.lod2.length === n) {
       let best: number | null = null;
@@ -444,16 +497,15 @@ export class MapRenderer {
       for (let i = 0; i < n; i++) {
         const b = w.provinceBBox;
         if (lon < b[i * 4] || lon > b[i * 4 + 2] || lat < b[i * 4 + 1] || lat > b[i * 4 + 3]) continue;
-        const rs = w.lod2[i];
+        const rs = w.lod2[i] && w.lod2[i].length ? w.lod2[i] : w.lod1[i];
         if (rs && pointInRings(lon, lat, rs)) {
           const area = w.meta.provinces[i].area || 1;
           if (area < bestArea) { bestArea = area; best = i; }
         }
       }
       if (best !== null) return best;
-      // fallback nearest centroid in screen space
       let nearest: number | null = null;
-      let nd = 28;
+      let nd = this.ppd < 4 ? 32 : 22;
       for (let i = 0; i < n; i++) {
         const p = w.meta.provinces[i];
         const [sx, sy] = this.toScreen(p.lon, p.lat);
@@ -462,7 +514,6 @@ export class MapRenderer {
       }
       return nearest;
     }
-    // World zoom: find country via lod0 and pick a province of that country near tap.
     if (!w.lod0.length) return null;
     let cid: number | null = null;
     for (let i = 0; i < w.lod0.length && i < w.meta.countries.length; i++) {
@@ -487,7 +538,18 @@ export class MapRenderer {
     const loop = (now: number) => {
       this.raf = requestAnimationFrame(loop);
       if (document.hidden) return;
-      const interval = this.reducedMotion ? 1000 : 16;
+      if (this.anim) {
+        this.stepAnim(now);
+      } else if (this.inertia.active) {
+        const dt = Math.min(40, now - (this.lastInteraction || now));
+        if (dt > 0) {
+          this.panBy(this.inertia.vx * dt, this.inertia.vy * dt);
+          this.inertia.vx *= 0.9;
+          this.inertia.vy *= 0.9;
+          if (Math.abs(this.inertia.vx) + Math.abs(this.inertia.vy) < 0.02) this.inertia.active = false;
+        }
+      }
+      const interval = this.reducedMotion ? 500 : 16;
       if (now - this.lastFrame < interval) return;
       this.lastFrame = now;
       this.draw(now);
@@ -495,15 +557,36 @@ export class MapRenderer {
     this.raf = requestAnimationFrame(loop);
   }
 
+  private stepAnim(now: number) {
+    const a = this.anim;
+    if (!a) return;
+    const p = Math.max(0, Math.min(1, (now - a.t0) / a.dur));
+    const e = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+    this.centerLon = a.fLon + (a.lon - a.fLon) * e;
+    this.centerLat = a.fLat + (a.lat - a.fLat) * e;
+    this.ppd = a.fPpd + (a.ppd - a.fPpd) * e;
+    this.clampCamera();
+    this.staticDirty = true;
+    this.interacting = true;
+    if (p >= 1) {
+      this.anim = null;
+      this.interacting = false;
+      this.staticDirty = true;
+      this.callbacks.onCamera?.();
+    }
+  }
+
   stop() { cancelAnimationFrame(this.raf); }
 
   draw(now: number) {
     const ctx = this.ctx;
     const dpr = this.dpr;
-    const interacting = this.interacting;
     let interim = false;
     if (this.staticDirty) {
-      if (interacting && this.hasRendered) {
+      if (this.interacting && this.hasRendered && this.anim === null) {
+        this.drawInterim(ctx);
+        interim = true;
+      } else if (this.interacting && this.hasRendered) {
         this.drawInterim(ctx);
         interim = true;
       } else {
@@ -518,12 +601,10 @@ export class MapRenderer {
       ctx.drawImage(this.staticCanvas, 0, 0);
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (this.view && this.layers.live) {
-      this.renderLive(ctx, now, this.view);
-    }
+    if (this.view && this.layers.live) this.renderLive(ctx, now, this.view);
+    else if (this.pendingOrder) this.renderPending(ctx, now);
   }
 
-  /** Cheap cached-frame transform while panning/zooming; full vector redraw settles after 150ms idle. */
   private drawInterim(ctx: CanvasRenderingContext2D) {
     const old = this.lastRender;
     const s = this.ppd / old.ppd;
@@ -531,16 +612,11 @@ export class MapRenderer {
     const ty = (this.centerLat - old.centerLat) * this.ppd + (this.height / 2) * (1 - s);
     const dpr = this.dpr;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#07111f';
+    ctx.fillStyle = '#061421';
     ctx.fillRect(0, 0, this.staticCanvas.width, this.staticCanvas.height);
-    ctx.imageSmoothingEnabled = false;
-    if (Math.abs(s - 1) < 0.0001) {
-      ctx.setTransform(1, 0, 0, 1, Math.round(tx * dpr), Math.round(ty * dpr));
-    } else {
-      ctx.setTransform(s, 0, 0, s, tx * dpr, ty * dpr);
-    }
-    ctx.drawImage(this.staticCanvas, 0, 0);
     ctx.imageSmoothingEnabled = true;
+    ctx.setTransform(s, 0, 0, s, tx * dpr, ty * dpr);
+    ctx.drawImage(this.staticCanvas, 0, 0);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
@@ -548,7 +624,7 @@ export class MapRenderer {
     const ctx = this.staticCtx;
     const dpr = this.dpr;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#07111f';
+    ctx.fillStyle = '#061421';
     ctx.fillRect(0, 0, this.staticCanvas.width, this.staticCanvas.height);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.drawOcean(ctx);
@@ -558,23 +634,27 @@ export class MapRenderer {
     if (this.layers.roads) this.drawGraphRoads(ctx);
     if (this.layers.seas) this.drawStraits(ctx);
     if (this.layers.points) this.drawPoints(ctx);
-    if (this.layers.live && this.view) this.drawOccupationsAndBattlesStatic(ctx);
     if (this.showLabels) this.drawLabels(ctx);
   }
 
   private drawOcean(ctx: CanvasRenderingContext2D) {
     const { width: w, height: h } = this;
-    const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, '#071a2e');
-    g.addColorStop(0.5, '#0a1e33');
-    g.addColorStop(1, '#061424');
+    const g = ctx.createLinearGradient(0, 0, w * 0.4, h);
+    g.addColorStop(0, '#071d33');
+    g.addColorStop(0.45, '#0a2842');
+    g.addColorStop(1, '#04111e');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
-    // subtle latitude/longitude graticule
-    if (this.ppd > 2) {
-      ctx.strokeStyle = 'rgba(90,150,210,0.08)';
+    const glow = ctx.createRadialGradient(w * 0.5, h * 0.42, 10, w * 0.5, h * 0.42, Math.max(w, h) * 0.72);
+    glow.addColorStop(0, 'rgba(26,86,132,0.30)');
+    glow.addColorStop(0.6, 'rgba(12,44,74,0.12)');
+    glow.addColorStop(1, 'rgba(2,8,15,0.0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, w, h);
+    if (this.ppd > 1.4) {
+      ctx.strokeStyle = 'rgba(110,170,220,0.07)';
       ctx.lineWidth = 1;
-      const step = this.ppd > 18 ? 5 : 15;
+      const step = this.ppd > 20 ? 5 : 20;
       const tl = this.screenToLonLat(0, 0), br = this.screenToLonLat(w, h);
       const lon0 = Math.floor(tl.lon / step) * step;
       ctx.beginPath();
@@ -584,7 +664,7 @@ export class MapRenderer {
       }
       const lat0 = Math.floor(br.lat / step) * step;
       for (let lat = lat0; lat <= tl.lat + step; lat += step) {
-        if (Math.abs(lat) > 85) continue;
+        if (Math.abs(lat) > 82) continue;
         const y = this.toScreen(0, lat)[1];
         ctx.moveTo(0, y); ctx.lineTo(w, y);
       }
@@ -602,8 +682,8 @@ export class MapRenderer {
     const w = this.world!;
     if (!w.seas || !w.seas.length) return;
     ctx.save();
-    ctx.fillStyle = 'rgba(22,92,150,0.22)';
-    ctx.strokeStyle = 'rgba(90,175,235,0.2)';
+    ctx.fillStyle = 'rgba(20,92,148,0.20)';
+    ctx.strokeStyle = 'rgba(110,190,240,0.16)';
     ctx.lineWidth = 0.8;
     for (const sea of w.seas) {
       if (!this.inViewBBox(sea.lon - 60, sea.lat - 45, sea.lon + 60, sea.lat + 45)) continue;
@@ -634,199 +714,244 @@ export class MapRenderer {
     }
   }
 
+  private traceProvince(ctx: CanvasRenderingContext2D, pid: number) {
+    const w = this.world!;
+    const rings = w.loaded.detail && this.ppd >= 16 && w.lod2[pid] && w.lod2[pid].length ? w.lod2[pid] : w.lod1[pid];
+    if (rings && rings.length) this.traceRings(ctx, rings);
+  }
+
   private drawLand(ctx: CanvasRenderingContext2D) {
     const w = this.world!;
     const v = this.view;
     const ppd = this.ppd;
-    const useLod0 = ppd < 5.2 || !w.loaded.detail || !w.lod1.length;
-    ctx.save();
-    if (useLod0) {
+    const provinces = w.meta.provinces;
+    const n = provinces.length;
+    const detailLoaded = w.loaded.detail && w.lod1.length === n;
+    if (!detailLoaded) {
+      // Fast first paint before province geometry arrives.
       for (let cid = 0; cid < w.meta.countries.length; cid++) {
         const b = w.countryBBox;
         if (!this.inViewBBox(b[cid * 4], b[cid * 4 + 1], b[cid * 4 + 2], b[cid * 4 + 3])) continue;
         const rings = w.lod0[cid];
         if (!rings || !rings.length) continue;
-        const ctrl = v ? this.countryMajority[cid] ?? cid : cid;
-        const base = this.colorCache[cid] || '#5b8dd6';
-        const fill = v ? hexToRgba(this.colorCache[ctrl] || base, 0.78) : hexToRgba(base, 0.78);
         this.traceRings(ctx, rings);
-        ctx.fillStyle = fill;
+        ctx.fillStyle = this.colorFill[cid] || 'rgba(90,130,180,0.82)';
         ctx.fill('evenodd');
-        ctx.strokeStyle = 'rgba(7,17,31,0.85)';
-        ctx.lineWidth = ppd < 2 ? 0.7 : 1.1;
+        ctx.strokeStyle = 'rgba(6,16,28,0.55)';
+        ctx.lineWidth = 0.7;
         ctx.stroke();
-        if (w.meta.countries[cid].disputed) {
-          ctx.strokeStyle = 'rgba(230,180,90,0.65)';
-          ctx.lineWidth = 0.9;
-          ctx.setLineDash([3, 3]);
-          ctx.stroke();
-          ctx.setLineDash([]);
-        }
       }
-    } else {
-      const lod = ppd >= 26 && w.lod2.length === w.meta.provinces.length ? w.lod2 : w.lod1;
-      const detail = ppd >= 26;
-      const n = w.meta.provinces.length;
+      return;
+    }
+    const useLod2 = ppd >= 16 && w.lod2.length === n;
+    const lod = useLod2 ? w.lod2 : w.lod1;
+    const showBorders = ppd >= 6.2;
+    let front: Uint8Array | null = null;
+    if (v && ppd >= 4.5 && v.provinces.length === n) {
+      const ctrl = new Uint8Array(n);
+      for (let pid = 0; pid < n; pid++) ctrl[pid] = Math.min(v.provinces[pid].controller, w.meta.countries.length - 1);
+      const warKeys = new Set<number>();
+      for (const [a, b] of v.wars) warKeys.add(Math.min(a, b) * 65536 + Math.max(a, b));
+      const mark = new Uint8Array(n);
+      let any = false;
+      for (const e of w.graph.land) {
+        const a = e[0] | 0, b = e[1] | 0;
+        if (a >= n || b >= n) continue;
+        const ca = ctrl[a], cb = ctrl[b];
+        if (ca === cb) continue;
+        const key = Math.min(ca, cb) * 65536 + Math.max(ca, cb);
+        if (warKeys.has(key)) { mark[a] = 1; mark[b] = 1; any = true; }
+      }
       for (let pid = 0; pid < n; pid++) {
-        const b = w.provinceBBox;
-        if (!this.inViewBBox(b[pid * 4], b[pid * 4 + 1], b[pid * 4 + 2], b[pid * 4 + 3])) continue;
-        const rings = lod[pid];
-        if (!rings || !rings.length) continue;
-        const m = w.meta.provinces[pid];
-        let fill: string;
-        let ownerColor = this.colorCache[m.c] || '#5b8dd6';
-        if (v && v.provinces[pid]) {
-          const ps = v.provinces[pid];
-          const occ = ps.owner !== ps.controller;
-          ownerColor = this.colorCache[ps.owner] || ownerColor;
-          fill = hexToRgba(ownerColor, occ ? 0.72 : 0.76);
-        } else {
-          fill = hexToRgba(ownerColor, 0.76);
-        }
+        if (v.provinces[pid].owner !== v.provinces[pid].controller) { mark[pid] = 1; any = true; }
+      }
+      if (any) front = mark;
+    }
+    for (let pid = 0; pid < n; pid++) {
+      const b = w.provinceBBox;
+      if (!this.inViewBBox(b[pid * 4], b[pid * 4 + 1], b[pid * 4 + 2], b[pid * 4 + 3])) continue;
+      const rings = lod[pid];
+      if (!rings || !rings.length) continue;
+      const m = provinces[pid];
+      const ps = v && v.provinces[pid] ? v.provinces[pid] : null;
+      const controller = ps ? Math.min(ps.controller, w.meta.countries.length - 1) : m.c;
+      const owner = ps ? Math.min(ps.owner, w.meta.countries.length - 1) : m.c;
+      this.traceRings(ctx, rings);
+      ctx.fillStyle = this.colorFill[controller] || 'rgba(70,120,170,0.82)';
+      ctx.fill('evenodd');
+      // Close seams at world zoom without drawing province lines.
+      if (!showBorders) {
+        ctx.strokeStyle = ctx.fillStyle;
+        ctx.lineWidth = 0.55;
+        ctx.stroke();
+      }
+      // Occupation hatch (owner colour over current controller fill).
+      if (ps && owner !== controller) {
+        ctx.save();
         this.traceRings(ctx, rings);
-        ctx.fillStyle = fill;
+        ctx.clip('evenodd');
+        const x0 = this.toScreen(b[pid * 4], b[pid * 4 + 3])[0];
+        const y0 = this.toScreen(b[pid * 4], b[pid * 4 + 3])[1];
+        const x1 = this.toScreen(b[pid * 4 + 2], b[pid * 4 + 1])[0];
+        const y1 = this.toScreen(b[pid * 4 + 2], b[pid * 4 + 1])[1];
+        ctx.strokeStyle = hexToRgba(this.colorHex[owner] || '#ffffff', 0.62);
+        ctx.lineWidth = Math.max(1.4, Math.min(3.2, ppd / 14));
+        const gap = ppd > 12 ? 7 : 5;
+        ctx.beginPath();
+        for (let d = x0 - (y1 - y0); d < x1 + 30; d += gap) {
+          ctx.moveTo(d, y1); ctx.lineTo(d + (y1 - y0), y0);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (this.layers.terrain && ppd >= 8) {
+        const tc = TERRAIN_COLORS[m.terrain] || 'rgba(110,160,80,0.14)';
+        this.traceRings(ctx, rings);
+        ctx.fillStyle = tc;
         ctx.fill('evenodd');
-        if (v && v.provinces[pid] && v.provinces[pid].owner !== v.provinces[pid].controller) {
-          const ps = v.provinces[pid];
-          const ctrl = this.colorCache[ps.controller] || '#ffffff';
-          ctx.save();
-          this.traceRings(ctx, rings);
-          ctx.clip('evenodd');
-          const x0 = this.toScreen(b[pid * 4], b[pid * 4 + 3])[0];
-          const y0 = this.toScreen(b[pid * 4], b[pid * 4 + 3])[1];
-          const x1 = this.toScreen(b[pid * 4 + 2], b[pid * 4 + 1])[0];
-          const y1 = this.toScreen(b[pid * 4 + 2], b[pid * 4 + 1])[1];
-          ctx.strokeStyle = hexToRgba(ctrl, 0.72);
-          ctx.lineWidth = Math.max(2, Math.min(4, ppd / 12));
-          ctx.beginPath();
-          const gap = 7;
-          for (let d = x0 - (y1 - y0); d < x1 + 20; d += gap) {
-            ctx.moveTo(d, y1); ctx.lineTo(d + (y1 - y0), y0);
-          }
-          ctx.stroke();
-          ctx.restore();
-        }
-        if (this.layers.terrain) {
-          const tc = TERRAIN_COLORS[m.terrain] || 'rgba(110,160,80,0.18)';
-          this.traceRings(ctx, rings);
-          ctx.fillStyle = tc;
-          ctx.fill('evenodd');
-        }
+      }
+      if (showBorders) {
         this.traceRings(ctx, rings);
-        ctx.strokeStyle = detail ? 'rgba(8,16,28,0.72)' : 'rgba(8,16,28,0.55)';
-        ctx.lineWidth = detail ? Math.min(1.1, 0.35 + ppd / 70) : 0.5;
+        ctx.strokeStyle = ppd >= 16 ? 'rgba(6,14,24,0.55)' : 'rgba(6,14,24,0.36)';
+        ctx.lineWidth = ppd >= 24 ? 0.9 : 0.55;
         ctx.stroke();
-        if (m.disputed) {
-          ctx.strokeStyle = 'rgba(235,185,95,0.75)';
-          ctx.lineWidth = 0.9;
-          ctx.setLineDash([4, 3]);
-          ctx.stroke();
-          ctx.setLineDash([]);
-        }
       }
-    }
-    // selection highlight
-    if (this.selectedPid !== null && this.layers.provinces) {
-      const pid = this.selectedPid;
-      const lod = w.loaded.detail && w.lod1[pid] ? (this.ppd >= 26 && w.lod2[pid] ? w.lod2[pid] : w.lod1[pid]) : null;
-      if (lod) {
-        this.traceRings(ctx, lod);
-        ctx.strokeStyle = 'rgba(255,221,120,0.95)';
-        ctx.lineWidth = 3;
-        ctx.shadowColor = 'rgba(255,205,90,0.9)';
-        ctx.shadowBlur = 12;
-        ctx.stroke();
-        ctx.shadowBlur = 0;
-        ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-        ctx.lineWidth = 1;
+      if (front && front[pid]) {
+        const occupied = !!ps && ps.owner !== ps.controller;
+        this.traceRings(ctx, rings);
+        ctx.strokeStyle = occupied ? 'rgba(255,206,120,0.62)' : 'rgba(255,120,78,0.62)';
+        ctx.lineWidth = ppd >= 12 ? 2.1 : 1.35;
         ctx.stroke();
       }
     }
-    if (this.hoverPid !== null && this.hoverPid !== this.selectedPid && w.loaded.detail && w.lod1[this.hoverPid]) {
-      this.traceRings(ctx, w.lod1[this.hoverPid]);
-      ctx.strokeStyle = 'rgba(255,255,255,0.38)';
+    // Selected / hovered province highlight.
+    if (this.selectedPid !== null && w.lod1[this.selectedPid]) {
+      this.traceProvince(ctx, this.selectedPid);
+      ctx.strokeStyle = 'rgba(255,226,140,0.98)';
+      ctx.lineWidth = ppd < 6 ? 1.8 : 2.6;
+      ctx.shadowColor = 'rgba(255,200,80,0.9)';
+      ctx.shadowBlur = 10;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+    }
+    if (this.hoverPid !== null && this.hoverPid !== this.selectedPid && w.lod1[this.hoverPid]) {
+      this.traceProvince(ctx, this.hoverPid);
+      ctx.strokeStyle = 'rgba(255,255,255,0.42)';
       ctx.lineWidth = 1.2;
       ctx.stroke();
     }
-    ctx.restore();
   }
 
   private drawGraphRoads(ctx: CanvasRenderingContext2D) {
     const w = this.world!;
-    if (this.ppd < 4.5 || !w.graph.road.length) return;
+    if (this.ppd < 4.2 || !w.graph.road.length) return;
     const pm = w.meta.provinces;
-    const map = (pid: number) => this.toScreen(pm[pid].lon, pm[pid].lat);
+    const ppd = this.ppd;
     ctx.save();
-    const roadAlpha = this.ppd > 12 ? 0.5 : 0.28;
-    ctx.strokeStyle = `rgba(233,181,96,${roadAlpha})`;
-    ctx.lineWidth = this.ppd > 12 ? 1.1 : 0.65;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = `rgba(245,197,110,${ppd > 12 ? 0.34 : 0.18})`;
+    ctx.lineWidth = ppd > 12 ? 1.0 : 0.55;
     ctx.beginPath();
     for (const e of w.graph.road) {
       const a = pm[e[0]], b = pm[e[1]];
       if (!a || !b) continue;
       if (!this.inViewBBox(Math.min(a.lon, b.lon), Math.min(a.lat, b.lat), Math.max(a.lon, b.lon), Math.max(a.lat, b.lat))) continue;
-      const [x1, y1] = map(e[0]); const [x2, y2] = map(e[1]);
+      const [x1, y1] = this.toScreen(a.lon, a.lat);
+      const [x2, y2] = this.toScreen(b.lon, b.lat);
       ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
     }
     ctx.stroke();
-    if (this.ppd >= 8) {
-      ctx.strokeStyle = `rgba(110,190,235,${this.ppd > 16 ? 0.5 : 0.3})`;
-      ctx.lineWidth = this.ppd > 16 ? 0.9 : 0.55;
-      ctx.setLineDash(this.ppd > 16 ? [4, 3] : []);
+    if (ppd >= 8 && w.graph.rail.length) {
+      ctx.strokeStyle = `rgba(120,205,245,${ppd > 16 ? 0.32 : 0.18})`;
+      ctx.lineWidth = ppd > 16 ? 0.85 : 0.5;
+      ctx.setLineDash(ppd > 16 ? [4, 3] : []);
       ctx.beginPath();
       for (const e of w.graph.rail) {
         const a = pm[e[0]], b = pm[e[1]];
         if (!a || !b) continue;
         if (!this.inViewBBox(Math.min(a.lon, b.lon), Math.min(a.lat, b.lat), Math.max(a.lon, b.lon), Math.max(a.lat, b.lat))) continue;
-        const [x1, y1] = map(e[0]); const [x2, y2] = map(e[1]);
+        const [x1, y1] = this.toScreen(a.lon, a.lat);
+        const [x2, y2] = this.toScreen(b.lon, b.lat);
         ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
       }
       ctx.stroke();
       ctx.setLineDash([]);
     }
-    if (this.ppd >= 12 && w.rivers.length) {
-      ctx.strokeStyle = 'rgba(70,150,210,0.34)';
-      ctx.lineWidth = 0.9;
-      ctx.beginPath();
-      for (const r of w.rivers) {
-        for (const line of r.l) {
-          if (line.length < 4) continue;
-          const first = this.toScreen(line[0], line[1]);
-          const last = this.toScreen(line[line.length - 2], line[line.length - 1]);
-          if (!this.pointNearView(first[0], first[1]) && !this.pointNearView(last[0], last[1])) continue;
-          for (let i = 0; i + 1 < line.length; i += 2) {
-            const [x, y] = this.toScreen(line[i], line[i + 1]);
-            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    if (ppd >= 11) {
+      if (w.roads.length) {
+        ctx.strokeStyle = 'rgba(250,214,142,0.30)';
+        ctx.lineWidth = ppd > 22 ? 1.15 : 0.7;
+        ctx.beginPath();
+        for (const r of w.roads) {
+          for (const l of r.l) {
+            if (l.length < 4) continue;
+            const p0 = this.toScreen(l[0], l[1]);
+            const p1 = this.toScreen(l[l.length - 2], l[l.length - 1]);
+            if (!this.pointNearView(p0[0], p0[1]) && !this.pointNearView(p1[0], p1[1])) continue;
+            for (let i = 0; i + 1 < l.length; i += 2) {
+              const [x, y] = this.toScreen(l[i], l[i + 1]);
+              if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+            }
           }
         }
+        ctx.stroke();
       }
-      ctx.stroke();
+      if (w.rails.length) {
+        ctx.strokeStyle = 'rgba(150,210,245,0.22)';
+        ctx.lineWidth = 0.75;
+        ctx.beginPath();
+        for (const r of w.rails) {
+          for (const l of r.l) {
+            if (l.length < 4) continue;
+            const p0 = this.toScreen(l[0], l[1]);
+            const p1 = this.toScreen(l[l.length - 2], l[l.length - 1]);
+            if (!this.pointNearView(p0[0], p0[1]) && !this.pointNearView(p1[0], p1[1])) continue;
+            for (let i = 0; i + 1 < l.length; i += 2) {
+              const [x, y] = this.toScreen(l[i], l[i + 1]);
+              if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+            }
+          }
+        }
+        ctx.stroke();
+      }
+      if (w.rivers.length && ppd >= 14) {
+        ctx.strokeStyle = 'rgba(88,168,225,0.30)';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        for (const r of w.rivers) {
+          for (const l of r.l) {
+            if (l.length < 4) continue;
+            for (let i = 0; i + 1 < l.length; i += 2) {
+              const [x, y] = this.toScreen(l[i], l[i + 1]);
+              if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+            }
+          }
+        }
+        ctx.stroke();
+      }
     }
     ctx.restore();
   }
 
   private pointNearView(x: number, y: number): boolean {
-    return x > -200 && x < this.width + 200 && y > -200 && y < this.height + 200;
+    return x > -220 && x < this.width + 220 && y > -220 && y < this.height + 220;
   }
 
   private drawStraits(ctx: CanvasRenderingContext2D) {
     const w = this.world!;
-    if (!w.graph.straits.length) return;
+    if (!w.graph.straits.length || this.ppd < 4) return;
     ctx.save();
     for (const s of w.graph.straits) {
       if (!this.inViewBBox(s.lon - 2, s.lat - 2, s.lon + 2, s.lat + 2)) continue;
       const [x, y] = this.toScreen(s.lon, s.lat);
       if (!this.pointNearView(x, y)) continue;
-      ctx.fillStyle = 'rgba(255,176,80,0.92)';
-      ctx.strokeStyle = 'rgba(20,30,45,0.9)';
+      const r = this.ppd > 12 ? 4.4 : 3;
+      ctx.fillStyle = 'rgba(255,188,96,0.96)';
+      ctx.strokeStyle = 'rgba(18,28,42,0.9)';
       ctx.lineWidth = 1;
-      const r = this.ppd > 12 ? 5 : 3.5;
       ctx.beginPath();
       ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath();
       ctx.fill(); ctx.stroke();
-      if (this.showLabels && this.ppd >= 3) {
-        this.drawPill(ctx, x, y - 10, this.lang === 'fa' ? s.fa : s.name, 'rgba(255,190,100,0.95)', 9.5, true);
-      }
     }
     ctx.restore();
   }
@@ -834,8 +959,8 @@ export class MapRenderer {
   private drawPoints(ctx: CanvasRenderingContext2D) {
     const w = this.world!;
     if (!w.loaded.detail || !w.points) return;
-    ctx.save();
     const ppd = this.ppd;
+    ctx.save();
     const drawSymbol = (lon: number, lat: number, color: string, shape: string, r: number) => {
       if (!this.inViewBBox(lon - 1, lat - 1, lon + 1, lat + 1)) return;
       const [x, y] = this.toScreen(lon, lat);
@@ -855,19 +980,17 @@ export class MapRenderer {
       } else { ctx.moveTo(x, y - r); ctx.lineTo(x + r, y + r); ctx.lineTo(x - r, y + r); ctx.closePath(); }
       ctx.fillStyle = color;
       ctx.fill();
-      ctx.strokeStyle = 'rgba(6,14,24,0.85)';
-      ctx.lineWidth = 0.9;
+      ctx.strokeStyle = 'rgba(5,12,22,0.85)';
+      ctx.lineWidth = 0.8;
       ctx.stroke();
     };
-    if (ppd >= 5) {
-      for (const p of w.points.ports) {
-        drawSymbol(p.lon, p.lat, '#5fd0ff', 'diamond', ppd > 14 ? 3.4 : 2.3);
-      }
+    if (ppd >= 8) {
+      for (const p of w.points.ports) drawSymbol(p.lon, p.lat, '#5fd0ff', 'diamond', ppd > 18 ? 3.2 : 2.1);
+    }
+    if (ppd >= 11) {
+      for (const a of w.points.airports) drawSymbol(a.lon, a.lat, '#dbe8f4', 'circle', ppd > 20 ? 2.2 : 1.6);
     }
     if (ppd >= 10) {
-      for (const a of w.points.airports) drawSymbol(a.lon, a.lat, '#d9e6f2', 'circle', ppd > 20 ? 2.5 : 1.8);
-    }
-    if (ppd >= 9) {
       const catColors: Record<string, string> = {
         oil: '#f0b44c', gas: '#7ed6ff', mine: '#d79a67', nuclear: '#ff6b6b',
         base: '#b8c4d4', naval: '#5b9fff', space: '#c58aff', dam: '#7fe0c0', industrial: '#ffd166',
@@ -875,46 +998,20 @@ export class MapRenderer {
       for (const c of w.points.curated) {
         const col = catColors[c.cat] || '#ffd166';
         const shape = c.cat === 'oil' || c.cat === 'gas' ? 'diamond' : c.cat === 'nuclear' ? 'star' : c.cat === 'mine' ? 'square' : 'triangle';
-        drawSymbol(c.lon, c.lat, col, shape, ppd > 18 ? 4.2 : 3);
+        drawSymbol(c.lon, c.lat, col, shape, ppd > 18 ? 4.0 : 2.8);
       }
     }
-    // capitals always visible as gold stars
     for (let cid = 0; cid < w.meta.countries.length; cid++) {
       const c = w.meta.countries[cid];
       const cap = c.capital !== null && c.capital !== undefined ? w.meta.provinces[c.capital] : null;
       const lon = cap ? cap.lon : c.lon, lat = cap ? cap.lat : c.lat;
-      if (ppd < 3 && c.tier > 2) continue;
+      if (ppd < 3.4 && c.tier > 2) continue;
       drawSymbol(lon, lat, '#ffd166', 'star', ppd >= 12 ? 4.6 : 3.2);
     }
     ctx.restore();
   }
 
-  private drawOccupationsAndBattlesStatic(ctx: CanvasRenderingContext2D) {
-    // Reserved for static front glow; live overlay draws animated battle rings.
-  }
-
   // ---------- Labels ----------
-  private drawPill(ctx: CanvasRenderingContext2D, x: number, y: number, text: string, color: string, size: number, center = false) {
-    ctx.save();
-    ctx.font = `600 ${size}px Vazirmatn, system-ui, sans-serif`;
-    ctx.direction = this.lang === 'fa' ? 'rtl' : 'ltr';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const w = ctx.measureText(text).width + 12;
-    const h = size + 7;
-    const x0 = center ? x - w / 2 : x;
-    const y0 = y - h / 2;
-    ctx.fillStyle = 'rgba(5,14,25,0.72)';
-    this.roundRect(ctx, x0, y0, w, h, 4);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(120,170,220,0.22)';
-    ctx.lineWidth = 0.7;
-    ctx.stroke();
-    ctx.fillStyle = color;
-    ctx.fillText(text, x0 + w / 2, y + 0.5);
-    ctx.restore();
-  }
-
   private roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
     ctx.beginPath();
     ctx.moveTo(x + r, y);
@@ -925,128 +1022,231 @@ export class MapRenderer {
     ctx.closePath();
   }
 
+  private drawPill(ctx: CanvasRenderingContext2D, x: number, y: number, text: string, color: string, size: number, border = 'rgba(120,170,220,0.20)') {
+    ctx.save();
+    ctx.font = `600 ${size}px Vazirmatn, system-ui, sans-serif`;
+    ctx.direction = this.lang === 'fa' ? 'rtl' : 'ltr';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const w = ctx.measureText(text).width + 10;
+    const h = size + 6;
+    ctx.fillStyle = 'rgba(4,12,22,0.70)';
+    this.roundRect(ctx, x - w / 2, y - h / 2, w, h, 4);
+    ctx.fill();
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.fillText(text, x, y + 0.5);
+    ctx.restore();
+  }
+
   private drawLabels(ctx: CanvasRenderingContext2D) {
     const w = this.world!;
     if (!w) return;
     const v = this.view;
     const ppd = this.ppd;
-    const area = this.width * this.height;
-    const maxLabels = this.width < 600 ? Math.min(24, Math.max(10, Math.floor(area / 13000))) : Math.min(70, Math.max(22, Math.floor(area / 17000)));
+    // Zoomed out: no country or place labels. Only the clean living map.
+    if (ppd < 6.4) {
+      this.lastLabelStats = { total: 0, owned: 0, unclaimed: 0, ppd: +ppd.toFixed(2) };
+      return;
+    }
+    let ownedDrawn = 0;
+    let unclaimedDrawn = 0;
     const boxes: Array<{ x0: number; y0: number; x1: number; y1: number }> = [];
-    const fits = (cx: number, cy: number, tw: number, th: number): boolean => {
+    const maxLabels = this.width < 600 ? 26 : 64;
+    const fits = (cx: number, cy: number, tw: number, th: number, pad = 3): boolean => {
       const x0 = cx - tw / 2, y0 = cy - th / 2, x1 = cx + tw / 2, y1 = cy + th / 2;
       if (x1 < 0 || y1 < 0 || x0 > this.width || y0 > this.height) return false;
       for (const b of boxes) {
-        if (!(x1 + 3 < b.x0 || x0 - 3 > b.x1 || y1 + 2 < b.y0 || y0 - 2 > b.y1)) return false;
+        if (!(x1 + pad < b.x0 || x0 - pad > b.x1 || y1 + pad < b.y0 || y0 - pad > b.y1)) return false;
       }
       return true;
     };
-    const add = (c: LabelCandidate) => {
-      if (boxes.length >= maxLabels) return;
+
+    const countryCands: LabelCandidate[] = [];
+    if (v && v.provinces.length === w.meta.provinces.length) {
+      const sumLon = new Float64Array(w.meta.countries.length);
+      const sumLat = new Float64Array(w.meta.countries.length);
+      const sumW = new Float64Array(w.meta.countries.length);
+      const count = new Uint32Array(w.meta.countries.length);
+      for (let pid = 0; pid < v.provinces.length; pid++) {
+        const c = v.provinces[pid].controller;
+        if (c >= w.meta.countries.length) continue;
+        const m = w.meta.provinces[pid];
+        const weight = Math.max(0.2, Math.sqrt(Math.max(1, m.area)));
+        sumLon[c] += m.lon * weight;
+        sumLat[c] += m.lat * weight;
+        sumW[c] += weight;
+        count[c]++;
+      }
+      for (let cid = 0; cid < w.meta.countries.length; cid++) {
+        if (!count[cid] || sumW[cid] <= 0) continue;
+        const meta = w.meta.countries[cid];
+        const pub = v.countries[cid];
+        const owned = !!pub && !pub.is_ai && !!pub.username;
+        const priority = (owned ? 1e9 : 0) + (meta.tier <= 2 ? 3e5 : meta.tier === 3 ? 2e5 : 1e5) + Math.log10(Math.max(1, meta.pop)) * 3000;
+        countryCands.push({
+          lon: sumLon[cid] / sumW[cid], lat: sumLat[cid] / sumW[cid],
+          text: countryName(meta, this.lang), kind: 'country', owned, priority,
+        } as LabelCandidate & { priority: number });
+      }
+    } else {
+      for (let cid = 0; cid < w.meta.countries.length; cid++) {
+        const meta = w.meta.countries[cid];
+        const priority = (meta.tier <= 2 ? 3e5 : meta.tier === 3 ? 2e5 : 1e5) + Math.log10(Math.max(1, meta.pop)) * 3000;
+        countryCands.push({
+          lon: meta.lon, lat: meta.lat, text: countryName(meta, this.lang),
+          kind: 'country', owned: false, priority,
+        } as LabelCandidate & { priority: number });
+      }
+    }
+    (countryCands as Array<LabelCandidate & { priority: number }>).sort((a, b) => b.priority - a.priority);
+    // Measure local density so Europe's labels stay small.
+    const screenPts = (countryCands as Array<LabelCandidate & { priority: number }>).map((c) => {
       const [x, y] = this.toScreen(c.lon, c.lat);
-      const size = c.kind === 'country' ? (ppd < 2.5 ? 10 : 11.5) : c.kind === 'capital' ? 11 : c.kind === 'sea' ? 10 : 10;
-      const fontKey = `${c.kind === 'country' ? '700' : c.kind === 'capital' ? '700' : '500'} ${size}`;
+      return { x, y, c };
+    });
+    let used = 0;
+    for (const pt of screenPts) {
+      if (used >= maxLabels) break;
+      if (pt.x < -40 || pt.y < -20 || pt.x > this.width + 40 || pt.y > this.height + 20) continue;
+      const c = pt.c;
+      let near = 0;
+      for (const o of screenPts) {
+        if (o === pt) continue;
+        if (Math.abs(o.x - pt.x) < 46 && Math.abs(o.y - pt.y) < 32) near++;
+      }
+      let size = Math.max(9.2, Math.min(15, 8.0 + ppd * 0.28));
+      if (near >= 3) size = Math.max(8.0, size - 2.0);
+      if (near >= 6) size = Math.max(7.6, size - 2.8);
+      const weight = c.owned ? 700 : 500;
+      const fontKey = `${weight} ${size.toFixed(1)}`;
       const twKey = `${this.lang}|${fontKey}|${c.text}`;
       let tw = this.labelWidthCache.get(twKey);
       if (tw === undefined) {
         ctx.font = `${fontKey}px Vazirmatn, system-ui, sans-serif`;
-        tw = ctx.measureText(c.text).width + (c.kind === 'country' ? 8 : 10);
-        if (this.labelWidthCache.size > 4000) this.labelWidthCache.clear();
+        tw = ctx.measureText(c.text).width + 6;
+        if (this.labelWidthCache.size > 3000) this.labelWidthCache.clear();
         this.labelWidthCache.set(twKey, tw);
       }
-      const th = size + 7;
-      if (!fits(x, y, tw, th)) return;
-      boxes.push({ x0: x - tw / 2, y0: y - th / 2, x1: x + tw / 2, y1: y + th / 2 });
+      const th = size + 4;
+      if (!fits(pt.x, pt.y, tw, th, 2)) continue;
+      boxes.push({ x0: pt.x - tw / 2, y0: pt.y - th / 2, x1: pt.x + tw / 2, y1: pt.y + th / 2 });
+      used++;
       ctx.save();
       ctx.direction = this.lang === 'fa' ? 'rtl' : 'ltr';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      if (c.kind === 'country') {
-        ctx.font = `700 ${size}px Vazirmatn, system-ui, sans-serif`;
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = 'rgba(4,12,22,0.85)';
-        ctx.strokeText(c.text, x, y);
-        ctx.fillStyle = 'rgba(245,250,255,0.95)';
-        ctx.fillText(c.text, x, y);
+      ctx.font = `${fontKey}px Vazirmatn, system-ui, sans-serif`;
+      if (c.owned) {
+        ownedDrawn++;
+        ctx.lineWidth = Math.max(2.2, size * 0.22);
+        ctx.strokeStyle = 'rgba(3,10,20,0.88)';
+        ctx.strokeText(c.text, pt.x, pt.y);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(c.text, pt.x, pt.y);
       } else {
-        ctx.fillStyle = c.kind === 'sea' ? 'rgba(5,14,25,0.5)' : 'rgba(5,14,25,0.66)';
-        this.roundRect(ctx, x - tw / 2, y - th / 2, tw, th, 4);
-        ctx.fill();
-        if (c.kind === 'capital') {
-          ctx.strokeStyle = 'rgba(255,209,102,0.55)';
-          ctx.lineWidth = 0.7;
-          ctx.stroke();
-        }
-        ctx.fillStyle = c.color || (c.kind === 'sea' ? 'rgba(140,200,240,0.75)' : 'rgba(235,244,252,0.92)');
-        ctx.fillText(c.text, x, y + 0.5);
+        unclaimedDrawn++;
+        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = 'rgba(4,12,22,0.34)';
+        ctx.strokeText(c.text, pt.x, pt.y);
+        ctx.fillStyle = 'rgba(190,203,216,0.50)';
+        ctx.fillText(c.text, pt.x, pt.y);
       }
       ctx.restore();
-    };
-
-    // 1) Sea names at wide zoom.
-    if (ppd < 9 && w.seas && w.seas.length) {
-      const seas = [...w.seas]
-        .filter((s) => s.class === 'ocean' || s.class === 'sea' || s.class === 'gulf' || s.class === 'bay')
-        .sort((a, b) => (b.polys?.length || 0) - (a.polys?.length || 0))
-        .slice(0, 24);
-      for (const s of seas) add({ lon: s.lon, lat: s.lat, text: this.lang === 'fa' ? s.fa : s.name, priority: 1, kind: 'sea', color: 'rgba(130,195,235,0.7)' });
     }
-    // 2) Country names.
-    const countryCands: LabelCandidate[] = [];
-    for (let cid = 0; cid < w.meta.countries.length; cid++) {
-      const c = w.meta.countries[cid];
-      if (!w.meta.countries[cid].provinceCount && !w.countryBBox.length) continue;
-      if (ppd >= 12) continue;
-      const cap = c.capital !== null && c.capital !== undefined ? w.meta.provinces[c.capital] : null;
-      const lon = cap ? cap.lon : c.lon, lat = cap ? cap.lat : c.lat;
-      const priority = (c.tier <= 2 ? 100000 : c.tier === 3 ? 40000 : 12000) + Math.log10(Math.max(1, c.pop)) * 2000 + (c.capital !== null ? 5000 : 0);
-      countryCands.push({ lon, lat, text: countryName(c, this.lang), priority, kind: 'country' });
-    }
-    countryCands.sort((a, b) => b.priority - a.priority);
-    for (const c of countryCands) add(c);
 
-    // 3) Capitals/cities.
-    if (ppd >= 5 && w.loaded.detail && w.points) {
+    // City / capital labels only at closer zoom.
+    if (w.loaded.detail && ppd >= 10 && w.points) {
       const cities = [...w.points.cities]
         .filter((c) => {
           if (!this.inViewBBox(c.lon - 2, c.lat - 2, c.lon + 2, c.lat + 2)) return false;
-          return c.cap || (ppd >= 11 && c.pop > 300000) || (ppd >= 22 && c.pop > 50000);
+          return c.cap || (ppd >= 18 && c.pop > 1500000) || (ppd >= 30 && c.pop > 400000);
         })
         .sort((a, b) => (Number(b.cap) - Number(a.cap)) * 1e9 + b.pop - a.pop)
-        .slice(0, ppd > 20 ? 70 : 30);
+        .slice(0, ppd > 22 ? 38 : 18);
+      let cityCount = 0;
       for (const c of cities) {
-        add({
-          lon: c.lon, lat: c.lat, text: this.lang === 'fa' ? (c.fa || c.n) : c.n,
-          priority: c.cap ? 1e8 : c.pop, kind: c.cap ? 'capital' : 'city',
-          color: c.cap ? '#ffe0a0' : 'rgba(228,238,248,0.92)',
-        });
+        if (cityCount >= 18) break;
+        const [x, y] = this.toScreen(c.lon, c.lat);
+        if (!this.pointNearView(x, y)) continue;
+        const size = ppd >= 22 ? 9.5 : 8.5;
+        const text = this.lang === 'fa' ? (c.fa || c.n) : c.n;
+        ctx.font = `500 ${size}px Vazirmatn, system-ui, sans-serif`;
+        const tw = ctx.measureText(text).width + 10;
+        const th = size + 6;
+        if (!fits(x, y - 11, tw, th, 2)) continue;
+        boxes.push({ x0: x - tw / 2, y0: y - 11 - th / 2, x1: x + tw / 2, y1: y - 11 + th / 2 });
+        this.drawPill(ctx, x, y - 11, text, c.cap ? '#ffe2a4' : 'rgba(232,241,250,0.92)', size, c.cap ? 'rgba(255,205,105,0.48)' : 'rgba(130,180,225,0.18)');
+        cityCount++;
       }
     }
-    // 4) Province names at region zoom.
-    if (ppd >= 8) {
+
+    // Province labels only close in.
+    if (ppd >= 15) {
       const provs = [...w.meta.provinces]
         .filter((p) => this.inViewBBox(p.lon - 1, p.lat - 1, p.lon + 1, p.lat + 1))
         .sort((a, b) => b.pop - a.pop)
-        .slice(0, ppd > 25 ? 60 : 26);
+        .slice(0, ppd > 28 ? 34 : 16);
+      let pc = 0;
       for (const p of provs) {
-        add({ lon: p.lon, lat: p.lat, text: this.lang === 'fa' ? p.fa : p.name, priority: p.pop, kind: 'province', color: 'rgba(205,222,238,0.82)' });
+        if (pc >= 14) break;
+        const [x, y] = this.toScreen(p.lon, p.lat);
+        if (!this.pointNearView(x, y)) continue;
+        const size = 8.2;
+        const text = this.lang === 'fa' ? p.fa : p.name;
+        ctx.font = `500 ${size}px Vazirmatn, system-ui, sans-serif`;
+        const tw = ctx.measureText(text).width + 8;
+        const th = size + 5;
+        if (!fits(x, y + 13, tw, th, 2)) continue;
+        boxes.push({ x0: x - tw / 2, y0: y + 13 - th / 2, x1: x + tw / 2, y1: y + 13 + th / 2 });
+        this.drawPill(ctx, x, y + 13, text, 'rgba(196,216,236,0.84)', size, 'rgba(130,180,225,0.15)');
+        pc++;
       }
     }
-    // 5) Curated point labels at close zoom.
-    if (ppd >= 14 && w.loaded.detail && w.points) {
-      for (const c of w.points.curated) {
-        if (!this.inViewBBox(c.lon - 1, c.lat - 1, c.lon + 1, c.lat + 1)) continue;
-        add({ lon: c.lon, lat: c.lat, text: this.lang === 'fa' ? c.fa : c.name, priority: 10, kind: 'city', color: '#ffd88a' });
+
+    // Sea / strait names after zooming in.
+    if (ppd >= 8 && w.seas && w.seas.length) {
+      const seas = [...w.seas]
+        .filter((s) => s.class === 'ocean' || s.class === 'sea' || s.class === 'gulf' || s.class === 'bay')
+        .sort((a, b) => (b.polys?.length || 0) - (a.polys?.length || 0))
+        .slice(0, 20);
+      for (const s of seas) {
+        const [x, y] = this.toScreen(s.lon, s.lat);
+        if (!this.pointNearView(x, y)) continue;
+        const text = this.lang === 'fa' ? s.fa : s.name;
+        const size = 8.6;
+        ctx.font = `500 ${size}px Vazirmatn, system-ui, sans-serif`;
+        const tw = ctx.measureText(text).width + 6;
+        const th = size + 4;
+        if (!fits(x, y, tw, th, 2)) continue;
+        boxes.push({ x0: x - tw / 2, y0: y - th / 2, x1: x + tw / 2, y1: y + th / 2 });
+        ctx.save();
+        ctx.direction = this.lang === 'fa' ? 'rtl' : 'ltr';
+        ctx.font = `italic 500 ${size}px Vazirmatn, system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = 'rgba(120,186,232,0.58)';
+        ctx.fillText(text, x, y);
+        ctx.restore();
       }
     }
-    // 6) Player country / selected province label accent.
-    if (v && v.your_country !== null && ppd < 10) {
-      const c = w.meta.countries[v.your_country];
-      if (c) {
-        const text = this.lang === 'fa' ? `★ ${c.fa}` : `★ ${c.name}`;
-        add({ lon: c.lon, lat: c.lat, text, priority: 2e9, kind: 'capital', color: '#ffe3a3' });
+    if (ppd >= 9 && w.graph.straits.length) {
+      for (const s of w.graph.straits) {
+        const [x, y] = this.toScreen(s.lon, s.lat);
+        if (!this.pointNearView(x, y)) continue;
+        const text = this.lang === 'fa' ? s.fa : s.name;
+        const size = 8.2;
+        ctx.font = `600 ${size}px Vazirmatn, system-ui, sans-serif`;
+        const tw = ctx.measureText(text).width + 8;
+        const th = size + 5;
+        if (!fits(x, y + 14, tw, th, 2)) continue;
+        boxes.push({ x0: x - tw / 2, y0: y + 14 - th / 2, x1: x + tw / 2, y1: y + 14 + th / 2 });
+        this.drawPill(ctx, x, y + 14, text, 'rgba(255,204,126,0.88)', size, 'rgba(255,180,90,0.30)');
       }
     }
+    this.lastLabelStats = { total: ownedDrawn + unclaimedDrawn, owned: ownedDrawn, unclaimed: unclaimedDrawn, ppd: +ppd.toFixed(2) };
   }
 
   // ---------- Live layer ----------
@@ -1073,7 +1273,29 @@ export class MapRenderer {
     const w = this.world!;
     if (!w || !w.loaded.base) return;
     const tSec = now / 1000;
-    // trade routes
+    const ppd = this.ppd;
+    // Capture rings: newly taken provinces flash once, then fade.
+    if (this.pulses.size) {
+      for (const [pid, t0] of [...this.pulses]) {
+        const age = now - t0;
+        if (age > 1800) { this.pulses.delete(pid); continue; }
+        const [px, py] = this.provincePos(pid);
+        if (!this.pointNearView(px, py)) continue;
+        const k = age / 1800;
+        ctx.save();
+        ctx.strokeStyle = `rgba(255,224,136,${0.78 * (1 - k)})`;
+        ctx.lineWidth = 0.6 + 2.2 * (1 - k);
+        ctx.beginPath(); ctx.arc(px, py, 10 + 28 * k, 0, Math.PI * 2); ctx.stroke();
+        if (w.loaded.detail && w.lod1[pid]) {
+          this.traceProvince(ctx, pid);
+          ctx.strokeStyle = `rgba(255,240,188,${0.62 * (1 - k)})`;
+          ctx.lineWidth = 2.1;
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+    // Trade flows.
     for (const tr of v.trade_routes) {
       if (!tr.active) continue;
       const a = w.meta.provinces[tr.from], b = w.meta.provinces[tr.to];
@@ -1083,145 +1305,155 @@ export class MapRenderer {
       const [x2, y2] = this.toScreen(b.lon, b.lat);
       if (!this.pointNearView(x1, y1) && !this.pointNearView(x2, y2)) continue;
       ctx.save();
-      ctx.strokeStyle = 'rgba(100,225,185,0.42)';
-      ctx.lineWidth = this.ppd > 8 ? 1.4 : 0.9;
-      ctx.setLineDash([6, 8]);
-      ctx.lineDashOffset = -((tSec * 18) % 14);
+      ctx.strokeStyle = 'rgba(96,225,184,0.28)';
+      ctx.lineWidth = ppd > 8 ? 1.2 : 0.7;
+      ctx.setLineDash([5, 8]);
+      ctx.lineDashOffset = -((tSec * 16) % 13);
       ctx.beginPath();
       ctx.moveTo(x1, y1);
-      const mx = (x1 + x2) / 2 + (y2 - y1) * 0.12;
-      const my = (y1 + y2) / 2 - (x2 - x1) * 0.12;
+      const mx = (x1 + x2) / 2 + (y2 - y1) * 0.10;
+      const my = (y1 + y2) / 2 - (x2 - x1) * 0.10;
       ctx.quadraticCurveTo(mx, my, x2, y2);
       ctx.stroke();
-      ctx.setLineDash([]);
       ctx.restore();
     }
-    // battles
+    // Front lines / battles.
     for (const b of v.battles) {
       const [x, y] = this.provincePos(b.pid);
       if (!this.pointNearView(x, y)) continue;
-      const pulse = this.reducedMotion ? 1 : 1 + 0.18 * Math.sin(tSec * 5 + b.pid);
-      const col = this.colorCache[b.attacker] || '#ff7b5a';
+      if (w.loaded.detail && w.lod1[b.pid]) {
+        ctx.save();
+        this.traceProvince(ctx, b.pid);
+        ctx.strokeStyle = `rgba(255,122,72,${0.55 + 0.25 * Math.sin(tSec * 4 + b.pid)})`;
+        ctx.lineWidth = ppd > 10 ? 2.4 : 1.6;
+        ctx.setLineDash([6, 4]);
+        ctx.lineDashOffset = -(tSec * 14) % 10;
+        ctx.stroke();
+        ctx.restore();
+      }
+      const pulse = this.reducedMotion ? 1 : 1 + 0.16 * Math.sin(tSec * 5 + b.pid);
       ctx.save();
-      ctx.strokeStyle = 'rgba(255,120,70,0.35)';
+      ctx.strokeStyle = 'rgba(255,118,68,0.38)';
       ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(x, y, 18 * pulse, 0, Math.PI * 2); ctx.stroke();
-      ctx.fillStyle = 'rgba(35,10,10,0.72)';
-      ctx.beginPath(); ctx.arc(x, y, 12, 0, Math.PI * 2); ctx.fill();
-      // progress ring (battle.control) or occupation bar when defenders==0
+      ctx.beginPath(); ctx.arc(x, y, 15 * pulse, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = 'rgba(34,10,10,0.76)';
+      ctx.beginPath(); ctx.arc(x, y, 10, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = '#ffb054';
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.arc(x, y, 12, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, Math.max(0, b.control / 100)));
+      ctx.arc(x, y, 10, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, Math.max(0, b.control / 100)));
       ctx.stroke();
-      // crossed swords marker
       ctx.strokeStyle = '#ffe1c2';
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.moveTo(x - 4, y - 4); ctx.lineTo(x + 4, y + 4);
-      ctx.moveTo(x + 4, y - 4); ctx.lineTo(x - 4, y + 4);
+      ctx.moveTo(x - 3.4, y - 3.4); ctx.lineTo(x + 3.4, y + 3.4);
+      ctx.moveTo(x + 3.4, y - 3.4); ctx.lineTo(x - 3.4, y + 3.4);
       ctx.stroke();
-      if (this.ppd >= 4) {
-        ctx.font = '700 10px Vazirmatn, system-ui, sans-serif';
+      if (ppd >= 4) {
+        ctx.font = '700 9px Vazirmatn, system-ui, sans-serif';
         ctx.direction = this.lang === 'fa' ? 'rtl' : 'ltr';
         ctx.textAlign = 'center';
         ctx.fillStyle = '#ffd6ad';
-        const label = `${Math.round(b.control)}%`;
-        ctx.fillText(label, x, y + 25);
+        ctx.fillText(`${Math.round(b.control)}%`, x, y + 21);
       }
       ctx.restore();
     }
-    // units
-    const ownerMap = v.countries;
+    // Army counters.
     for (const u of v.units) {
       const [x, y] = this.unitPos(u);
       if (!this.pointNearView(x, y)) continue;
       const own = v.your_country !== null && u.owner === v.your_country;
       const allied = v.your_country !== null && v.alliances.some(([a, b]) => (a === v.your_country && b === u.owner) || (b === v.your_country && a === u.owner));
-      const col = this.colorCache[u.owner] || '#ccd6e4';
-      const radius = own ? 8.5 : 7;
+      const col = this.colorHex[u.owner] || '#ccd6e4';
+      const r = own ? 8.2 : 6.8;
       ctx.save();
       if (u.id === this.selectedUnitId) {
-        const pulse = this.reducedMotion ? 1 : 1 + 0.2 * Math.sin(tSec * 6);
-        ctx.strokeStyle = 'rgba(255,225,130,0.9)';
+        const pulse = this.reducedMotion ? 1 : 1 + 0.16 * Math.sin(tSec * 6);
+        ctx.strokeStyle = 'rgba(255,226,132,0.95)';
         ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.arc(x, y, (radius + 5) * pulse, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(x, y, (r + 4.5) * pulse, 0, Math.PI * 2); ctx.stroke();
       }
-      ctx.fillStyle = 'rgba(4,10,18,0.85)';
-      ctx.beginPath(); ctx.arc(x, y, radius + 1.5, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = hexToRgba(col, own || allied ? 0.95 : 0.85);
-      ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = own ? '#fff1c2' : allied ? '#a7ffd8' : '#ff8a7a';
+      // counter body
+      ctx.fillStyle = 'rgba(4,10,18,0.88)';
+      ctx.beginPath(); ctx.arc(x, y, r + 2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = hexToRgba(col, own || allied ? 0.98 : 0.88);
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = own ? '#fff0bd' : allied ? '#9dffd8' : '#ff9a8c';
       ctx.lineWidth = own ? 1.8 : 1.2;
       ctx.stroke();
-      // kind glyph
+      // symbol
       ctx.fillStyle = '#06101c';
       ctx.strokeStyle = '#06101c';
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 1.5;
       if (u.kind === 'armor') {
-        ctx.fillRect(x - 3.2, y - 3.2, 6.4, 6.4);
+        ctx.beginPath(); ctx.ellipse(x, y, 3.6, 2.2, 0, 0, Math.PI * 2); ctx.fill();
       } else if (u.kind === 'infantry') {
-        ctx.beginPath(); ctx.arc(x, y, 2.2, 0, Math.PI * 2); ctx.fill();
-        ctx.beginPath(); ctx.moveTo(x, y + 2); ctx.lineTo(x, y + 4.5); ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(x - 3.2, y - 3.2); ctx.lineTo(x + 3.2, y + 3.2);
+        ctx.moveTo(x + 3.2, y - 3.2); ctx.lineTo(x - 3.2, y + 3.2);
+        ctx.stroke();
       } else if (u.kind === 'artillery') {
-        ctx.beginPath(); ctx.moveTo(x, y - 4); ctx.lineTo(x + 4, y + 3); ctx.lineTo(x - 4, y + 3); ctx.closePath(); ctx.fill();
+        ctx.beginPath(); ctx.arc(x, y, 2.2, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 3.4, y - 3.4); ctx.stroke();
       } else {
-        ctx.beginPath(); ctx.moveTo(x, y - 4.5); ctx.lineTo(x + 4, y + 3.5); ctx.lineTo(x, y + 1.5); ctx.lineTo(x - 4, y + 3.5); ctx.closePath(); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(x, y - 4); ctx.lineTo(x + 3.8, y + 3); ctx.lineTo(x, y + 1.2); ctx.lineTo(x - 3.8, y + 3); ctx.closePath(); ctx.fill();
       }
       // strength bar
-      ctx.fillStyle = 'rgba(6,12,20,0.75)';
-      ctx.fillRect(x - 7, y + radius + 2, 14, 2.4);
+      ctx.fillStyle = 'rgba(4,10,18,0.78)';
+      ctx.fillRect(x - 7, y + r + 2.2, 14, 2.3);
       ctx.fillStyle = u.strength > 60 ? '#7ee08a' : u.strength > 30 ? '#ffd166' : '#ff6b6b';
-      ctx.fillRect(x - 7, y + radius + 2, 14 * Math.max(0, Math.min(1, u.strength / 100)), 2.4);
-      if (u.state === 'moving' || u.state === 'attacking' || u.state === 'retreating') {
-        if (u.route && u.route.length >= 2) {
-          const [tx, ty] = this.provincePos(u.route[Math.min(u.route.length - 1, u.route_idx + 1)]);
-          ctx.strokeStyle = 'rgba(255,220,140,0.65)';
-          ctx.lineWidth = 1.3;
-          ctx.setLineDash([4, 4]);
-          ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(tx, ty); ctx.stroke();
-          ctx.setLineDash([]);
-        }
+      ctx.fillRect(x - 7, y + r + 2.2, 14 * Math.max(0, Math.min(1, u.strength / 100)), 2.3);
+      if ((u.state === 'moving' || u.state === 'attacking' || u.state === 'retreating') && u.route && u.route.length >= 2) {
+        const nextIdx = Math.min(u.route.length - 1, u.route_idx + 1);
+        const [tx, ty] = this.provincePos(u.route[nextIdx]);
+        ctx.strokeStyle = u.state === 'attacking' ? 'rgba(255,150,110,0.68)' : 'rgba(255,224,145,0.58)';
+        ctx.lineWidth = 1.3;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(tx, ty); ctx.stroke();
+        ctx.setLineDash([]);
       }
       ctx.restore();
     }
-    // pending order arrow
-    if (this.pendingOrder) {
-      const fromPid = this.pendingOrder.from;
-      const toPid = this.pendingOrder.to;
-      const a = w.meta.provinces[fromPid], b = w.meta.provinces[toPid];
-      if (a && b) {
-        const [x1, y1] = this.toScreen(a.lon, a.lat);
-        const [x2, y2] = this.toScreen(b.lon, b.lat);
-        const isAttack = this.pendingOrder.kind === 'attack';
-        ctx.save();
-        ctx.strokeStyle = isAttack ? 'rgba(255,110,90,0.95)' : 'rgba(255,220,120,0.95)';
-        ctx.fillStyle = ctx.strokeStyle;
-        ctx.lineWidth = 3;
-        ctx.setLineDash([8, 6]);
-        ctx.lineDashOffset = -((tSec * 28) % 14);
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        const mx = (x1 + x2) / 2 + (y2 - y1) * 0.18;
-        const my = (y1 + y2) / 2 - (x2 - x1) * 0.18;
-        ctx.quadraticCurveTo(mx, my, x2, y2);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        const ang = Math.atan2(y2 - my, x2 - mx);
-        ctx.beginPath();
-        ctx.moveTo(x2, y2);
-        ctx.lineTo(x2 - Math.cos(ang - 0.42) * 14, y2 - Math.sin(ang - 0.42) * 14);
-        ctx.lineTo(x2 - Math.cos(ang + 0.42) * 14, y2 - Math.sin(ang + 0.42) * 14);
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
-      }
-    }
+    if (this.pendingOrder) this.renderPending(ctx, now);
+  }
+
+  private renderPending(ctx: CanvasRenderingContext2D, now: number) {
+    const w = this.world;
+    if (!w || !this.pendingOrder) return;
+    const p = this.pendingOrder;
+    const a = w.meta.provinces[p.from], b = w.meta.provinces[p.to];
+    if (!a || !b) return;
+    const tSec = now / 1000;
+    const [x1, y1] = this.toScreen(a.lon, a.lat);
+    const [x2, y2] = this.toScreen(b.lon, b.lat);
+    const isAttack = p.kind === 'attack';
+    ctx.save();
+    ctx.strokeStyle = isAttack ? 'rgba(255,112,92,0.96)' : 'rgba(255,222,126,0.96)';
+    ctx.fillStyle = ctx.strokeStyle;
+    ctx.lineWidth = 3;
+    ctx.setLineDash([8, 6]);
+    ctx.lineDashOffset = -((tSec * 28) % 14);
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    const mx = (x1 + x2) / 2 + (y2 - y1) * 0.16;
+    const my = (y1 + y2) / 2 - (x2 - x1) * 0.16;
+    ctx.quadraticCurveTo(mx, my, x2, y2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const ang = Math.atan2(y2 - my, x2 - mx);
+    ctx.beginPath();
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - Math.cos(ang - 0.42) * 14, y2 - Math.sin(ang - 0.42) * 14);
+    ctx.lineTo(x2 - Math.cos(ang + 0.42) * 14, y2 - Math.sin(ang + 0.42) * 14);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
   }
 
   dispose() {
     this.stop();
     if (this.settleTimer) clearTimeout(this.settleTimer);
+    if (this.ro) this.ro.disconnect();
     for (const [name, fn] of this.boundHandlers) this.canvas.removeEventListener(name, fn);
     this.boundHandlers = [];
   }

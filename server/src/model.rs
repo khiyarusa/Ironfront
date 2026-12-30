@@ -273,7 +273,6 @@ pub struct PlayerView {
     pub tick: u64,
     pub seq: u64,
     pub speed: f32,
-    pub room_kind: String,
     pub finished: bool,
     pub ranking: Vec<RankingRow>,
     pub countries: Vec<CountryPublic>,

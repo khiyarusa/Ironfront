@@ -1,12 +1,12 @@
 {
-  "name": "Ironfront — آیرون‌فرانت",
+  "name": "Ironfront",
   "short_name": "Ironfront",
-  "description": "World War III grand strategy on the real world map — Persian first.",
+  "description": "یک نقشه جهان، یک بازی",
   "start_url": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0b1220",
-  "theme_color": "#0b1220",
+  "background_color": "#06111e",
+  "theme_color": "#06111e",
   "lang": "fa",
   "dir": "rtl",
   "icons": [

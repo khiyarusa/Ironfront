@@ -1,4 +1,4 @@
-const CACHE = 'ironfront-v1';
+const CACHE = 'ironfront-v2';
 const CORE = ['/', '/manifest.webmanifest', '/icons/icon.svg'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE)).then(() => self.skipWaiting()));

@@ -1,4 +1,4 @@
-// Numeric weak-phone performance gate: payload, first paint (4G + 4x CPU), pan/zoom fps, RAM.
+// Weak-phone gate: gzip weight, first map paint on throttled 4G, pan/zoom fps and JS heap.
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -6,12 +6,29 @@ import { chromium } from '../client/node_modules/playwright/index.mjs';
 
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:8080';
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const manifest = JSON.parse(fs.readFileSync(path.join(root, 'client/static/world/manifest.json'), 'utf8'));
-let totalGzip = 0;
-for (const f of manifest.files) {
-  const buf = fs.readFileSync(path.join(root, 'client/static/world', f.file));
-  totalGzip += zlib.gzipSync(buf, { level: 9 }).length;
+const gz = (file) => zlib.gzipSync(fs.readFileSync(file), { level: 9 }).length;
+
+function dirFiles(dir) {
+  const out = [];
+  if (!fs.existsSync(dir)) return out;
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, ent.name);
+    if (ent.isDirectory()) out.push(...dirFiles(p));
+    else out.push(p);
+  }
+  return out;
 }
+
+const manifest = JSON.parse(fs.readFileSync(path.join(root, 'client/static/world/manifest.json'), 'utf8'));
+let worldGzip = 0;
+for (const f of manifest.files) worldGzip += gz(path.join(root, 'client/static/world', f.file));
+let appGzip = 0;
+for (const f of dirFiles(path.join(root, 'client/dist'))) appGzip += gz(f);
+for (const rel of ['static/fonts/Vazirmatn-Regular.woff2', 'static/icons/icon.svg', 'static/manifest.webmanifest', 'static/sw.js']) {
+  const p = path.join(root, 'client', rel);
+  if (fs.existsSync(p)) appGzip += gz(p);
+}
+const totalGzip = worldGzip + appGzip;
 
 const browser = await chromium.launch({ headless: true });
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
@@ -29,7 +46,8 @@ await page.addInitScript(() => { window.__t0 = performance.now(); });
 const t0 = Date.now();
 await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' });
 await page.waitForSelector('.loading-overlay', { state: 'detached', timeout: 30000 });
-const firstPaintWall = Date.now() - t0;
+await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+const firstMapPaintMs = Date.now() - t0;
 const navTiming = await page.evaluate(() => {
   const n = performance.getEntriesByType('navigation')[0];
   return { domContentLoaded: n ? n.domContentLoadedEventEnd : null, now: performance.now() };
@@ -37,7 +55,7 @@ const navTiming = await page.evaluate(() => {
 await page.waitForFunction(() => window.__ironfrontWorld?.loaded?.detail === true, null, { timeout: 60000 });
 await page.waitForTimeout(800);
 
-// Pan/zoom frame pacing with 4x CPU throttle.
+// Pan and zoom with 4x CPU throttle; measure real rAF pacing.
 const perf = await page.evaluate(async () => {
   const map = window.__ironfrontMap;
   const frames = [];
@@ -55,7 +73,7 @@ const perf = await page.evaluate(async () => {
       step++;
       if (step % 2 === 0) map.zoomBy(step % 4 === 0 ? 1.05 : 1 / 1.05);
       map.panBy(step % 2 === 0 ? 8 : -8, step % 3 === 0 ? 5 : -5);
-      if (performance.now() - start > 2600) { clearInterval(iv); resolve(null); }
+      if (performance.now() - start > 2800) { clearInterval(iv); resolve(null); }
     }, 34);
   });
   running = false;
@@ -72,26 +90,33 @@ const perf = await page.evaluate(async () => {
     p95FrameMs: +p95.toFixed(2),
     heapMb: performance.memory ? +(performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null,
     canvas: { w: map.canvas.width, h: map.canvas.height, ppd: +map.ppd.toFixed(2) },
+    labels: map.getLabelStats ? map.getLabelStats() : null,
   };
 });
 
 const report = {
   profile: 'mobile 390x844 dpr2, 4G 4Mbps/80ms RTT, CPU 4x throttle',
   initialPayloadGzipKb: +(totalGzip / 1024).toFixed(1),
-  initialPayloadLimitKb: 6144,
-  firstMapPaintMs: firstPaintWall,
-  firstMapPaintBudgetMs: 2500,
+  worldGzipKb: +(worldGzip / 1024).toFixed(1),
+  appGzipKb: +(appGzip / 1024).toFixed(1),
+  gzipLimitKb: 1536,
+  firstMapPaintMs,
+  firstMapPaintBudgetMs: 2000,
   navNowMs: Math.round(navTiming.now || 0),
   ...perf,
-  ramLimitMb: 250,
+  fpsFloor: 30,
+  heapLimitMb: 60,
 };
 console.log(JSON.stringify(report, null, 2));
 const outPath = process.env.PERF_OUT || '/tmp/opencode/perf-report.json';
 fs.writeFileSync(path.isAbsolute(outPath) ? outPath : path.join(root, outPath), JSON.stringify(report, null, 2));
 await browser.close();
 const failures = [];
-if (report.initialPayloadGzipKb >= 6144) failures.push('payload > 6MB');
-if (!process.env.SKIP_PAINT_GATE && report.firstMapPaintMs > 2500) failures.push(`first paint ${report.firstMapPaintMs}ms > 2500ms`);
-if (report.heapMb !== null && report.heapMb > 250) failures.push(`heap ${report.heapMb}MB > 250MB`);
+if (report.initialPayloadGzipKb >= report.gzipLimitKb) failures.push(`gzip ${report.initialPayloadGzipKb}KB >= 1536KB`);
+if (report.firstMapPaintMs >= report.firstMapPaintBudgetMs) failures.push(`first paint ${report.firstMapPaintMs}ms >= 2000ms`);
+if (report.fps < report.fpsFloor) failures.push(`fps ${report.fps} < 30`);
+if (report.heapMb === null) failures.push('heap not measured');
+else if (report.heapMb >= report.heapLimitMb) failures.push(`heap ${report.heapMb}MB >= 60MB`);
 if (failures.length) { console.error('PERF_FAIL: ' + failures.join('; ')); process.exit(1); }
 console.log('PERF_OK');
+process.exit(0);
