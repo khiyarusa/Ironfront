@@ -9,10 +9,13 @@ export interface Layers {
   points: boolean;
   terrain: boolean;
   live: boolean;
+  supply: boolean;
+  fog: boolean;
 }
 
 export const defaultLayers: Layers = {
   ownership: true, provinces: true, roads: true, seas: true, points: true, terrain: true, live: true,
+  supply: true, fog: true,
 };
 
 export interface MapCallbacks {
@@ -737,15 +740,18 @@ export class MapRenderer {
         this.traceRings(ctx, rings);
         ctx.fillStyle = this.colorFill[cid] || 'rgba(90,130,180,0.82)';
         ctx.fill('evenodd');
-        ctx.strokeStyle = 'rgba(6,16,28,0.55)';
-        ctx.lineWidth = 0.7;
+        ctx.strokeStyle = 'rgba(4,11,20,0.72)';
+        ctx.lineWidth = 0.9;
         ctx.stroke();
       }
       return;
     }
     const useLod2 = ppd >= 16 && w.lod2.length === n;
     const lod = useLod2 ? w.lod2 : w.lod1;
-    const showBorders = ppd >= 6.2;
+    // Province lines are deliberately faint and fade in only when zoomed in; small/dense provinces get fainter still.
+    const showProvinceBorders = this.layers.provinces && ppd >= 7.2;
+    const provFade = showProvinceBorders ? Math.min(1, (ppd - 7.2) / 10) : 0;
+    const provAlpha = 0.14 * provFade;
     let front: Uint8Array | null = null;
     if (v && ppd >= 4.5 && v.provinces.length === n) {
       const ctrl = new Uint8Array(n);
@@ -780,7 +786,7 @@ export class MapRenderer {
       ctx.fillStyle = this.colorFill[controller] || 'rgba(70,120,170,0.82)';
       ctx.fill('evenodd');
       // Close seams at world zoom without drawing province lines.
-      if (!showBorders) {
+      if (!showProvinceBorders) {
         ctx.strokeStyle = ctx.fillStyle;
         ctx.lineWidth = 0.55;
         ctx.stroke();
@@ -810,19 +816,67 @@ export class MapRenderer {
         ctx.fillStyle = tc;
         ctx.fill('evenodd');
       }
-      if (showBorders) {
+      if (showProvinceBorders) {
+        const area = Math.max(0.02, m.area || 0.5);
+        const smallFaint = Math.max(0.28, Math.min(1, Math.pow(area / 2.2, 0.34)));
+        const alpha = provAlpha * smallFaint;
+        if (alpha > 0.008) {
+          this.traceRings(ctx, rings);
+          ctx.strokeStyle = `rgba(6,15,26,${alpha.toFixed(3)})`;
+          ctx.lineWidth = 0.35 + Math.min(0.28, ppd / 120);
+          ctx.stroke();
+        }
+      }
+      if (ps && ps.controller !== m.c) {
+        // Dynamic country border for provinces whose controller changed hands.
+        const c = Math.min(ps.controller, w.meta.countries.length - 1);
         this.traceRings(ctx, rings);
-        ctx.strokeStyle = ppd >= 16 ? 'rgba(6,14,24,0.55)' : 'rgba(6,14,24,0.36)';
-        ctx.lineWidth = ppd >= 24 ? 0.9 : 0.55;
+        ctx.strokeStyle = hexToRgba(this.colorHex[c] || '#ffffff', 0.92);
+        ctx.lineWidth = ppd >= 12 ? 2.1 : 1.5;
         ctx.stroke();
       }
       if (front && front[pid]) {
         const occupied = !!ps && ps.owner !== ps.controller;
         this.traceRings(ctx, rings);
-        ctx.strokeStyle = occupied ? 'rgba(255,206,120,0.62)' : 'rgba(255,120,78,0.62)';
-        ctx.lineWidth = ppd >= 12 ? 2.1 : 1.35;
+        ctx.strokeStyle = occupied ? 'rgba(255,206,120,0.52)' : 'rgba(255,120,78,0.55)';
+        ctx.lineWidth = ppd >= 12 ? 1.9 : 1.2;
         ctx.stroke();
       }
+    }
+    // Clear, zoom-adaptive country borders (dynamic: changed provinces above carry the new controller outline).
+    if (ppd >= 0.85) {
+      const controlled = new Uint8Array(w.meta.countries.length);
+      if (v && v.provinces.length === n) {
+        for (let pid = 0; pid < n; pid++) {
+          const c = v.provinces[pid].controller;
+          if (c < controlled.length) controlled[c] = 1;
+        }
+      } else {
+        controlled.fill(1);
+      }
+      const ownCid = v ? v.your_country : null;
+      ctx.save();
+      ctx.lineJoin = 'round';
+      for (let cid = 0; cid < w.meta.countries.length; cid++) {
+        if (!controlled[cid]) continue;
+        const b = w.countryBBox;
+        if (!this.inViewBBox(b[cid * 4], b[cid * 4 + 1], b[cid * 4 + 2], b[cid * 4 + 3])) continue;
+        const rings = w.lod0[cid];
+        if (!rings || !rings.length) continue;
+        this.traceRings(ctx, rings);
+        if (ownCid === cid) {
+          ctx.strokeStyle = 'rgba(255,238,190,0.88)';
+          ctx.lineWidth = Math.max(1.1, Math.min(2.2, 0.8 + ppd * 0.06));
+          ctx.shadowColor = 'rgba(255,205,105,0.45)';
+          ctx.shadowBlur = ppd >= 6 ? 5 : 0;
+        } else {
+          ctx.strokeStyle = 'rgba(4,11,20,0.72)';
+          ctx.lineWidth = Math.max(0.75, Math.min(1.9, 0.6 + ppd * 0.055));
+          ctx.shadowBlur = 0;
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
     }
     // Selected / hovered province highlight.
     if (this.selectedPid !== null && w.lod1[this.selectedPid]) {
@@ -1295,6 +1349,54 @@ export class MapRenderer {
         ctx.restore();
       }
     }
+    // Supply layer: cut-off friendly provinces pulse faint amber; supplied units show a supply bar.
+    if (this.layers.supply && v.your_country !== null && w.loaded.detail) {
+      const team = new Set<number>([v.your_country]);
+      for (const [a, b] of v.alliances) {
+        if (a === v.your_country) team.add(b);
+        if (b === v.your_country) team.add(a);
+      }
+      const b = w.provinceBBox;
+      const pulse = this.reducedMotion ? 0.55 : 0.42 + 0.18 * Math.sin(tSec * 2.6);
+      for (let pid = 0; pid < v.provinces.length; pid++) {
+        const ps = v.provinces[pid];
+        if (!team.has(ps.controller) || ps.supply >= 45) continue;
+        if (!this.inViewBBox(b[pid * 4], b[pid * 4 + 1], b[pid * 4 + 2], b[pid * 4 + 3])) continue;
+        ctx.save();
+        this.traceProvince(ctx, pid);
+        ctx.strokeStyle = `rgba(255,178,86,${pulse})`;
+        ctx.lineWidth = ppd >= 10 ? 1.5 : 1.0;
+        ctx.setLineDash([4, 4]);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+    // Fog of war: last-known enemy contacts fade with age; hidden stacks are never on the wire.
+    if (this.layers.fog && v.contacts && v.contacts.length) {
+      for (const c of v.contacts) {
+        const [x, y] = this.provincePos(c.pid);
+        if (!this.pointNearView(x, y)) continue;
+        const age = Math.max(0, v.tick - c.last_seen_tick);
+        const fade = Math.max(0.16, 1 - age / 24);
+        const col = this.colorHex[c.owner] || '#ff9a8c';
+        const r = this.reducedMotion ? 7 : 7 + 0.5 * Math.sin(tSec * 2.2 + c.unit_id);
+        ctx.save();
+        ctx.globalAlpha = fade;
+        ctx.fillStyle = 'rgba(10,16,26,0.55)';
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = hexToRgba(col, 0.85);
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash(c.stale ? [2, 3] : [4, 2]);
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = 'rgba(255,226,150,0.9)';
+        ctx.font = '700 9px Vazirmatn, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('?', x, y + 0.5);
+        ctx.restore();
+      }
+    }
     // Trade flows.
     for (const tr of v.trade_routes) {
       if (!tr.active) continue;
@@ -1403,6 +1505,12 @@ export class MapRenderer {
       ctx.fillRect(x - 7, y + r + 2.2, 14, 2.3);
       ctx.fillStyle = u.strength > 60 ? '#7ee08a' : u.strength > 30 ? '#ffd166' : '#ff6b6b';
       ctx.fillRect(x - 7, y + r + 2.2, 14 * Math.max(0, Math.min(1, u.strength / 100)), 2.3);
+      if (this.layers.supply) {
+        ctx.fillStyle = 'rgba(4,10,18,0.62)';
+        ctx.fillRect(x - 7, y + r + 5.2, 14, 1.7);
+        ctx.fillStyle = u.supply > 50 ? '#67b8ff' : u.supply > 25 ? '#ffd166' : '#ff6b6b';
+        ctx.fillRect(x - 7, y + r + 5.2, 14 * Math.max(0, Math.min(1, u.supply / 100)), 1.7);
+      }
       if ((u.state === 'moving' || u.state === 'attacking' || u.state === 'retreating') && u.route && u.route.length >= 2) {
         const nextIdx = Math.min(u.route.length - 1, u.route_idx + 1);
         const [tx, ty] = this.provincePos(u.route[nextIdx]);

@@ -88,6 +88,7 @@ export function applyDelta(view: PlayerView, delta: StateDelta): PlayerView {
       }
       case 'set_ranking': next.ranking = op.ranking; break;
       case 'set_trade_routes': next.trade_routes = op.routes; break;
+      case 'set_contacts': next.contacts = op.contacts || []; break;
       case 'set_finished': next.finished = op.finished; break;
     }
   }

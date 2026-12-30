@@ -77,11 +77,11 @@ export interface WorldData {
 export interface ProvinceState {
   owner: number; controller: number; control: number; resistance: number; infra: number; defense: number;
   industry: number; fort: number; factory: number; farm: number; refinery: number; port: number;
-  airbase: number; airdefense: number; recruitment: number;
+  airbase: number; airdefense: number; recruitment: number; supply: number;
 }
 export interface CountryPublic {
   cid: number; alive: boolean; is_ai: boolean; username: string | null; score: number;
-  provinces: number; controlled: number; at_war: boolean;
+  provinces: number; controlled: number; at_war: boolean; ai_personality?: string;
 }
 export interface UnitView {
   id: number; owner: number; kind: 'infantry' | 'armor' | 'artillery' | 'air';
@@ -99,6 +99,10 @@ export interface GameEvent {
   pid: number | null; cid: number | null; severity: number;
 }
 export interface TradeRoute { from: number; to: number; a: number; b: number; active: boolean; value: number }
+export interface Contact {
+  unit_id: number; owner: number; kind: 'infantry' | 'armor' | 'artillery' | 'air'; pid: number;
+  last_seen_tick: number; strength_est: number; stale: boolean;
+}
 export interface OfferView { id: number; from: number; to: number; take?: number[] }
 export interface RankingRow {
   cid: number; score: number; provinces: number; controlled: number; alive: boolean; username: string | null;
@@ -111,7 +115,7 @@ export interface PlayerView {
   wars: [number, number][]; alliances: [number, number][]; sanctions: [number, number][];
   peace_offers: OfferView[]; alliance_offers: OfferView[];
   resources: CountryResources | null; queues: QueueItem[]; events: GameEvent[];
-  trade_routes: TradeRoute[];
+  trade_routes: TradeRoute[]; contacts: Contact[];
 }
 export interface DeltaOp { op: string; [k: string]: any }
 export interface StateDelta { seq: number; tick: number; ops: DeltaOp[] }

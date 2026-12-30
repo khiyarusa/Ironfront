@@ -44,8 +44,9 @@
   let searchQuery = '';
   let searchResults: SearchEntry[] = [];
   let showAbout = false;
+  let showLayers = false;
 
-  const layers = { ...defaultLayers };
+  let layers = { ...defaultLayers };
 
   $: tr = (key: string) => t(lang, key);
   $: if (map) map.setLang(lang);
@@ -76,6 +77,8 @@
   $: myOwned = !!(view && view.your_country !== null && selectedState && selectedState.controller === view.your_country);
   $: warWithSelected = isAtWarWith(selectedState ? selectedState.controller : null, view);
   $: alliedWithSelected = isAlliedWith(selectedState ? selectedState.controller : null, view);
+  $: controllerPub = view && selectedState ? view.countries[selectedState.controller] : null;
+  $: controllerTrait = controllerPub?.ai_personality || '';
   $: myPeaceOffers = view ? view.peace_offers.filter((o) => view && o.to === view.your_country) : [];
   $: myAllianceOffers = view ? view.alliance_offers.filter((o) => view && o.to === view.your_country) : [];
   $: sheetOpen = !!(selectedProv && selectedState && !pickingMode) || showDiplomacy || !!pickedCountry;
@@ -214,6 +217,12 @@
     }
   }
   function toggleLang() { lang = lang === 'fa' ? 'en' : 'fa'; }
+  function toggleLayer(k: 'ownership' | 'provinces' | 'roads' | 'seas' | 'points' | 'terrain' | 'live' | 'supply' | 'fog') {
+    layers = { ...layers, [k]: !layers[k] };
+  }
+  const layerOptions: Array<{ key: 'ownership' | 'provinces' | 'roads' | 'seas' | 'points' | 'terrain' | 'live' | 'supply' | 'fog' }> = [
+    { key: 'ownership' }, { key: 'provinces' }, { key: 'roads' }, { key: 'seas' }, { key: 'points' }, { key: 'terrain' }, { key: 'live' }, { key: 'supply' }, { key: 'fog' },
+  ];
   function zoom(f: number) { map?.zoomBy(f); }
   function resetView() { map?.fitWorld(true); }
   function focusSearch(e: SearchEntry) {
@@ -400,6 +409,9 @@
     {/if}
 
     <div class="top-actions">
+      <button class="icon-btn" class:active={showLayers} on:click={() => (showLayers = !showLayers)} aria-label={tr('layers')} data-testid="layers-toggle">
+        <svg viewBox="0 0 20 20"><path d="M10 3l7 4-7 4-7-4 7-4zM3 10l7 4 7-4M3 13l7 4 7-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+      </button>
       <button class="icon-btn" on:click={() => (showSearch = !showSearch)} aria-label={tr('search')} data-testid="search-toggle">
         <svg viewBox="0 0 20 20"><circle cx="8.6" cy="8.6" r="5.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12.8 12.8l4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
       </button>
@@ -454,6 +466,19 @@
     </div>
   {/if}
 
+  {#if showLayers}
+    <div class="layers-panel" data-testid="layers-panel">
+      <div class="mini-title">{tr('layers')}</div>
+      {#each layerOptions as l}
+        <button class="layer-row" class:on={layers[l.key]} on:click={() => toggleLayer(l.key)} data-testid={'layer-' + l.key}>
+          <span class="layer-dot"></span>
+          <span class="grow">{tr('layer_' + l.key)}</span>
+          <span class="layer-state">{layers[l.key] ? '●' : '○'}</span>
+        </button>
+      {/each}
+    </div>
+  {/if}
+
   <!-- First-run / picking hint -->
   {#if pickingMode && !pickedCountry}
     <div class="pick-hint" data-testid="pick-hint">
@@ -505,11 +530,20 @@
           <div class="control-fill" style="width: {Math.max(0, Math.min(100, selectedState.control))}%"></div>
           <span>{tr('control')} {fmtNum(selectedState.control, lang)}%</span>
         </div>
+        {#if selectedState.supply !== undefined}
+          <div class="control-bar supply-bar" class:cut={selectedState.supply < 45} title={tr('supply')}>
+            <div class="supply-fill" style="width: {Math.max(0, Math.min(100, selectedState.supply))}%"></div>
+            <span>{selectedState.supply < 45 ? tr('supplyCut') : tr('supply')} {fmtNum(selectedState.supply, lang)}%</span>
+          </div>
+        {/if}
+        {#if controllerPub?.is_ai && controllerTrait && controllerTrait !== 'player'}
+          <div class="trait-chip" data-testid="ai-trait">{tr('aiTrait')}: {tr('ai_' + controllerTrait)}</div>
+        {/if}
 
         {#if selectedUnit && selectedUnit.owner === view?.your_country}
           <div class="unit-selected">
             <span class="unit-badge">{@html iconSvg(selectedUnit.kind)}</span>
-            <span class="grow"><b>{tr('unit_' + selectedUnit.kind)}</b> <small>{fmtNum(selectedUnit.strength, lang)}%</small></span>
+            <span class="grow"><b>{tr('unit_' + selectedUnit.kind)}</b> <small>{fmtNum(selectedUnit.strength, lang)}% · {tr('supply')} {fmtNum(selectedUnit.supply, lang)}%</small></span>
             {#if pendingProposal}
               <button class="primary small-btn" on:click={confirmPending} data-testid="confirm-order">
                 {pendingProposal.kind === 'move' ? tr('moveHere') : tr('attackHere')}
@@ -574,7 +608,7 @@
                     <span class="unit-badge">{@html iconSvg(u.kind)}</span>
                     <span class="grow">
                       <b>{tr('unit_' + u.kind)}</b>
-                      <small>{fmtNum(u.strength, lang)}% · {u.state === 'moving' ? '↗' : u.state === 'attacking' ? '⚔' : '●'}</small>
+                      <small>{fmtNum(u.strength, lang)}% · {tr('supply')} {fmtNum(u.supply, lang)}% · {u.state === 'moving' ? '↗' : u.state === 'attacking' ? '⚔' : '●'}</small>
                     </span>
                   </button>
                 {/each}
