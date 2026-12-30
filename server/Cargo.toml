@@ -11,6 +11,10 @@ path = "src/main.rs"
 name = "worldgen"
 path = "src/bin/worldgen.rs"
 
+[[bin]]
+name = "balance-sim"
+path = "src/bin/balance.rs"
+
 [dependencies]
 axum = { version = "0.7", features = ["ws"] }
 tokio = { version = "1", features = ["full"] }

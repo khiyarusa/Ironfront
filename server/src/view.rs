@@ -141,6 +141,12 @@ impl GameState {
                 _ => false,
             },
         }).rev().take(60).cloned().collect::<Vec<_>>().into_iter().rev().collect();
+        let mut pending_orders: Vec<PendingOrder> = viewer.map(|v| {
+            let mut p: Vec<PendingOrder> = self.pending_orders.iter().filter(|p| p.actor == v).cloned().collect();
+            p.sort_by_key(|p| p.id);
+            p
+        }).unwrap_or_default();
+        pending_orders.sort_by_key(|p| p.id);
         let frontlines = self.compute_frontlines(world, viewer);
         let strikes = self.visible_strikes(world, viewer);
         let straits = self.strait_status(world, viewer);
@@ -186,6 +192,7 @@ impl GameState {
             world_tension: (self.world_tension * 10.0).round() / 10.0,
             world_events: self.world_events.clone(),
             chat,
+            pending_orders,
         }
     }
 }
@@ -274,6 +281,7 @@ pub fn diff_views(old: &PlayerView, new: &PlayerView) -> Vec<DeltaOp> {
     }
     if old.world_events != new.world_events { ops.push(DeltaOp::SetWorldEvents { events: new.world_events.clone() }); }
     if old.chat != new.chat { ops.push(DeltaOp::SetChat { chat: new.chat.clone() }); }
+    if old.pending_orders != new.pending_orders { ops.push(DeltaOp::SetPendingOrders { pending: new.pending_orders.clone() }); }
     if old.finished != new.finished { ops.push(DeltaOp::SetFinished { finished: new.finished }); }
     ops
 }
@@ -328,6 +336,7 @@ pub fn apply_delta(view: &mut PlayerView, delta: &StateDelta) {
             DeltaOp::SetMarket { oil_price, world_tension } => { view.oil_price = *oil_price; view.world_tension = *world_tension; }
             DeltaOp::SetWorldEvents { events } => view.world_events = events.clone(),
             DeltaOp::SetChat { chat } => view.chat = chat.clone(),
+            DeltaOp::SetPendingOrders { pending } => view.pending_orders = pending.clone(),
             DeltaOp::SetFinished { finished } => view.finished = *finished,
         }
     }

@@ -140,7 +140,7 @@ pub fn initialize_game(
             sanctioned_by: Vec::new(),
             ai_personality: if is_picked { "player".to_string() } else { ai_personality_for(seed, cid) },
             tech_industry: 0, tech_arms: 0, tech_logistics: 0,
-            war_weariness: 0.0, refugees: 0.0,
+            war_weariness: 0.0, refugees: 0.0, last_active_tick: 0,
         });
         let _ = c;
     }
@@ -182,6 +182,12 @@ pub fn initialize_game(
         closed_straits: Vec::new(),
         chat: Vec::new(),
         next_chat_id: 1,
+        pending_orders: Vec::new(),
+        next_pending_id: 1,
+        anomalies: Vec::new(),
+        next_anomaly_id: 1,
+        order_tick: HashMap::new(),
+        invalid_tick: HashMap::new(),
     };
     // Starting defending units for every country (AI garrisons for the slice).
     for cid in 0..ncountry {
@@ -648,6 +654,8 @@ impl GameState {
         self.tick += 1;
         self.rng_counter = self.rng_counter.wrapping_add(1);
         self.attach_army_units();
+        self.tick_pending_orders(world);
+        self.tick_caretaker(world);
         self.tick_plans(world);
         self.tick_fronts(world);
         self.tick_movement(world);
@@ -1622,6 +1630,74 @@ impl GameState {
         self.oil_price = (self.oil_price * 0.72 + target * 0.28).clamp(20.0, 220.0);
     }
 
+    fn record_anomaly(&mut self, cid: Option<Cid>, kind: &str, detail: &str) {
+        let id = self.next_anomaly_id.max(1);
+        self.next_anomaly_id = id + 1;
+        self.anomalies.push(Anomaly { id, tick: self.tick, cid, kind: kind.to_string(), detail: detail.to_string() });
+        if self.anomalies.len() > 200 { let cut = self.anomalies.len() - 200; self.anomalies.drain(0..cut); }
+    }
+
+    fn tick_pending_orders(&mut self, world: &World) {
+        let tick = self.tick;
+        let mut due: Vec<PendingOrder> = self.pending_orders.iter().filter(|p| p.execute_tick <= tick).cloned().collect();
+        self.pending_orders.retain(|p| p.execute_tick > tick);
+        due.sort_by_key(|p| p.id);
+        for po in due {
+            if !self.countries.get(po.actor as usize).map(|c| c.alive).unwrap_or(false) { continue; }
+            if self.pending_orders.iter().filter(|p| p.actor == po.actor).count() >= 10 { continue; }
+            match self.apply_order_inner(world, po.actor, po.order.clone()) {
+                Ok(_) => {
+                    self.push_event("offline_order",
+                        "فرمان زمان‌بندی‌شده اجرا شد.",
+                        "Scheduled order executed.",
+                        None, Some(po.actor), 1);
+                }
+                Err(_) => {
+                    self.record_anomaly(Some(po.actor), "offline_order_failed", "scheduled order rejected");
+                }
+            }
+        }
+    }
+
+    /// Defensive caretaker AI for inactive human countries: defend only, never launch attacks or wars.
+    fn tick_caretaker(&mut self, _world: &World) {
+        let n = self.countries.len();
+        let tick = self.tick;
+        let mut idle_humans: Vec<Cid> = Vec::new();
+        for cid in 0..n {
+            let c = &self.countries[cid];
+            if !c.alive || c.is_ai { continue; }
+            if tick.saturating_sub(c.last_active_tick) > 25 { idle_humans.push(cid as Cid); }
+        }
+        if idle_humans.is_empty() { return; }
+        let mut cancelled = Vec::new();
+        for u in self.units.values_mut() {
+            if !idle_humans.contains(&u.owner) { continue; }
+            let offensive_mission = matches!(u.mission.as_deref(), Some("bombing") | Some("superiority") | Some("blockade"));
+            if u.state == UnitState::Attacking || offensive_mission {
+                u.state = UnitState::Defending;
+                u.target = None;
+                u.route.clear(); u.route_idx = 0; u.progress = 0.0;
+                u.mission = None;
+                cancelled.push(u.owner);
+            }
+        }
+        for cid in idle_humans {
+            let idx = cid as usize;
+            // Defensive recruitment only when at war and threatened; no offensive orders.
+            let at_war = self.wars.iter().any(|&(a, b)| a == cid || b == cid);
+            if at_war && self.countries[idx].queues.len() < 2 && self.tick % 6 == 0 {
+                if let Some(cap) = self.provinces.iter().enumerate()
+                    .find(|(_, p)| p.owner == cid && p.controller == cid).map(|(i, _)| i as Pid) {
+                    let _ = self.ai_enqueue(cid, cap, "recruit_infantry", 5, 220.0, 900.0);
+                }
+            }
+            if cancelled.iter().any(|c| *c == cid) && self.tick % 12 == 0 {
+                self.push_event("caretaker_defense", "وضعیت دفاعی خودکار.", "Auto defense stance.", None, Some(cid), 1);
+            }
+        }
+    }
+
     /// War weariness, refugees from occupied provinces, population/manpower pressure.
     fn tick_weariness(&mut self, world: &World) {
         let n = self.countries.len();
@@ -1905,7 +1981,25 @@ impl GameState {
     pub fn apply_order(&mut self, world: &World, actor: Cid, order: Order) -> OrderResult {
         if self.finished { return Err("game_over".into()); }
         let order_json = serde_json::to_value(&order).unwrap_or(json!({}));
+        // Anti-cheat: hard per-tick order rate limit and anomaly trail.
+        let tick = self.tick;
+        let count = self.order_tick.get(&actor).copied().filter(|(t, _)| *t == tick).map(|(_, c)| c).unwrap_or(0);
+        if count >= 12 {
+            self.record_anomaly(Some(actor), "rate_limit", "more than 12 orders in one tick");
+            let log_seq = self.order_log.len() as u64 + 1;
+            self.order_log.push(OrderRecord { seq: log_seq, tick, actor, order: order_json, ok: false, reason: Some("rate_limited".into()) });
+            return Err("rate_limited".into());
+        }
+        self.order_tick.insert(actor, (tick, count + 1));
+        if let Some(c) = self.countries.get_mut(actor as usize) { c.last_active_tick = tick; }
         let result = self.apply_order_inner(world, actor, order);
+        if let Err(e) = &result {
+            let inv = self.invalid_tick.get(&actor).copied().filter(|(t, _)| *t == tick).map(|(_, c)| c).unwrap_or(0) + 1;
+            self.invalid_tick.insert(actor, (tick, inv));
+            if inv >= 5 {
+                self.record_anomaly(Some(actor), "invalid_burst", &format!("{inv} rejected orders in one tick: {e}"));
+            }
+        }
         let log_seq = self.order_log.len() as u64 + 1;
         self.order_log.push(OrderRecord {
             seq: log_seq, tick: self.tick, actor, order: order_json,
@@ -2327,6 +2421,14 @@ impl GameState {
                     _ => Err("invalid_plan_action".into()),
                 }
             }
+            Order::Schedule { delay_ticks, order } => {
+                if delay_ticks == 0 || delay_ticks > 120 { return Err("invalid_delay".into()); }
+                if self.pending_orders.iter().filter(|p| p.actor == actor).count() >= 10 { return Err("offline_queue_full".into()); }
+                let id = self.next_pending_id.max(1);
+                self.next_pending_id = id + 1;
+                self.pending_orders.push(PendingOrder { id, actor, order: *order, execute_tick: self.tick + delay_ticks });
+                Ok(format!("scheduled:{id}"))
+            }
             Order::Chat { channel, to, text } => {
                 let text = text.trim().to_string();
                 if text.is_empty() { return Err("chat_empty".into()); }
@@ -2533,6 +2635,8 @@ impl GameState {
             "oil_price": self.oil_price, "world_tension": self.world_tension,
             "world_events": self.world_events, "closed_straits": self.closed_straits,
             "chat": self.chat, "next_chat_id": self.next_chat_id,
+            "pending_orders": self.pending_orders, "next_pending_id": self.next_pending_id,
+            "anomalies": self.anomalies, "next_anomaly_id": self.next_anomaly_id,
         });
         let mut h = Sha256::new();
         h.update(canonical.to_string().as_bytes());
@@ -2556,6 +2660,32 @@ pub fn replay_script(world: &World, kind: &str, speed: f32, seed: u64, picks: &[
         }
     }
     st
+}
+
+pub fn run_balance_sim(world: &World, seasons: u32, ticks: u32, base_seed: u64) -> BalanceReport {
+    let mut tier_wins = vec![0u32; 6];
+    let mut wars_sum = 0.0f64;
+    let mut score_sum = 0.0f64;
+    let mut hasher = Sha256::new();
+    for s in 0..seasons {
+        let seed = base_seed.wrapping_add(s as u64 * 1009);
+        let mut st = initialize_game(world, "sim", 1.0, seed, &[]);
+        for _ in 0..ticks { st.tick(world); }
+        let ranking = st.ranking();
+        if let Some(top) = ranking.first() {
+            let tier = world.meta.countries.get(top.cid as usize).map(|c| c.tier).unwrap_or(1).clamp(1, 5) as usize;
+            tier_wins[tier] += 1;
+            score_sum += top.score;
+        }
+        wars_sum += st.wars.len() as f64;
+        hasher.update(st.state_hash().as_bytes());
+    }
+    BalanceReport {
+        seasons, ticks, tier_wins,
+        avg_wars: (wars_sum / seasons.max(1) as f64 * 100.0).round() / 100.0,
+        avg_top_score: (score_sum / seasons.max(1) as f64 * 100.0).round() / 100.0,
+        determinism_hash: hex::encode(hasher.finalize()),
+    }
 }
 
 #[cfg(test)]
@@ -3436,9 +3566,94 @@ mod tests {
         assert!(r1.windows(2).all(|q| q[0].score >= q[1].score));
     }
 
+    #[test]
+    fn offline_orders_execute_on_schedule_and_caretaker_only_defends() {
+        let w = world();
+        let mut st = initialize_game(&w, "season", 1.0, 901, &test_picks());
+        let iran = w.country_by_code["IRN"] as Cid;
+        let usa = w.country_by_code["USA"] as Cid;
+        let uid = *st_units_ground(&st, iran).first().unwrap();
+        let from = st.units[&uid].location;
+        let target = w.country_provinces(iran as usize).iter().copied()
+            .find(|&p| p as Pid != from && w.find_path(false, from as usize, p).is_some()).unwrap() as Pid;
+        let res = st.apply_order(w, iran, Order::Schedule { delay_ticks: 3, order: Box::new(Order::Move { unit_id: uid, target }) });
+        assert!(res.is_ok(), "{res:?}");
+        let vi = st.snapshot(&w, Some(iran), false);
+        let vu = st.snapshot(&w, Some(usa), false);
+        assert_eq!(vi.pending_orders.len(), 1, "own pending offline order visible");
+        assert!(vu.pending_orders.is_empty(), "other viewers never see pending orders");
+        for _ in 0..2 { st.tick(&w); }
+        assert_eq!(st.pending_orders.len(), 1, "not due yet");
+        st.tick(&w);
+        assert!(st.pending_orders.is_empty(), "due order consumed");
+        assert_eq!(st.units[&uid].target, Some(target));
+        assert!(matches!(st.units[&uid].state, UnitState::Moving | UnitState::Attacking | UnitState::Defending));
+        assert!(st.events.iter().any(|e| e.kind == "offline_order"));
+        // Invalid schedule delay rejected.
+        assert!(st.apply_order(w, iran, Order::Schedule { delay_ticks: 0, order: Box::new(Order::Defend { unit_id: uid }) }).is_err());
+        // Caretaker AI: inactive human country only defends, cancels offensive states, never declares wars.
+        let mut ct = initialize_game(&w, "season", 1.0, 902, &test_picks());
+        let enemy = w.country_provinces(iran as usize)[0] as Pid;
+        let gid = *st_units_ground(&ct, iran).first().unwrap();
+        if let Some(u) = ct.units.get_mut(&gid) {
+            u.state = UnitState::Attacking;
+            u.target = Some(enemy);
+            u.mission = Some("bombing".into());
+        }
+        ct.tick = 40;
+        ct.countries[iran as usize].last_active_tick = 0;
+        let wars0 = ct.wars.len();
+        ct.tick_caretaker(&w);
+        if let Some(u) = ct.units.get(&gid) {
+            assert_eq!(u.state, UnitState::Defending);
+            assert_eq!(u.target, None);
+            assert_eq!(u.mission, None);
+        }
+        assert_eq!(ct.wars.len(), wars0, "caretaker never starts wars");
+    }
+
+    fn st_units_ground(st: &GameState, owner: Cid) -> Vec<u64> {
+        let mut v: Vec<u64> = st.units.values().filter(|u| u.owner == owner && matches!(u.kind, UnitKind::Infantry | UnitKind::Armor | UnitKind::Artillery))
+            .map(|u| u.id).collect();
+        v.sort_unstable();
+        v
+    }
+
+    #[test]
+    fn rate_limit_anomaly_detection_and_balance_sim() {
+        let w = world();
+        let mut st = initialize_game(&w, "season", 1.0, 903, &test_picks());
+        let iran = w.country_by_code["IRN"] as Cid;
+        let uid = *st_units_ground(&st, iran).first().unwrap();
+        let mut okc = 0;
+        let mut limited = false;
+        for _ in 0..14 {
+            match st.apply_order(w, iran, Order::Defend { unit_id: uid }) {
+                Ok(_) => okc += 1,
+                Err(e) if e == "rate_limited" => { limited = true; break; }
+                Err(_) => {}
+            }
+        }
+        assert_eq!(okc, 12, "12 orders per tick allowed");
+        assert!(limited, "13th order rate limited");
+        assert!(st.anomalies.iter().any(|a| a.kind == "rate_limit" && a.cid == Some(iran)));
+        // Invalid-order burst anomaly in a fresh tick/state.
+        let mut bad = initialize_game(&w, "season", 1.0, 904, &test_picks());
+        for _ in 0..5 { let _ = bad.apply_order(w, iran, Order::Move { unit_id: 999999, target: 999999 }); }
+        assert!(bad.anomalies.iter().any(|a| a.kind == "invalid_burst"));
+        // Balance simulation harness: deterministic tier win-rate report.
+        let a = run_balance_sim(&w, 2, 8, 905);
+        let b = run_balance_sim(&w, 2, 8, 905);
+        assert_eq!(a, b, "balance simulation is deterministic");
+        assert_eq!(a.seasons, 2);
+        assert_eq!(a.tier_wins.iter().sum::<u32>(), 2);
+        assert_eq!(a.determinism_hash.len(), 64);
+        assert!(a.avg_wars >= 0.0 && a.avg_top_score >= 0.0);
+    }
+
         proptest! {
         #[test]
-        fn random_orders_never_crash_or_negative(seed in any::<u64>(), ops in prop::collection::vec(0u8..31, 1..40)) {
+        fn random_orders_never_crash_or_negative(seed in any::<u64>(), ops in prop::collection::vec(0u8..34, 1..40)) {
             let w = world();
             let picks = test_picks();
             let mut st = initialize_game(w, "quick", 1.0, seed, &picks);
@@ -3449,7 +3664,7 @@ mod tests {
                 let unit_ids: Vec<u64> = st.units.values().filter(|u| u.owner == iran).map(|u| u.id).collect();
                 let uid = unit_ids.get(i % unit_ids.len().max(1)).copied().unwrap_or(1);
                 let seed_pid = ((seed.wrapping_add(i as u64 * 7919)) % nprov as u64) as u32;
-                let order = match op % 31 {
+                let order = match op % 34 {
                     0 => Order::Move { unit_id: uid, target: seed_pid },
                     1 => Order::Attack { unit_id: uid, target: seed_pid },
                     2 => Order::Defend { unit_id: uid },
@@ -3480,6 +3695,9 @@ mod tests {
                     28 => Order::Govern { province: seed_pid, policy: "collaborate".into() },
                     29 => Order::Govern { province: seed_pid, policy: "repress".into() },
                     30 => Order::Chat { channel: "world".into(), to: None, text: format!("msg {i}") },
+                    31 => Order::Schedule { delay_ticks: 2, order: Box::new(Order::Defend { unit_id: uid }) },
+                    32 => Order::Schedule { delay_ticks: 0, order: Box::new(Order::Defend { unit_id: uid }) },
+                    33 => Order::Schedule { delay_ticks: 2, order: Box::new(Order::Move { unit_id: uid, target: seed_pid }) },
                     _ => Order::DeclareWar { target_country: other },
                 };
                 let _ = st.apply_order(w, iran, order);

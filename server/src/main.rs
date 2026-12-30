@@ -50,6 +50,21 @@ struct AppState {
     sessions: Mutex<HashMap<String, User>>,
     game: Mutex<SharedWorld>,
     started: Instant,
+    ip_users: Mutex<HashMap<String, Vec<String>>>,
+}
+
+fn client_ip(headers: &HeaderMap) -> String {
+    headers.get("x-forwarded-for").and_then(|v| v.to_str().ok())
+        .and_then(|s| s.split(',').next()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+        .or_else(|| headers.get("x-real-ip").and_then(|v| v.to_str().ok()).map(|s| s.to_string()))
+        .unwrap_or_else(|| "local".to_string())
+}
+
+fn note_ip(state: &AppState, headers: &HeaderMap, user_id: &str) {
+    let ip = client_ip(headers);
+    let mut map = state.ip_users.lock().unwrap();
+    let entry = map.entry(ip).or_default();
+    if !entry.iter().any(|u| u == user_id) { entry.push(user_id.to_string()); }
 }
 
 fn now_iso() -> String {
@@ -145,7 +160,7 @@ struct RegisterBody {
     password: String,
 }
 
-async fn register(State(state): State<Arc<AppState>>, Json(b): Json<RegisterBody>) -> ApiResult {
+async fn register(State(state): State<Arc<AppState>>, headers: HeaderMap, Json(b): Json<RegisterBody>) -> ApiResult {
     let username = b.username.trim().to_string();
     if username.len() < 2 || username.len() > 24 {
         return Err(err(StatusCode::BAD_REQUEST, "invalid_username"));
@@ -170,12 +185,13 @@ async fn register(State(state): State<Arc<AppState>>, Json(b): Json<RegisterBody
     .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "db"))?;
     drop(db);
     let user = User { id, username, guest: false };
+    note_ip(&state, &headers, &user.id);
     let token = rand_hex(24);
     state.sessions.lock().unwrap().insert(token.clone(), user.clone());
     Ok(Json(json!({"token": token, "user": user})))
 }
 
-async fn login(State(state): State<Arc<AppState>>, Json(b): Json<RegisterBody>) -> ApiResult {
+async fn login(State(state): State<Arc<AppState>>, headers: HeaderMap, Json(b): Json<RegisterBody>) -> ApiResult {
     let username = b.username.trim().to_string();
     let db = state.db.lock().unwrap();
     let row: Result<(String, String), _> = db.query_row(
@@ -189,6 +205,7 @@ async fn login(State(state): State<Arc<AppState>>, Json(b): Json<RegisterBody>) 
         return Err(err(StatusCode::UNAUTHORIZED, "bad_credentials"));
     }
     let user = User { id, username, guest: false };
+    note_ip(&state, &headers, &user.id);
     let token = rand_hex(24);
     state.sessions.lock().unwrap().insert(token.clone(), user.clone());
     Ok(Json(json!({"token": token, "user": user})))
@@ -199,10 +216,11 @@ struct GuestBody {
     name: Option<String>,
 }
 
-async fn guest(State(state): State<Arc<AppState>>, Json(b): Json<GuestBody>) -> ApiResult {
+async fn guest(State(state): State<Arc<AppState>>, headers: HeaderMap, Json(b): Json<GuestBody>) -> ApiResult {
     let name = b.name.unwrap_or_default().trim().to_string();
     let username = if name.len() >= 2 { name } else { format!("مهمان {}", rand_hex(2)) };
     let user = User { id: format!("g_{}", rand_hex(8)), username, guest: true };
+    note_ip(&state, &headers, &user.id);
     let token = rand_hex(24);
     state.sessions.lock().unwrap().insert(token.clone(), user.clone());
     Ok(Json(json!({"token": token, "user": user})))
@@ -324,6 +342,27 @@ async fn world_share(State(state): State<Arc<AppState>>) -> Json<Value> {
         "wars": wars.len(),
         "oil_price": (g.state.oil_price * 100.0).round() / 100.0,
         "top": ranking,
+    }))
+}
+
+async fn world_audit(State(state): State<Arc<AppState>>) -> Json<Value> {
+    let (anomalies, anomaly_count, pending_count) = {
+        let g = state.game.lock().unwrap();
+        let start = g.state.anomalies.len().saturating_sub(50);
+        (g.state.anomalies[start..].to_vec(), g.state.anomalies.len(), g.state.pending_orders.len())
+    };
+    let mut multi: Vec<(String, usize)> = state.ip_users.lock().unwrap().iter()
+        .filter(|(_, users)| users.len() > 1)
+        .map(|(ip, users)| (ip.clone(), users.len())).collect();
+    multi.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    let multi_json: Vec<Value> = multi.iter().take(20).map(|(ip, n)| json!({"ip": ip, "accounts": n})).collect();
+    Json(json!({
+        "world": "shared",
+        "anomaly_count": anomaly_count,
+        "anomalies": anomalies,
+        "pending_orders": pending_count,
+        "multi_account_ips": multi_json,
+        "multi_account_ip_count": multi.len(),
     }))
 }
 
@@ -526,6 +565,7 @@ async fn main() {
             tick_ms,
         }),
         started: Instant::now(),
+        ip_users: Mutex::new(HashMap::new()),
     });
     let tick_state = state.clone();
     tokio::spawn(async move { tick_loop(tick_state).await; });
@@ -546,6 +586,7 @@ async fn main() {
         .route("/api/world/snapshot", get(world_snapshot))
         .route("/api/world/ranking", get(world_ranking))
         .route("/api/world/share", get(world_share))
+        .route("/api/world/audit", get(world_audit))
         .route("/api/world/pick", post(pick_country))
         .route("/api/auth/register", post(register))
         .route("/api/auth/login", post(login))

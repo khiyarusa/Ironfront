@@ -70,6 +70,8 @@ pub struct CountryState {
     pub war_weariness: f32,
     #[serde(default)]
     pub refugees: f64,
+    #[serde(default)]
+    pub last_active_tick: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -386,6 +388,33 @@ pub struct RankingRow {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PendingOrder {
+    pub id: u64,
+    pub actor: Cid,
+    pub order: Order,
+    pub execute_tick: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Anomaly {
+    pub id: u64,
+    pub tick: u64,
+    pub cid: Option<Cid>,
+    pub kind: String,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct BalanceReport {
+    pub seasons: u32,
+    pub ticks: u32,
+    pub tier_wins: Vec<u32>,
+    pub avg_wars: f64,
+    pub avg_top_score: f64,
+    pub determinism_hash: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct OrderRecord {
     pub seq: u64,
     pub tick: u64,
@@ -438,6 +467,8 @@ pub enum Order {
         #[serde(default)]
         execute_tick: Option<u64>,
     },
+    /// Queue an offline/scheduled order to execute after delay_ticks realtime ticks.
+    Schedule { delay_ticks: u64, order: Box<Order> },
     /// Chat message: channel = world | alliance | private (to country).
     Chat { channel: String, #[serde(default)] to: Option<Cid>, text: String },
     /// Occupation policy: collaborate | repress on an occupied province you control.
@@ -505,6 +536,18 @@ pub struct GameState {
     pub chat: Vec<ChatMessage>,
     #[serde(default)]
     pub next_chat_id: u64,
+    #[serde(default)]
+    pub pending_orders: Vec<PendingOrder>,
+    #[serde(default)]
+    pub next_pending_id: u64,
+    #[serde(default)]
+    pub anomalies: Vec<Anomaly>,
+    #[serde(default)]
+    pub next_anomaly_id: u64,
+    #[serde(default)]
+    pub order_tick: HashMap<Cid, (u64, u32)>,
+    #[serde(default)]
+    pub invalid_tick: HashMap<Cid, (u64, u32)>,
 }
 
 fn default_oil_price() -> f64 { 60.0 }
@@ -566,6 +609,8 @@ pub struct PlayerView {
     pub world_events: Vec<WorldEventActive>,
     #[serde(default)]
     pub chat: Vec<ChatMessage>,
+    #[serde(default)]
+    pub pending_orders: Vec<PendingOrder>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -605,5 +650,6 @@ pub enum DeltaOp {
     SetMarket { oil_price: f64, world_tension: f32 },
     SetWorldEvents { events: Vec<WorldEventActive> },
     SetChat { chat: Vec<ChatMessage> },
+    SetPendingOrders { pending: Vec<PendingOrder> },
     SetFinished { finished: bool },
 }
