@@ -93,6 +93,8 @@ export function applyDelta(view: PlayerView, delta: StateDelta): PlayerView {
       case 'set_plans': next.plans = op.plans || []; break;
       case 'set_frontlines': next.frontlines = op.frontlines || []; break;
       case 'set_pockets': next.pockets = op.pockets || []; break;
+      case 'set_strikes': next.strikes = op.strikes || []; break;
+      case 'set_straits': next.straits = op.straits || []; break;
       case 'set_finished': next.finished = op.finished; break;
     }
   }

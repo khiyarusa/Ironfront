@@ -1421,6 +1421,8 @@ export class MapRenderer {
       ctx.stroke();
       ctx.restore();
     }
+    this.drawAirDefenseRanges(ctx, now, v);
+    this.drawStraitBlockades(ctx, now, v);
     this.drawFrontlines(ctx, now, v);
     this.drawPockets(ctx, now, v);
     this.drawPlans(ctx, now, v, tSec);
@@ -1503,6 +1505,13 @@ export class MapRenderer {
       } else if (u.kind === 'artillery') {
         ctx.beginPath(); ctx.arc(x, y, 2.2, 0, Math.PI * 2); ctx.fill();
         ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 3.4, y - 3.4); ctx.stroke();
+      } else if (u.kind === 'navy') {
+        ctx.beginPath();
+        ctx.moveTo(x - 4.4, y + 1.4); ctx.lineTo(x + 4.4, y + 1.4); ctx.lineTo(x + 2.6, y + 3.8); ctx.lineTo(x - 2.6, y + 3.8); ctx.closePath(); ctx.fill();
+        ctx.fillRect(x - 0.7, y - 3.4, 1.4, 4.6);
+      } else if (u.kind === 'missile') {
+        ctx.beginPath();
+        ctx.moveTo(x, y - 4.8); ctx.lineTo(x + 2.7, y - 0.6); ctx.lineTo(x + 1.7, y + 3.6); ctx.lineTo(x - 1.7, y + 3.6); ctx.lineTo(x - 2.7, y - 0.6); ctx.closePath(); ctx.fill();
       } else {
         ctx.beginPath(); ctx.moveTo(x, y - 4); ctx.lineTo(x + 3.8, y + 3); ctx.lineTo(x, y + 1.2); ctx.lineTo(x - 3.8, y + 3); ctx.closePath(); ctx.fill();
       }
@@ -1517,6 +1526,16 @@ export class MapRenderer {
         ctx.fillStyle = u.supply > 50 ? '#67b8ff' : u.supply > 25 ? '#ffd166' : '#ff6b6b';
         ctx.fillRect(x - 7, y + r + 5.2, 14 * Math.max(0, Math.min(1, u.supply / 100)), 1.7);
       }
+      if (u.mission) {
+        const mc = u.mission === 'blockade' ? '#ff7a62' : u.mission === 'bombing' ? '#ffb054' : u.mission === 'superiority' ? '#7fe4ff' : '#6fe3c2';
+        ctx.strokeStyle = mc;
+        ctx.lineWidth = 1.4;
+        const mr = r + 4.6 + (this.reducedMotion ? 0 : 0.7 * Math.sin(tSec * 4 + u.id));
+        ctx.beginPath(); ctx.arc(x, y, mr, 0, Math.PI * 2); ctx.stroke();
+        if (u.mission === 'blockade') {
+          ctx.beginPath(); ctx.moveTo(x - 3, y + r + 8); ctx.lineTo(x + 3, y + r + 8); ctx.moveTo(x, y + r + 5); ctx.lineTo(x, y + r + 11); ctx.stroke();
+        }
+      }
       if ((u.state === 'moving' || u.state === 'attacking' || u.state === 'retreating') && u.route && u.route.length >= 2) {
         const nextIdx = Math.min(u.route.length - 1, u.route_idx + 1);
         const [tx, ty] = this.provincePos(u.route[nextIdx]);
@@ -1528,7 +1547,124 @@ export class MapRenderer {
       }
       ctx.restore();
     }
+    this.drawStrikes(ctx, now, v);
     if (this.pendingOrder) this.renderPending(ctx, now);
+  }
+
+  private drawAirDefenseRanges(ctx: CanvasRenderingContext2D, now: number, v: PlayerView) {
+    const w = this.world;
+    if (!w || !w.loaded.detail || this.ppd < 6.2 || !v.provinces || !v.provinces.length) return;
+    const own = v.your_country;
+    const isAlly = (cid: number) => own !== null && (cid === own || v.alliances.some(([a, b]) => (a === own && b === cid) || (b === own && a === cid)));
+    const ppd = this.ppd;
+    ctx.save();
+    ctx.lineWidth = 1;
+    // Airbase range rings + air-defense coverage around visible provinces.
+    for (let pid = 0; pid < v.provinces.length; pid++) {
+      const ps = v.provinces[pid];
+      if (!ps || (!ps.airbase && !ps.airdefense)) continue;
+      const prov = w.meta.provinces[pid];
+      if (!prov) continue;
+      const b = w.provinceBBox;
+      if (!this.inViewBBox(b[pid * 4], b[pid * 4 + 1], b[pid * 4 + 2], b[pid * 4 + 3])) continue;
+      const [x, y] = this.toScreen(prov.lon, prov.lat);
+      const ally = isAlly(ps.controller);
+      if (!ally && ps.airdefense < 2) continue;
+      if (ps.airdefense > 0) {
+        const r = (1.9 + ps.airdefense * 0.85) * ppd;
+        if (r > 5 && r < Math.max(this.width, this.height) * 2.2) {
+          ctx.strokeStyle = ally ? 'rgba(110,228,200,0.30)' : 'rgba(255,120,96,0.26)';
+          ctx.fillStyle = ally ? 'rgba(110,228,200,0.025)' : 'rgba(255,120,96,0.022)';
+          ctx.setLineDash([4, 5]);
+          ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        }
+      }
+      if (ally && ps.airbase > 0) {
+        const r = (5.5 + ps.airbase * 1.1) * ppd;
+        if (r > 12 && r < Math.max(this.width, this.height) * 2.6) {
+          ctx.strokeStyle = 'rgba(110,182,255,0.22)';
+          ctx.setLineDash([2, 6]);
+          ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+        }
+      }
+    }
+    ctx.setLineDash([]);
+    // Own/allied air wing and missile battery range rings.
+    for (const u of v.units) {
+      const ally = own !== null && (u.owner === own || isAlly(u.owner));
+      if (!ally) continue;
+      if (u.kind === 'missile' && ppd >= 3.6) {
+        const [x, y] = this.unitPos(u);
+        const r = 23.4 * ppd;
+        if (r < Math.max(this.width, this.height) * 4.5) {
+          ctx.strokeStyle = 'rgba(255,120,90,0.34)';
+          ctx.setLineDash([7, 7]);
+          ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+        }
+      } else if (u.kind === 'air' && ppd >= 5) {
+        const [x, y] = this.unitPos(u);
+        const r = 13.0 * ppd;
+        if (r < Math.max(this.width, this.height) * 3) {
+          ctx.strokeStyle = 'rgba(120,208,255,0.26)';
+          ctx.setLineDash([5, 6]);
+          ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+        }
+      }
+    }
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  private drawStraitBlockades(ctx: CanvasRenderingContext2D, now: number, v: PlayerView) {
+    const w = this.world;
+    if (!w || !v.straits || !v.straits.length) return;
+    const tSec = now / 1000;
+    ctx.save();
+    for (const st of v.straits) {
+      if (st.blocked_by === null || st.blocked_by === undefined) continue;
+      const [x, y] = this.toScreen(st.lon, st.lat);
+      if (!this.pointNearView(x, y)) continue;
+      const pulse = this.reducedMotion ? 1 : 1 + 0.14 * Math.sin(tSec * 4 + st.lon);
+      ctx.strokeStyle = 'rgba(255,96,78,0.88)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 3]);
+      ctx.lineDashOffset = this.reducedMotion ? 0 : -((tSec * 16) % 7);
+      ctx.beginPath(); ctx.arc(x, y, 9 * pulse, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.strokeStyle = 'rgba(255,170,140,0.9)';
+      ctx.beginPath(); ctx.moveTo(x - 4, y - 4); ctx.lineTo(x + 4, y + 4); ctx.moveTo(x + 4, y - 4); ctx.lineTo(x - 4, y + 4); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  private drawStrikes(ctx: CanvasRenderingContext2D, now: number, v: PlayerView) {
+    if (!v.strikes || !v.strikes.length) return;
+    ctx.save();
+    for (const s of v.strikes) {
+      const age = Math.max(0, v.tick - s.tick);
+      if (age > 10) continue;
+      const [x, y] = this.provincePos(s.pid);
+      if (!this.pointNearView(x, y)) continue;
+      const k = Math.min(1, age / 10);
+      const alpha = 0.85 * (1 - k);
+      const rgb = s.intercepted ? '255,214,120' : s.kind === 'missile' ? '255,104,72' : s.kind === 'naval' ? '102,190,255' : '255,164,84';
+      const r = 6 + 34 * k;
+      ctx.strokeStyle = `rgba(${rgb},${alpha})`;
+      ctx.lineWidth = 2.2 * (1 - k * 0.5);
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = `rgba(${rgb},${alpha * 0.55})`;
+      ctx.beginPath(); ctx.arc(x, y, 2.5 + 5 * (1 - k), 0, Math.PI * 2); ctx.fill();
+      if (s.intercepted || k < 0.35) {
+        ctx.strokeStyle = `rgba(${rgb},${alpha})`;
+        ctx.lineWidth = 1.5;
+        const d = 4 + 7 * k;
+        ctx.beginPath();
+        ctx.moveTo(x - d, y - d); ctx.lineTo(x + d, y + d);
+        ctx.moveTo(x + d, y - d); ctx.lineTo(x - d, y + d);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
   }
 
   private drawFrontlines(ctx: CanvasRenderingContext2D, now: number, v: PlayerView) {

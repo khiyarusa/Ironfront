@@ -84,10 +84,10 @@ export interface CountryPublic {
   provinces: number; controlled: number; at_war: boolean; ai_personality?: string;
 }
 export interface UnitView {
-  id: number; owner: number; kind: 'infantry' | 'armor' | 'artillery' | 'air';
+  id: number; owner: number; kind: 'infantry' | 'armor' | 'artillery' | 'air' | 'navy' | 'missile';
   strength: number; morale: number; supply: number; location: number; route: number[];
   route_idx: number; progress: number; state: string; target: number | null;
-  stance: string;
+  stance: string; mission?: string | null;
 }
 export interface Army {
   id: number; owner: number; name: string; unit_ids: number[]; stance: string;
@@ -106,6 +106,12 @@ export interface FrontlineView {
 }
 export interface Pocket {
   id: number; cid: number; pids: number[]; ring: number; closed: boolean;
+}
+export interface Strike {
+  id: number; tick: number; pid: number; owner: number; kind: string; damage: number; intercepted: boolean;
+}
+export interface StraitStatus {
+  id: string; name: string; fa: string; lon: number; lat: number; blocked_by: number | null;
 }
 export interface Battle {
   pid: number; attacker: number; defender: number; control: number;
@@ -136,6 +142,7 @@ export interface PlayerView {
   resources: CountryResources | null; queues: QueueItem[]; events: GameEvent[];
   trade_routes: TradeRoute[]; contacts: Contact[];
   armies: Army[]; plans: BattlePlan[]; frontlines: FrontlineView[]; pockets: Pocket[];
+  strikes: Strike[]; straits: StraitStatus[];
 }
 export interface DeltaOp { op: string; [k: string]: any }
 export interface StateDelta { seq: number; tick: number; ops: DeltaOp[] }
@@ -158,4 +165,7 @@ export type Order =
   | { type: 'set_stance'; army_id: number; stance: string }
   | { type: 'assign_front'; army_id: number; target_country: number }
   | { type: 'plan_create'; kind: string; target_country: number; army_id?: number | null; targets: number[]; points: [number, number][]; execute_tick?: number | null }
-  | { type: 'plan_control'; plan_id: number; action: string; points?: [number, number][] | null; targets?: number[] | null; execute_tick?: number | null };
+  | { type: 'plan_control'; plan_id: number; action: string; points?: [number, number][] | null; targets?: number[] | null; execute_tick?: number | null }
+  | { type: 'air_mission'; unit_id: number; target: number; kind: string }
+  | { type: 'naval_mission'; unit_id: number; target: number; kind: string }
+  | { type: 'launch_missile'; unit_id: number; target: number };

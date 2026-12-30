@@ -54,6 +54,7 @@
   let myArmies: any[] = [];
   let warEnemies: number[] = [];
   let myPlans: any[] = [];
+  let recruitOptions: Array<{ kind: string; money: number; manpower: number }> = [];
 
   let layers = { ...defaultLayers };
 
@@ -384,7 +385,23 @@
   function confirmPending() {
     if (!selectedUnit || !pendingProposal) return;
     const type = pendingProposal.kind;
-    if (sendOrder({ type, unit_id: selectedUnit.id, target: pendingProposal.to })) {
+    let sent = false;
+    if (type === 'move') {
+      sent = sendOrder({ type: 'move', unit_id: selectedUnit.id, target: pendingProposal.to });
+    } else if (selectedUnit.kind === 'missile') {
+      sent = sendOrder({ type: 'launch_missile', unit_id: selectedUnit.id, target: pendingProposal.to });
+    } else if (selectedUnit.kind === 'air') {
+      sent = sendOrder({ type: 'air_mission', unit_id: selectedUnit.id, target: pendingProposal.to, kind: 'bombing' });
+    } else if (selectedUnit.kind === 'navy') {
+      sent = sendOrder({ type: 'naval_mission', unit_id: selectedUnit.id, target: pendingProposal.to, kind: 'blockade' });
+    } else {
+      sent = sendOrder({ type: 'attack', unit_id: selectedUnit.id, target: pendingProposal.to });
+    }
+    if (sent) selectedUnitId = null;
+  }
+  function airSuperiority() {
+    if (!selectedUnit || !pendingProposal) return;
+    if (sendOrder({ type: 'air_mission', unit_id: selectedUnit.id, target: pendingProposal.to, kind: 'superiority' })) {
       selectedUnitId = null;
     }
   }
@@ -397,7 +414,7 @@
     sendOrder({ type: 'build', province: selectedPid, building });
     cardTab = 'main';
   }
-  function recruit(kind: 'infantry' | 'armor' | 'artillery') {
+  function recruit(kind: string) {
     if (selectedPid === null) return;
     sendOrder({ type: 'recruit', province: selectedPid, kind });
     cardTab = 'main';
@@ -423,11 +440,18 @@
     { key: 'fortification', cost: 360 },
     { key: 'farm', cost: 260 },
   ];
-  const recruitOptions = [
-    { kind: 'infantry' as const, money: 220, manpower: 900 },
-    { kind: 'armor' as const, money: 620, manpower: 1400 },
-    { kind: 'artillery' as const, money: 380, manpower: 700 },
-  ];
+  function makeRecruitOptions(prov: any) {
+    const base = { kind: 'infantry', money: 220, manpower: 900 };
+    const air = { kind: 'air', money: 900, manpower: 500 };
+    if (prov && prov.port > 0) {
+      return [base, { kind: 'navy', money: 1100, manpower: 600 }, air];
+    }
+    if (prov && prov.air > 0) {
+      return [base, air, { kind: 'missile', money: 1400, manpower: 300 }];
+    }
+    return [base, { kind: 'armor', money: 620, manpower: 1400 }, { kind: 'artillery', money: 380, manpower: 700 }];
+  }
+  $: recruitOptions = makeRecruitOptions(selectedProv);
   function iconSvg(name: string): string {
     const p: Record<string, string> = {
       factory: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V11l5 2.4V11l5 2.4V7h5v13H3z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M6 17h3M12 17h3M18 10v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
@@ -437,6 +461,8 @@
       armor: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="10" width="15" height="6" rx="2" fill="currentColor"/><path d="M7 10V7h8l2 3M5 16v2M16 16v2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>',
       artillery: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="16" r="3" fill="currentColor"/><path d="M10 14l7-6M15 8l3 2M5 20h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>',
       air: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13l18-7-5 14-4-5-5 3 1-4-5-1z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>',
+      navy: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15h16l-2 4H6l-2-4z" fill="currentColor"/><path d="M12 15V5l5 6h-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>',
+      missile: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c2.4 2.4 3.4 5.4 3.4 9.4V17h-6.8v-4.6C8.6 8.4 9.6 5.4 12 3z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8.6 17l-2.4 3M15.4 17l2.4 3M10.2 20h3.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
     };
     return p[name] || p.infantry;
   }
@@ -703,8 +729,11 @@
             <span class="grow"><b>{tr('unit_' + selectedUnit.kind)}</b> <small>{fmtNum(selectedUnit.strength, lang)}% · {tr('supply')} {fmtNum(selectedUnit.supply, lang)}%</small></span>
             {#if pendingProposal}
               <button class="primary small-btn" on:click={confirmPending} data-testid="confirm-order">
-                {pendingProposal.kind === 'move' ? tr('moveHere') : tr('attackHere')}
+                {pendingProposal.kind === 'move' ? tr('moveHere') : selectedUnit.kind === 'missile' ? tr('missileStrike') : selectedUnit.kind === 'air' ? tr('bombing') : selectedUnit.kind === 'navy' ? tr('blockade') : tr('attackHere')}
               </button>
+              {#if selectedUnit.kind === 'air' && pendingProposal.kind === 'attack'}
+                <button class="small-btn" on:click={airSuperiority} data-testid="superiority-btn">{tr('superiority')}</button>
+              {/if}
               <button class="small-btn" on:click={() => (selectedUnitId = null)}>{tr('cancel')}</button>
             {:else if selectedUnit.location === selectedPid}
               <button class="small-btn" on:click={orderDefend}>{tr('defend')}</button>
@@ -765,7 +794,7 @@
                     <span class="unit-badge">{@html iconSvg(u.kind)}</span>
                     <span class="grow">
                       <b>{tr('unit_' + u.kind)}</b>
-                      <small>{fmtNum(u.strength, lang)}% · {tr('supply')} {fmtNum(u.supply, lang)}% · {u.state === 'moving' ? '↗' : u.state === 'attacking' ? '⚔' : '●'}</small>
+                      <small>{fmtNum(u.strength, lang)}% · {tr('supply')} {fmtNum(u.supply, lang)}% · {u.mission ? tr(u.mission) : u.state === 'moving' ? '↗' : u.state === 'attacking' ? '⚔' : '●'}</small>
                     </span>
                   </button>
                 {/each}
