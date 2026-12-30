@@ -90,6 +90,7 @@ pub fn initialize_game(
             airdefense: if p.air > 0 { p.air.clamp(1, 3) as u8 } else { 0 },
             recruitment: 0,
             supply: 100.0,
+            collaboration: 0.0,
         });
     }
     let pick_map: HashMap<Cid, (&String, &String)> = picks.iter().map(|(c, u, n)| (*c, (u, n))).collect();
@@ -153,6 +154,10 @@ pub fn initialize_game(
         next_plan_id: 1,
         strikes: Vec::new(),
         next_strike_id: 1,
+        oil_price: 60.0,
+        world_tension: 15.0,
+        world_events: Vec::new(),
+        closed_straits: Vec::new(),
     };
     // Starting defending units for every country (AI garrisons for the slice).
     for cid in 0..ncountry {
@@ -391,6 +396,12 @@ impl GameState {
                 for &z in zones { out.insert(z); }
             }
         }
+        for c in &self.closed_straits {
+            if c.until_tick <= self.tick { continue; }
+            if let Some(s) = world.graph.straits.iter().find(|s| s.id == c.id) {
+                for &z in &s.zones { out.insert(z); }
+            }
+        }
         out
     }
 
@@ -423,9 +434,10 @@ impl GameState {
                 };
                 if visible { blocked_by = Some(u.owner); break; }
             }
+            let closed = self.closed_straits.iter().any(|c| c.id == s.id && c.until_tick > self.tick);
             StraitStatus {
                 id: s.id.clone(), name: s.name.clone(), fa: s.fa.clone(),
-                lon: s.lon as f32, lat: s.lat as f32, blocked_by,
+                lon: s.lon as f32, lat: s.lat as f32, blocked_by, closed,
             }
         }).collect()
     }
@@ -620,6 +632,8 @@ impl GameState {
             self.update_contacts(world);
         }
         self.tick_ai_diplomacy(world);
+        self.tick_world_events(world);
+        self.tick_market();
         self.recompute_scores(world);
         self.update_trade_routes();
     }
@@ -1465,12 +1479,95 @@ impl GameState {
         for p in &mut self.provinces {
             if p.owner != p.controller {
                 p.control = (p.control + 2.2).min(100.0);
-                p.resistance = (p.resistance + 0.45).min(100.0);
+                p.collaboration = (p.collaboration + 0.12).min(100.0);
+                let resist_gain = (0.45 - p.collaboration * 0.012).max(-0.65);
+                p.resistance = (p.resistance + resist_gain).clamp(0.0, 100.0);
             } else {
                 p.control = (p.control + 1.0).min(100.0);
+                p.collaboration = (p.collaboration - 0.35).max(0.0);
                 p.resistance = (p.resistance - 0.8).max(0.0);
             }
         }
+    }
+
+    fn tick_world_events(&mut self, world: &World) {
+        let tick = self.tick;
+        self.world_events.retain(|e| e.until_tick > tick);
+        self.closed_straits.retain(|c| c.until_tick > tick);
+        let wars_n = self.wars.len() as f32;
+        let blockades_n = self.units.values().filter(|u| u.kind.is_naval() && u.mission.as_deref() == Some("blockade")).count() as f32;
+        self.world_tension = (10.0 + wars_n * 1.5 + blockades_n * 2.0 + self.world_events.len() as f32 * 3.0).clamp(0.0, 100.0);
+        if tick < 12 || tick % 18 != 0 { return; }
+        let h = stable_hash(self.seed ^ 0xE7E, tick, 7);
+        let kinds = ["oil_shock", "disaster", "chokepoint_closure", "coup"];
+        let kind = kinds[(h % 4) as usize];
+        let nprov = self.provinces.len();
+        let (pid, fa, en): (Option<Pid>, String, String) = match kind {
+            "oil_shock" => {
+                let pid = (0..nprov).max_by(|&a, &b| {
+                    world.meta.provinces[a].res.oil.partial_cmp(&world.meta.provinces[b].res.oil)
+                        .unwrap_or(std::cmp::Ordering::Equal).then(b.cmp(&a))
+                }).unwrap_or(0);
+                self.oil_price = (self.oil_price + 10.0 + (h % 13) as f64).min(220.0);
+                self.world_tension = (self.world_tension + 5.0).min(100.0);
+                (Some(pid as Pid), "شوک نفتی".to_string(), "Oil shock".to_string())
+            }
+            "disaster" => {
+                let pid = (h as usize) % nprov;
+                let p = &mut self.provinces[pid];
+                p.industry = (p.industry - 3.0).max(0.0);
+                p.supply = (p.supply - 35.0).max(0.0);
+                p.farm = p.farm.saturating_sub(1);
+                p.resistance = (p.resistance + 8.0).min(100.0);
+                self.world_tension = (self.world_tension + 2.0).min(100.0);
+                let pfa = world.meta.provinces[pid].fa.clone();
+                let pen = world.meta.provinces[pid].name.clone();
+                (Some(pid as Pid), format!("بلای طبیعی در {pfa}"), format!("Disaster in {pen}"))
+            }
+            "chokepoint_closure" => {
+                if let Some(s) = world.graph.straits.get((h as usize) % world.graph.straits.len().max(1)) {
+                    let until = tick + 18;
+                    self.closed_straits.retain(|c| c.id != s.id);
+                    self.closed_straits.push(Closure { id: s.id.clone(), until_tick: until });
+                    self.oil_price = (self.oil_price + 7.0).min(220.0);
+                    self.world_tension = (self.world_tension + 8.0).min(100.0);
+                    let pid = (0..nprov).find(|&p| world.port_zones[p].iter().any(|z| s.zones.contains(z)));
+                    let sfa = s.fa.clone(); let sen = s.name.clone();
+                    (pid.map(|p| p as Pid), format!("بستن {sfa}"), format!("{sen} closed"))
+                } else { (None, "بستن تنگه".to_string(), "Chokepoint closed".to_string()) }
+            }
+            _ => {
+                let ais: Vec<usize> = self.countries.iter().enumerate()
+                    .filter(|(_, c)| c.alive && c.is_ai).map(|(i, _)| i).collect();
+                if ais.is_empty() {
+                    (None, "کودتا".to_string(), "Coup".to_string())
+                } else {
+                    let ci = ais[(h as usize) % ais.len()];
+                    let next = match self.countries[ci].ai_personality.as_str() {
+                        "defensive" => "trader", "trader" => "expansionist", "expansionist" => "opportunist", _ => "defensive",
+                    };
+                    self.countries[ci].ai_personality = next.to_string();
+                    let pid = world.meta.countries[ci].capital.or_else(|| world.country_provinces(ci).first().copied());
+                    self.world_tension = (self.world_tension + 4.0).min(100.0);
+                    let cfa = world.meta.countries[ci].fa.clone(); let cen = world.meta.countries[ci].name.clone();
+                    (pid.map(|p| p as Pid), format!("کودتا در {cfa}"), format!("Coup in {cen}"))
+                }
+            }
+        };
+        let id = self.next_event_id;
+        self.next_event_id += 1;
+        let until = tick + 18;
+        self.world_events.push(WorldEventActive {
+            id, kind: kind.to_string(), title_fa: fa.clone(), title_en: en.clone(), pid, until_tick: until,
+        });
+        if self.world_events.len() > 12 { let cut = self.world_events.len() - 12; self.world_events.drain(0..cut); }
+        self.push_event("world_event", &fa, &en, pid, None, 2);
+    }
+
+    fn tick_market(&mut self) {
+        if self.tick % 4 != 0 { return; }
+        let target = 55.0 + self.world_tension as f64 * 0.75 + self.world_events.len() as f64 * 4.0;
+        self.oil_price = (self.oil_price * 0.72 + target * 0.28).clamp(20.0, 220.0);
     }
 
     /// War weariness, refugees from occupied provinces, population/manpower pressure.
@@ -1549,10 +1646,13 @@ impl GameState {
             let at_war = self.wars.iter().any(|&(a, b)| a as usize == cid || b as usize == cid);
             let weariness = self.countries[cid].war_weariness as f64;
             let tech_ind = 1.0 + self.countries[cid].tech_industry as f64 * 0.06;
+            let oil_rev = res_oil[cid] * 0.02 * (self.oil_price / 60.0) * trade_factor;
             let tax = (pop[cid] / 1_000_000.0) * 0.42 * trade_factor
                 + industry[cid] * 0.11 * trade_factor * tech_ind
+                + oil_rev
                 + if at_war { 0.0 } else { 2.5 };
-            let upkeep = unit_counts[cid] as f64 * 0.65 + occupied[cid] as f64 * 0.8;
+            let upkeep = unit_counts[cid] as f64 * 0.65 + occupied[cid] as f64 * 0.8
+                + fuel_units[cid] as f64 * 0.05 * (self.oil_price / 60.0);
             let oil_gain = res_oil[cid] * 0.045 + 0.4 + refineries[cid] as f64 * 0.55 - fuel_units[cid] as f64 * 0.28;
             let food_gain = res_food[cid] * 0.05 + 0.5 + farms[cid] as f64 * 0.42 - (unit_counts[cid] as f64 * 0.05);
             let mp_gain = (pop[cid] / 1_000_000.0) * if at_war { 0.22 } else { 0.34 }
@@ -2175,6 +2275,32 @@ impl GameState {
                     _ => Err("invalid_plan_action".into()),
                 }
             }
+            Order::Govern { province, policy } => {
+                if province as usize >= nprov { return Err("no_such_province".into()); }
+                if self.provinces[province as usize].controller != actor { return Err("not_controlled".into()); }
+                if self.provinces[province as usize].owner == actor { return Err("not_occupied".into()); }
+                let cost = if policy == "collaborate" { 80.0 } else if policy == "repress" { 50.0 } else { return Err("invalid_policy".into()); };
+                if self.countries[aidx].money < cost { return Err("insufficient_money".into()); }
+                self.countries[aidx].money = (self.countries[aidx].money - cost).max(0.0);
+                let p = &mut self.provinces[province as usize];
+                if policy == "collaborate" {
+                    p.resistance = (p.resistance - 26.0).max(0.0);
+                    p.collaboration = (p.collaboration + 24.0).min(100.0);
+                    p.control = (p.control + 8.0).min(100.0);
+                } else {
+                    p.resistance = (p.resistance - 12.0).max(0.0);
+                    p.control = (p.control + 4.0).min(100.0);
+                    self.countries[aidx].war_weariness = (self.countries[aidx].war_weariness + 2.0).min(100.0);
+                }
+                let pfa = world.meta.provinces[province as usize].fa.clone();
+                let pen = world.meta.provinces[province as usize].name.clone();
+                if policy == "collaborate" {
+                    self.push_event("govern_collaborate", &format!("همکاری در {pfa}."), &format!("Collaboration in {pen}."), Some(province), Some(actor), 1);
+                } else {
+                    self.push_event("govern_repress", &format!("سرکوب در {pfa}."), &format!("Crackdown in {pen}."), Some(province), Some(actor), 2);
+                }
+                Ok(format!("govern:{policy}"))
+            }
             Order::Research { branch } => {
                 let level = match branch.as_str() {
                     "industry" => self.countries[aidx].tech_industry,
@@ -2331,6 +2457,8 @@ impl GameState {
             "peace_offers": self.peace_offers, "alliance_offers": self.alliance_offers,
             "trade_routes": self.trade_routes, "finished": self.finished,
             "contacts": contact_rows, "armies": armies, "plans": plans, "pockets": self.pockets,
+            "oil_price": self.oil_price, "world_tension": self.world_tension,
+            "world_events": self.world_events, "closed_straits": self.closed_straits,
         });
         let mut h = Sha256::new();
         h.update(canonical.to_string().as_bytes());
@@ -3068,9 +3196,76 @@ mod tests {
         assert!(st.countries[iran as usize].war_weariness < before, "weariness cools after peace");
     }
 
+    #[test]
+    fn trade_sanctions_oil_market_and_world_events() {
+        let w = world();
+        let mut st = initialize_game(&w, "season", 1.0, 701, &test_picks());
+        let iran = w.country_by_code["IRN"] as Cid;
+        let usa = w.country_by_code["USA"] as Cid;
+        let cap = w.meta.countries[iran as usize].capital.unwrap() as Pid;
+        let uscap = w.meta.countries[usa as usize].capital.unwrap() as Pid;
+        // Add a known trade route and verify sanction closes it.
+        st.trade_routes.push(TradeRoute { from: cap, to: uscap, a: iran, b: usa, active: true, value: 3.0 });
+        assert!(st.apply_order(w, iran, Order::Sanction { target_country: usa }).is_ok());
+        st.update_trade_routes();
+        let rt = st.trade_routes.iter().rev().find(|r| r.a == iran && r.b == usa).unwrap();
+        assert!(!rt.active, "sanctioned trade route closed");
+        // Trade reopening after sanctions? keep closed.
+        let price0 = st.oil_price;
+        for _ in 0..60 { st.tick(w); }
+        assert!(st.oil_price >= 20.0 && st.oil_price <= 220.0);
+        assert!((st.oil_price - price0).abs() > 0.01, "oil price reacts to market/events");
+        assert!(!st.world_events.is_empty(), "world events happen");
+        assert!(st.world_tension >= 0.0 && st.world_tension <= 100.0);
+        assert!(st.world_events.iter().any(|e| e.pid.is_some()), "active event has a map marker");
+        // Chokepoint closure closes a strait temporarily and shapes strait status.
+        let s0 = w.graph.straits[0].id.clone();
+        st.closed_straits.push(Closure { id: s0.clone(), until_tick: st.tick + 5 });
+        let status = st.strait_status(&w, Some(iran));
+        assert!(status.iter().any(|s| s.id == s0 && s.closed), "closed strait shown on status");
+        let zones = w.graph.straits[0].zones.clone();
+        let bz = st.blocked_zones_for(&w, iran);
+        assert!(zones.iter().any(|z| bz.contains(z)), "closed strait blocks sea zones");
+        for _ in 0..8 { st.tick(w); }
+        assert!(!st.closed_straits.iter().any(|c| c.id == s0), "closure expires");
+        for c in &st.countries { assert!(c.money >= 0.0 && c.oil >= 0.0 && c.food >= 0.0 && c.manpower >= 0.0); }
+    }
+
+    #[test]
+    fn occupation_governance_collaborate_repress_and_annex_only_by_peace() {
+        let w = world();
+        let mut st = initialize_game(&w, "season", 1.0, 702, &test_picks());
+        let iran = w.country_by_code["IRN"] as Cid;
+        let irq = w.country_by_code["IRQ"] as Cid;
+        assert!(st.apply_order(w, iran, Order::DeclareWar { target_country: irq }).is_ok());
+        st.countries[iran as usize].money = 1000.0;
+        let p = w.country_provinces(irq as usize)[0];
+        st.provinces[p].owner = irq;
+        st.provinces[p].controller = iran;
+        st.provinces[p].resistance = 60.0;
+        st.provinces[p].collaboration = 0.0;
+        let res = st.apply_order(w, iran, Order::Govern { province: p as Pid, policy: "collaborate".into() });
+        assert!(res.is_ok(), "{res:?}");
+        assert!(st.provinces[p].resistance <= 34.0 && st.provinces[p].collaboration >= 24.0 && st.provinces[p].control > 35.0);
+        let resist_after_collab = st.provinces[p].resistance;
+        let wear0 = st.countries[iran as usize].war_weariness;
+        let res2 = st.apply_order(w, iran, Order::Govern { province: p as Pid, policy: "repress".into() });
+        assert!(res2.is_ok(), "{res2:?}");
+        assert!(st.provinces[p].resistance < resist_after_collab, "repress lowers resistance");
+        assert!(st.countries[iran as usize].war_weariness > wear0, "repression raises weariness");
+        assert!(st.apply_order(w, iran, Order::Govern { province: p as Pid, policy: "bogus".into() }).is_err());
+        // Own unoccupied province cannot be governed.
+        let own = w.country_provinces(iran as usize)[0];
+        assert!(st.apply_order(w, iran, Order::Govern { province: own as Pid, policy: "collaborate".into() }).is_err());
+        // Captured province stays owned by enemy until a peace treaty cedes it.
+        assert_eq!(st.provinces[p].owner, irq);
+        st.apply_peace(&w, iran, irq, &[p as Pid]);
+        assert_eq!(st.provinces[p].owner, iran, "full annexation only by peace treaty");
+    }
+
         proptest! {
         #[test]
-        fn random_orders_never_crash_or_negative(seed in any::<u64>(), ops in prop::collection::vec(0u8..28, 1..40)) {
+        fn random_orders_never_crash_or_negative(seed in any::<u64>(), ops in prop::collection::vec(0u8..30, 1..40)) {
             let w = world();
             let picks = test_picks();
             let mut st = initialize_game(w, "quick", 1.0, seed, &picks);
@@ -3081,7 +3276,7 @@ mod tests {
                 let unit_ids: Vec<u64> = st.units.values().filter(|u| u.owner == iran).map(|u| u.id).collect();
                 let uid = unit_ids.get(i % unit_ids.len().max(1)).copied().unwrap_or(1);
                 let seed_pid = ((seed.wrapping_add(i as u64 * 7919)) % nprov as u64) as u32;
-                let order = match op % 28 {
+                let order = match op % 30 {
                     0 => Order::Move { unit_id: uid, target: seed_pid },
                     1 => Order::Attack { unit_id: uid, target: seed_pid },
                     2 => Order::Defend { unit_id: uid },
@@ -3109,6 +3304,8 @@ mod tests {
                     24 => Order::Research { branch: ["industry", "arms", "logistics"][(seed_pid as usize) % 3].into() },
                     25 => Order::Research { branch: "industry".into() },
                     26 => Order::Research { branch: "nope".into() },
+                    28 => Order::Govern { province: seed_pid, policy: "collaborate".into() },
+                    29 => Order::Govern { province: seed_pid, policy: "repress".into() },
                     _ => Order::DeclareWar { target_country: other },
                 };
                 let _ = st.apply_order(w, iran, order);
@@ -3119,6 +3316,7 @@ mod tests {
                 for p in &st.provinces {
                     prop_assert!(p.control >= 0.0 && p.control <= 100.0);
                     prop_assert!(p.owner as usize <= 258 && p.controller as usize <= 258);
+                    prop_assert!(p.collaboration >= 0.0 && p.collaboration <= 100.0);
                 }
             }
         }

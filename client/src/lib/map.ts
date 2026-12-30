@@ -1444,6 +1444,7 @@ export class MapRenderer {
       ctx.restore();
     }
     this.drawAirDefenseRanges(ctx, now, v);
+    this.drawWorldEvents(ctx, now, v);
     this.drawStraitBlockades(ctx, now, v);
     this.drawFrontlines(ctx, now, v);
     this.drawPockets(ctx, now, v);
@@ -1573,6 +1574,35 @@ export class MapRenderer {
     if (this.pendingOrder) this.renderPending(ctx, now);
   }
 
+  private drawWorldEvents(ctx: CanvasRenderingContext2D, now: number, v: PlayerView) {
+    if (!v.world_events || !v.world_events.length) return;
+    const tSec = now / 1000;
+    ctx.save();
+    for (const ev of v.world_events) {
+      if (ev.pid === null || ev.pid === undefined) continue;
+      const [x, y] = this.provincePos(ev.pid);
+      if (!this.pointNearView(x, y)) continue;
+      const col = ev.kind === 'oil_shock' ? '255,190,90' : ev.kind === 'disaster' ? '255,110,84' : ev.kind === 'chokepoint_closure' ? '255,150,70' : '210,150,255';
+      const pulse = this.reducedMotion ? 1 : 1 + 0.2 * Math.sin(tSec * 4.2 + ev.id);
+      ctx.strokeStyle = `rgba(${col},0.9)`;
+      ctx.fillStyle = `rgba(${col},0.22)`;
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(x, y, 11 * pulse, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x, y - 6); ctx.lineTo(x + 5, y); ctx.lineTo(x, y + 6); ctx.lineTo(x - 5, y); ctx.closePath();
+      ctx.fillStyle = `rgba(${col},0.92)`;
+      ctx.fill();
+      if (this.ppd >= 5) {
+        ctx.font = '700 9px Vazirmatn, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(255,236,206,0.92)';
+        const label = (this.lang === 'fa' ? ev.title_fa : ev.title_en || '').slice(0, 22);
+        ctx.fillText(label, x, y - 16);
+      }
+    }
+    ctx.restore();
+  }
+
   private drawAirDefenseRanges(ctx: CanvasRenderingContext2D, now: number, v: PlayerView) {
     const w = this.world;
     if (!w || !w.loaded.detail || this.ppd < 6.2 || !v.provinces || !v.provinces.length) return;
@@ -1643,11 +1673,12 @@ export class MapRenderer {
     const tSec = now / 1000;
     ctx.save();
     for (const st of v.straits) {
-      if (st.blocked_by === null || st.blocked_by === undefined) continue;
+      const blocked = st.blocked_by !== null && st.blocked_by !== undefined;
+      if (!blocked && !st.closed) continue;
       const [x, y] = this.toScreen(st.lon, st.lat);
       if (!this.pointNearView(x, y)) continue;
       const pulse = this.reducedMotion ? 1 : 1 + 0.14 * Math.sin(tSec * 4 + st.lon);
-      ctx.strokeStyle = 'rgba(255,96,78,0.88)';
+      ctx.strokeStyle = st.closed && !blocked ? 'rgba(255,168,72,0.9)' : 'rgba(255,96,78,0.88)';
       ctx.lineWidth = 2;
       ctx.setLineDash([4, 3]);
       ctx.lineDashOffset = this.reducedMotion ? 0 : -((tSec * 16) % 7);

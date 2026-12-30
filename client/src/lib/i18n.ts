@@ -226,6 +226,19 @@ const fa: Dict = {
   building_infrastructure: 'راه',
   resistance: 'مقاومت',
   occupiedMark: 'اشغال',
+  oilPrice: 'نفت',
+  collaboration: 'همکاری',
+  collaborate: 'همکاری',
+  repress: 'سرکوب',
+  tension: 'تنش',
+  closed: 'بسته',
+  chokepointClosed: 'تنگه بسته شد',
+  not_occupied: 'این استان اشغال نشده.',
+  invalid_policy: 'سیاست درست نیست.',
+  event_oil_shock: 'شوک نفتی',
+  event_disaster: 'بلای طبیعی',
+  event_chokepoint_closure: 'بستن تنگه',
+  event_coup: 'کودتا',
 };
 
 const en: Dict = {
@@ -452,6 +465,19 @@ const en: Dict = {
   building_infrastructure: 'Roads',
   resistance: 'Resistance',
   occupiedMark: 'Occupied',
+  oilPrice: 'Oil',
+  collaboration: 'Collaboration',
+  collaborate: 'Collaborate',
+  repress: 'Repress',
+  tension: 'Tension',
+  closed: 'Closed',
+  chokepointClosed: 'Chokepoint closed',
+  not_occupied: 'Not occupied.',
+  invalid_policy: 'Bad policy.',
+  event_oil_shock: 'Oil shock',
+  event_disaster: 'Disaster',
+  event_chokepoint_closure: 'Chokepoint closed',
+  event_coup: 'Coup',
 };
 
 export const dictionaries: Record<Lang, Dict> = { fa, en };

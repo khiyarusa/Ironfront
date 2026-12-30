@@ -173,6 +173,9 @@ impl GameState {
             pockets,
             strikes,
             straits,
+            oil_price: (self.oil_price * 100.0).round() / 100.0,
+            world_tension: (self.world_tension * 10.0).round() / 10.0,
+            world_events: self.world_events.clone(),
         }
     }
 }
@@ -256,6 +259,10 @@ pub fn diff_views(old: &PlayerView, new: &PlayerView) -> Vec<DeltaOp> {
     if old.pockets != new.pockets { ops.push(DeltaOp::SetPockets { pockets: new.pockets.clone() }); }
     if old.strikes != new.strikes { ops.push(DeltaOp::SetStrikes { strikes: new.strikes.clone() }); }
     if old.straits != new.straits { ops.push(DeltaOp::SetStraits { straits: new.straits.clone() }); }
+    if old.oil_price != new.oil_price || old.world_tension != new.world_tension {
+        ops.push(DeltaOp::SetMarket { oil_price: new.oil_price, world_tension: new.world_tension });
+    }
+    if old.world_events != new.world_events { ops.push(DeltaOp::SetWorldEvents { events: new.world_events.clone() }); }
     if old.finished != new.finished { ops.push(DeltaOp::SetFinished { finished: new.finished }); }
     ops
 }
@@ -307,6 +314,8 @@ pub fn apply_delta(view: &mut PlayerView, delta: &StateDelta) {
             DeltaOp::SetPockets { pockets } => view.pockets = pockets.clone(),
             DeltaOp::SetStrikes { strikes } => view.strikes = strikes.clone(),
             DeltaOp::SetStraits { straits } => view.straits = straits.clone(),
+            DeltaOp::SetMarket { oil_price, world_tension } => { view.oil_price = *oil_price; view.world_tension = *world_tension; }
+            DeltaOp::SetWorldEvents { events } => view.world_events = events.clone(),
             DeltaOp::SetFinished { finished } => view.finished = *finished,
         }
     }

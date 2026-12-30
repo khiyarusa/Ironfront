@@ -95,6 +95,8 @@ export function applyDelta(view: PlayerView, delta: StateDelta): PlayerView {
       case 'set_pockets': next.pockets = op.pockets || []; break;
       case 'set_strikes': next.strikes = op.strikes || []; break;
       case 'set_straits': next.straits = op.straits || []; break;
+      case 'set_market': next.oil_price = op.oil_price; next.world_tension = op.world_tension; break;
+      case 'set_world_events': next.world_events = op.events || []; break;
       case 'set_finished': next.finished = op.finished; break;
     }
   }

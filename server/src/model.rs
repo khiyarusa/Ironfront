@@ -26,6 +26,9 @@ pub struct ProvinceState {
     /// Logistics supply at this province, 0..100. Fed from the capital along roads/rail/ports.
     #[serde(default)]
     pub supply: f32,
+    /// Local collaboration under occupation, 0..100.
+    #[serde(default)]
+    pub collaboration: f32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -239,6 +242,22 @@ pub struct Pocket {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct WorldEventActive {
+    pub id: u64,
+    pub kind: String,
+    pub title_fa: String,
+    pub title_en: String,
+    pub pid: Option<Pid>,
+    pub until_tick: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Closure {
+    pub id: String,
+    pub until_tick: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Strike {
     pub id: u64,
     pub tick: u64,
@@ -257,6 +276,8 @@ pub struct StraitStatus {
     pub lon: f32,
     pub lat: f32,
     pub blocked_by: Option<Cid>,
+    #[serde(default)]
+    pub closed: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -401,6 +422,8 @@ pub enum Order {
         #[serde(default)]
         execute_tick: Option<u64>,
     },
+    /// Occupation policy: collaborate | repress on an occupied province you control.
+    Govern { province: Pid, policy: String },
     /// Start small tech tree research: branch = industry | arms | logistics.
     Research { branch: String },
     /// Air wing mission: kind = superiority | bombing.
@@ -452,7 +475,18 @@ pub struct GameState {
     pub strikes: Vec<Strike>,
     #[serde(default)]
     pub next_strike_id: u64,
+    #[serde(default = "default_oil_price")]
+    pub oil_price: f64,
+    #[serde(default = "default_tension")]
+    pub world_tension: f32,
+    #[serde(default)]
+    pub world_events: Vec<WorldEventActive>,
+    #[serde(default)]
+    pub closed_straits: Vec<Closure>,
 }
+
+fn default_oil_price() -> f64 { 60.0 }
+fn default_tension() -> f32 { 15.0 }
 
 /// Last-known enemy contact kept for a viewer after the unit leaves sensor range.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -502,6 +536,12 @@ pub struct PlayerView {
     pub strikes: Vec<Strike>,
     #[serde(default)]
     pub straits: Vec<StraitStatus>,
+    #[serde(default)]
+    pub oil_price: f64,
+    #[serde(default)]
+    pub world_tension: f32,
+    #[serde(default)]
+    pub world_events: Vec<WorldEventActive>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -538,5 +578,7 @@ pub enum DeltaOp {
     SetPockets { pockets: Vec<Pocket> },
     SetStrikes { strikes: Vec<Strike> },
     SetStraits { straits: Vec<StraitStatus> },
+    SetMarket { oil_price: f64, world_tension: f32 },
+    SetWorldEvents { events: Vec<WorldEventActive> },
     SetFinished { finished: bool },
 }

@@ -292,6 +292,10 @@
   function researchBranch(branch: string) {
     sendOrder({ type: 'research', branch });
   }
+  function govern(policy: string) {
+    if (selectedPid === null) return;
+    sendOrder({ type: 'govern', province: selectedPid, policy });
+  }
   function setStance(stance: string) {
     if (selectedArmyId === null) return;
     sendOrder({ type: 'set_stance', army_id: selectedArmyId, stance });
@@ -533,6 +537,11 @@
             <b>⚑ {fmtNum(myCountryPub.war_weariness || 0, lang)}%</b>
           </span>
         {/if}
+        {#if view.oil_price !== undefined}
+          <span class="clock oil-price-chip" data-testid="oil-price" title={tr('oilPrice')}>
+            <b>◈ {fmtNum(view.oil_price || 0, lang)} $</b>
+          </span>
+        {/if}
         <span class="clock"><b>{tr('tick')} {fmtNum(view.tick, lang)}</b></span>
       </div>
     {:else if world}
@@ -770,6 +779,22 @@
             <div class="supply-fill" style="width: {Math.max(0, Math.min(100, selectedState.supply))}%"></div>
             <span>{selectedState.supply < 45 ? tr('supplyCut') : tr('supply')} {fmtNum(selectedState.supply, lang)}%</span>
           </div>
+        {/if}
+        {#if selectedState.owner !== selectedState.controller}
+          <div class="control-bar resist-bar" title={tr('resistance')}>
+            <div class="resist-fill" style="width: {Math.max(0, Math.min(100, selectedState.resistance || 0))}%"></div>
+            <span>{tr('resistance')} {fmtNum(selectedState.resistance || 0, lang)}%</span>
+          </div>
+          <div class="control-bar collab-bar" title={tr('collaboration')}>
+            <div class="collab-fill" style="width: {Math.max(0, Math.min(100, selectedState.collaboration || 0))}%"></div>
+            <span>{tr('collaboration')} {fmtNum(selectedState.collaboration || 0, lang)}%</span>
+          </div>
+          {#if myOwned}
+            <div class="govern-row">
+              <button class="small-btn" on:click={() => govern('collaborate')} data-testid="govern-collaborate">{tr('collaborate')}</button>
+              <button class="small-btn danger" on:click={() => govern('repress')} data-testid="govern-repress">{tr('repress')}</button>
+            </div>
+          {/if}
         {/if}
         {#if controllerPub?.is_ai && controllerTrait && controllerTrait !== 'player'}
           <div class="trait-chip" data-testid="ai-trait">{tr('aiTrait')}: {tr('ai_' + controllerTrait)}</div>

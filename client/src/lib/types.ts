@@ -77,7 +77,7 @@ export interface WorldData {
 export interface ProvinceState {
   owner: number; controller: number; control: number; resistance: number; infra: number; defense: number;
   industry: number; fort: number; factory: number; farm: number; refinery: number; port: number;
-  airbase: number; airdefense: number; recruitment: number; supply: number;
+  airbase: number; airdefense: number; recruitment: number; supply: number; collaboration: number;
 }
 export interface CountryPublic {
   cid: number; alive: boolean; is_ai: boolean; username: string | null; score: number;
@@ -113,7 +113,10 @@ export interface Strike {
   id: number; tick: number; pid: number; owner: number; kind: string; damage: number; intercepted: boolean;
 }
 export interface StraitStatus {
-  id: string; name: string; fa: string; lon: number; lat: number; blocked_by: number | null;
+  id: string; name: string; fa: string; lon: number; lat: number; blocked_by: number | null; closed?: boolean;
+}
+export interface WorldEventActive {
+  id: number; kind: string; title_fa: string; title_en: string; pid: number | null; until_tick: number;
 }
 export interface Battle {
   pid: number; attacker: number; defender: number; control: number;
@@ -145,6 +148,7 @@ export interface PlayerView {
   trade_routes: TradeRoute[]; contacts: Contact[];
   armies: Army[]; plans: BattlePlan[]; frontlines: FrontlineView[]; pockets: Pocket[];
   strikes: Strike[]; straits: StraitStatus[];
+  oil_price: number; world_tension: number; world_events: WorldEventActive[];
 }
 export interface DeltaOp { op: string; [k: string]: any }
 export interface StateDelta { seq: number; tick: number; ops: DeltaOp[] }
@@ -171,4 +175,5 @@ export type Order =
   | { type: 'air_mission'; unit_id: number; target: number; kind: string }
   | { type: 'naval_mission'; unit_id: number; target: number; kind: string }
   | { type: 'launch_missile'; unit_id: number; target: number }
-  | { type: 'research'; branch: string };
+  | { type: 'research'; branch: string }
+  | { type: 'govern'; province: number; policy: string };
