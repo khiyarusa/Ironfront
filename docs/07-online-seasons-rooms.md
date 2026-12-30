@@ -1,23 +1,24 @@
-# Online: Seasons, Rooms, Accounts
+# Online: One Shared World
 
-## Seasonal servers (main mode)
-30–45 day seasons, full world map, one country per player, remaining countries AI. Join window,
-country pick with balance tiers (great power slots limited), season clock, end ranking + final map,
-season archive. New season resets world; profile, medals and history persist.
+## Amin correction 2026-12-30 (overrides all earlier room/season design)
+Everyone plays together on ONE online map. A player picks a country and manages that country.
+There are no player-created rooms and no player-created servers. Nobody can start a private
+server for themselves. All players share one single world server.
 
-## Quick rooms
-2–12 players, same full world map (speed options), private codes for friends, faster ticks,
-short victory conditions. Regional start options may limit playable countries but the map remains
-the full world — the map is never cut down.
-
-## Permanent world
-Only after seasonal balance is proven with data. Not in v1 scope; documented as future gate.
+## The one world
+- One persistent shared world on one server. All countries on the full real world map.
+- One country per player; unclaimed countries are run by AI until a player takes them.
+- The world keeps running whether a player is online or not.
+- A season reset happens only when the admin decides it. Players cannot reset, fork or copy
+  the world.
+- The admin panel may add more servers later (for example a second world with different
+  speed). That is an admin feature for later, not now. Now there is exactly one server and
+  the client must not show any room/server creation UI.
 
 ## Accounts
-Username+password, optional email recovery, device sessions, Persian-first auth UI, rate-limited login,
-no pay-to-win purchases. Guest spectate of public season map (fog-limited) to show the living world.
+Username + password, Persian-first, simple. Pick a country after signup and play. No long
+setup screens, no choices that do not matter.
 
 ## Realtime protocol
-WebSocket, server authoritative ticks, delta updates (only changed provinces/stacks), order
-acknowledgements with reason codes in Persian, reconnect with snapshot+delta catch-up, order log per
-player for dispute/audit. Client prediction only for camera/UI, never for game truth.
+WebSocket, server authoritative, delta updates only for what changed, reconnect with
+snapshot + delta. Client sends orders only; the server decides results.
