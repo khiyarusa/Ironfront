@@ -42,3 +42,8 @@ first (doc 11).
   change hands, the country shape and border on the map change with them, live.
 - The game is very complete and epic in scope, but still simple to play and light on
   weak phones. Completeness lives under the surface; the player's actions stay few.
+
+
+## Province borders + modern lively theme (Amin, 2026-12-31 01:17 Tehran)
+- Province border alpha/width well below country borders; zoom-adaptive fade (hidden zoomed out, gentle fade-in zoomed in); denser/smaller provinces get fainter still. No eye strain.
+- Modern dynamic theme everywhere: smooth transitions, color/mood feedback on every interaction, living animated map/panels, optimized light rendering, weak-phone smooth. Feedback must never cost fps.
