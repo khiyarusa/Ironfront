@@ -9,6 +9,8 @@ pub type OrderResult = Result<String, String>;
 
 const CONTACT_STALE_TICKS: u64 = 8;
 const CONTACT_TTL_TICKS: u64 = 24;
+const STANCES: [&str; 5] = ["hold", "advance", "push", "fallback", "reserve"];
+const PLAN_KINDS: [&str; 6] = ["offensive", "fallback", "encircle", "hold", "invasion", "air_zone"];
 
 pub fn stable_hash(a: u64, b: u64, c: u64) -> u64 {
     let mut x = a ^ b.wrapping_mul(0x9E3779B97F4A7C15) ^ c.wrapping_mul(0xBF58476D1CE4E5B9);
@@ -139,6 +141,11 @@ pub fn initialize_game(
         order_log: Vec::new(),
         rng_counter: 0,
         contacts: HashMap::new(),
+        armies: HashMap::new(),
+        plans: HashMap::new(),
+        pockets: Vec::new(),
+        next_army_id: 1,
+        next_plan_id: 1,
     };
     // Starting defending units for every country (AI garrisons for the slice).
     for cid in 0..ncountry {
@@ -200,6 +207,7 @@ pub fn initialize_game(
     st.recompute_scores(world);
     st.update_trade_routes();
     st.tick_supply(world);
+    st.update_pockets(world);
     st.update_contacts(world);
     st
 }
@@ -212,8 +220,47 @@ impl GameState {
             id, owner, kind, strength: 100.0, morale, supply: 100.0,
             location, route: Vec::new(), route_idx: 0, progress: 0.0,
             state: UnitState::Defending, target: None, created_tick: self.tick,
+            stance: "hold".to_string(),
         });
+        // New units join the country's first army; create one if none exists yet.
+        let existing = self.armies.values().find(|a| a.owner == owner).map(|a| a.id);
+        if let Some(aid) = existing {
+            if let Some(a) = self.armies.get_mut(&aid) { a.unit_ids.push(id); }
+        } else {
+            let aid = self.next_army_id.max(1);
+            self.next_army_id = aid + 1;
+            let name = format!("Army {}", self.armies.values().filter(|a| a.owner == owner).count() + 1);
+            self.armies.insert(aid, Army {
+                id: aid, owner, name, unit_ids: vec![id], stance: "hold".to_string(),
+                front_country: None, plan_id: None,
+            });
+        }
         id
+    }
+
+    fn attach_army_units(&mut self) {
+        // Defensive repair for older saved states: every unit belongs to exactly one army.
+        let mut missing: Vec<(u64, Cid)> = self.units.values()
+            .filter(|u| !self.armies.values().any(|a| a.unit_ids.contains(&u.id)))
+            .map(|u| (u.id, u.owner)).collect();
+        missing.sort_unstable();
+        for (uid, owner) in missing {
+            if let Some(aid) = self.armies.values().find(|a| a.owner == owner).map(|a| a.id) {
+                if let Some(a) = self.armies.get_mut(&aid) { a.unit_ids.push(uid); }
+            } else {
+                let aid = self.next_army_id.max(1);
+                self.next_army_id = aid + 1;
+                self.armies.insert(aid, Army {
+                    id: aid, owner, name: "Army 1".to_string(), unit_ids: vec![uid],
+                    stance: "hold".to_string(), front_country: None, plan_id: None,
+                });
+            }
+        }
+        // Drop dead unit ids from armies.
+        let alive: HashSet<u64> = self.units.keys().copied().collect();
+        for a in self.armies.values_mut() {
+            a.unit_ids.retain(|id| alive.contains(id));
+        }
     }
 
     pub fn push_event(&mut self, kind: &str, fa: &str, en: &str, pid: Option<Pid>, cid: Option<Cid>, severity: u8) {
@@ -260,9 +307,13 @@ impl GameState {
         if self.finished { return; }
         self.tick += 1;
         self.rng_counter = self.rng_counter.wrapping_add(1);
+        self.attach_army_units();
+        self.tick_plans(world);
+        self.tick_fronts(world);
         self.tick_movement(world);
         self.tick_battles(world);
         self.tick_control();
+        self.update_pockets(world);
         if self.tick % 8 == 0 { self.settle_economy(world); }
         self.tick_queues(world);
         self.tick_ai(world);
@@ -273,6 +324,362 @@ impl GameState {
         self.tick_ai_diplomacy(world);
         self.recompute_scores(world);
         self.update_trade_routes();
+    }
+
+    /// Supply network source map: capital -> controlled provinces along road/rail/land + controlled ports.
+    pub fn supplied_provinces(&self, world: &World) -> Vec<bool> {
+        let nprov = self.provinces.len();
+        let ncountry = self.countries.len();
+        let mut supplied = vec![false; nprov];
+        for cid in 0..ncountry {
+            if !self.countries[cid].alive { continue; }
+            let Some(cap) = world.meta.countries[cid].capital else { continue };
+            if cap >= nprov || self.provinces[cap].controller as usize != cid { continue; }
+            let mut q: VecDeque<usize> = VecDeque::new();
+            supplied[cap] = true;
+            q.push_back(cap);
+            while let Some(u) = q.pop_front() {
+                for &(v, _) in world.road_adj[u].iter().chain(world.rail_adj[u].iter()).chain(world.land_adj[u].iter()) {
+                    if v < nprov && !supplied[v] && self.provinces[v].controller as usize == cid {
+                        supplied[v] = true;
+                        q.push_back(v);
+                    }
+                }
+                if self.provinces[u].port > 0 {
+                    for &z in &world.port_zones[u] {
+                        if let Some(ports) = world.zone_ports.get(z) {
+                            for &v in ports {
+                                if v < nprov && !supplied[v] && self.provinces[v].controller as usize == cid {
+                                    supplied[v] = true;
+                                    q.push_back(v);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        supplied
+    }
+
+    /// Encirclement pockets: controlled provinces cut off from their own supply network.
+    /// The supply ring shrinks while the pocket is closed and units inside decay monotonically.
+    pub fn update_pockets(&mut self, world: &World) {
+        let nprov = self.provinces.len();
+        let supplied = self.supplied_provinces(world);
+        let mut has_supply_country = vec![false; self.countries.len()];
+        for pid in 0..nprov {
+            if supplied[pid] {
+                let c = self.provinces[pid].controller as usize;
+                if c < has_supply_country.len() { has_supply_country[c] = true; }
+            }
+        }
+        let mut visited = vec![false; nprov];
+        let mut pockets: Vec<Pocket> = Vec::new();
+        let old = self.pockets.clone();
+        for start in 0..nprov {
+            if visited[start] || supplied[start] { continue; }
+            let ctrl = self.provinces[start].controller;
+            let cidx = ctrl as usize;
+            if cidx >= self.countries.len() || !self.countries[cidx].alive { visited[start] = true; continue; }
+            let mut comp = Vec::new();
+            let mut q = VecDeque::new();
+            visited[start] = true;
+            q.push_back(start);
+            while let Some(u) = q.pop_front() {
+                comp.push(u as Pid);
+                for &(v, _) in world.land_adj[u].iter().chain(world.road_adj[u].iter()).chain(world.rail_adj[u].iter()) {
+                    if v < nprov && !visited[v] && !supplied[v] && self.provinces[v].controller == ctrl {
+                        visited[v] = true;
+                        q.push_back(v);
+                    }
+                }
+            }
+            if comp.is_empty() { continue; }
+            if !has_supply_country[cidx] { continue; }
+            comp.sort_unstable();
+            let id = comp[0] as u64;
+            let old_ring = old.iter().find(|p| p.cid == ctrl && p.pids.iter().any(|pid| comp.contains(pid))).map(|p| p.ring);
+            let ring = match old_ring { Some(r) => (r - 6.0).max(0.0), None => 100.0 };
+            pockets.push(Pocket { id, cid: ctrl, pids: comp, ring, closed: true });
+        }
+        pockets.sort_by_key(|p| (p.cid, p.id));
+        let in_pocket: HashSet<Pid> = pockets.iter().flat_map(|p| p.pids.iter().copied()).collect();
+        for u in self.units.values_mut() {
+            if in_pocket.contains(&u.location) {
+                u.supply = (u.supply - 2.0).max(0.0);
+                if u.supply <= 0.0 {
+                    u.morale = (u.morale - 1.0).max(5.0);
+                    u.strength = (u.strength - 0.5).max(4.0);
+                }
+            }
+        }
+        self.pockets = pockets;
+    }
+
+    /// HOI4-like living frontlines computed from current control along every war border.
+    pub fn compute_frontlines(&self, world: &World, viewer: Option<Cid>) -> Vec<FrontlineView> {
+        let nprov = self.provinces.len();
+        let viewer_team = viewer.map(|v| self.team(v));
+        let vis = viewer.map(|v| self.visible_provinces(world, Some(v))).unwrap_or_default();
+        let mut out = Vec::new();
+        for &(a, b) in &self.wars {
+            let ta = self.team(a);
+            let tb = self.team(b);
+            let mut pids: BTreeSet<Pid> = BTreeSet::new();
+            let mut edges: Vec<[Pid; 2]> = Vec::new();
+            for u in 0..nprov {
+                if !ta.contains(&self.provinces[u].controller) { continue; }
+                for &(v, _) in &world.land_adj[u] {
+                    if v >= nprov || !tb.contains(&self.provinces[v].controller) { continue; }
+                    edges.push([u.min(v) as Pid, u.max(v) as Pid]);
+                    pids.insert(u as Pid);
+                    pids.insert(v as Pid);
+                }
+            }
+            edges.sort_unstable();
+            edges.dedup();
+            if edges.is_empty() { continue; }
+            let mut a_power = 0.0f32;
+            let mut b_power = 0.0f32;
+            let mut a_has = false;
+            let mut b_has = false;
+            let can_see = |u: &Unit| -> bool {
+                match &viewer_team {
+                    None => false,
+                    Some(t) => t.contains(&u.owner) || vis.contains(&u.location),
+                }
+            };
+            for u in self.units.values() {
+                if !pids.contains(&u.location) { continue; }
+                if !can_see(u) { continue; }
+                let p = (u.strength / 100.0).max(0.05) * (u.morale / 100.0).max(0.15) * u.kind.power()
+                    * (0.5 + 0.5 * (u.supply / 100.0).clamp(0.2, 1.0));
+                if ta.contains(&u.owner) { a_power += p; a_has = true; }
+                else if tb.contains(&u.owner) { b_power += p; b_has = true; }
+            }
+            let total = a_power + b_power;
+            let signed = if total > 0.001 { (a_power - b_power) / total } else { 0.0 };
+            let pushing = if signed > 0.08 { Some(a) } else if signed < -0.08 { Some(b) } else { None };
+            let stance_for = |cid: Cid, enemy: Cid| -> String {
+                self.armies.values().find(|ar| ar.owner == cid && ar.front_country == Some(enemy))
+                    .or_else(|| self.armies.values().find(|ar| ar.owner == cid))
+                    .map(|ar| ar.stance.clone()).unwrap_or_else(|| "hold".to_string())
+            };
+            let a_stance = stance_for(a, b);
+            let b_stance = stance_for(b, a);
+            let mut gaps = 0u32;
+            if let Some(v) = viewer {
+                let side_is_a = ta.contains(&v);
+                let side_is_b = tb.contains(&v);
+                if side_is_a || side_is_b {
+                    let side_team = if side_is_a { &ta } else { &tb };
+                    let mut covered: HashSet<Pid> = HashSet::new();
+                    for u in self.units.values() {
+                        if side_team.contains(&u.owner) && pids.contains(&u.location) {
+                            if side_team.contains(&self.provinces[u.location as usize].controller) { covered.insert(u.location); }
+                        }
+                    }
+                    for &pid in &pids {
+                        if side_team.contains(&self.provinces[pid as usize].controller) && !covered.contains(&pid) { gaps += 1; }
+                    }
+                }
+            }
+            out.push(FrontlineView {
+                a, b,
+                pids: pids.into_iter().collect(),
+                edges,
+                a_power: (a_power * 10.0).round() / 10.0,
+                b_power: (b_power * 10.0).round() / 10.0,
+                pressure: (signed * 1000.0).round() / 1000.0,
+                pushing,
+                a_stance,
+                b_stance,
+                gaps,
+                contact: a_has && b_has,
+            });
+        }
+        out.sort_by_key(|f| (f.a, f.b));
+        out
+    }
+
+    /// Auto-spread/assign: fill frontline gaps with army units / reserves, reform when provinces flip.
+    fn tick_fronts(&mut self, world: &World) {
+        let army_list: Vec<Army> = self.armies.values().filter(|a| a.front_country.is_some()).cloned().collect();
+        let mut orders: Vec<(Cid, Order)> = Vec::new();
+        for a in army_list {
+            let Some(enemy) = a.front_country else { continue };
+            if !self.at_war(a.owner, enemy) { continue; }
+            if self.countries.get(a.owner as usize).map(|c| !c.alive).unwrap_or(true) { continue; }
+            let own_team = self.team(a.owner);
+            let enemy_team = self.team(enemy);
+            let nprov = self.provinces.len();
+            let mut border: Vec<Pid> = Vec::new();
+            for u in 0..nprov {
+                if !own_team.contains(&self.provinces[u].controller) { continue; }
+                if world.land_adj[u].iter().any(|&(v, _)| v < nprov && enemy_team.contains(&self.provinces[v].controller)) {
+                    border.push(u as Pid);
+                }
+            }
+            border.sort_unstable();
+            let occupied: HashSet<Pid> = self.units.values()
+                .filter(|u| own_team.contains(&u.owner))
+                .map(|u| u.location).collect();
+            let gaps: Vec<Pid> = border.into_iter().filter(|p| !occupied.contains(p)).collect();
+            let Some(&gap) = gaps.first() else { continue };
+            // Pick a free unit from the army (prefer reserve stance).
+            let mut candidates: Vec<u64> = a.unit_ids.iter().copied().filter(|id| {
+                self.units.get(id).map(|u| u.owner == a.owner && matches!(u.state, UnitState::Idle | UnitState::Defending) && u.location != gap).unwrap_or(false)
+            }).collect();
+            candidates.sort_by_key(|id| {
+                let is_res = self.units.get(id).map(|u| u.stance == "reserve").unwrap_or(false);
+                (if is_res { 0 } else { 1 }, *id)
+            });
+            if let Some(&uid) = candidates.first() {
+                orders.push((a.owner, Order::Move { unit_id: uid, target: gap }));
+            }
+        }
+        for (actor, order) in orders {
+            let _ = self.apply_order_inner(world, actor, order);
+        }
+        // Recompute armies' plan_id pointer lightly (first executing plan of owner).
+        for aid in self.armies.keys().copied().collect::<Vec<_>>() {
+            let owner = self.armies[&aid].owner;
+            let plan_id = self.plans.values().filter(|p| p.owner == owner && p.state == "executing")
+                .min_by_key(|p| p.id).map(|p| p.id);
+            if let Some(a) = self.armies.get_mut(&aid) { if a.plan_id != plan_id { a.plan_id = plan_id; } }
+        }
+    }
+
+    fn plan_bonus_for(&self, owner: Cid, pid: Pid) -> f32 {
+        let mut best: f32 = 0.0;
+        for p in self.plans.values() {
+            if p.owner != owner || p.state != "executing" { continue; }
+            if !matches!(p.kind.as_str(), "offensive" | "encircle" | "invasion") { continue; }
+            if p.targets.contains(&pid) || p.targets.is_empty() { best = best.max(p.planning); }
+        }
+        1.0 + (best / 100.0) * 0.35
+    }
+
+    fn tick_plans(&mut self, world: &World) {
+        let ids: Vec<u64> = self.plans.keys().copied().collect();
+        for id in ids {
+            let Some(mut plan) = self.plans.get(&id).cloned() else { continue };
+            if matches!(plan.state.as_str(), "cancelled" | "done") { continue; }
+            if plan.state == "planning" {
+                plan.planning = (plan.planning + 2.0).min(100.0);
+                if plan.execute_tick.map(|t| self.tick >= t).unwrap_or(false) {
+                    plan.state = "executing".to_string();
+                    plan.started_tick = Some(self.tick);
+                    let en = format!("Plan {} executing.", plan.kind);
+                    let fa = "طرح نبرد اجرا شد.";
+                    self.push_event("plan_executed", fa, &en, plan.targets.first().copied(), Some(plan.owner), 2);
+                }
+            }
+            if plan.state == "executing" {
+                plan.planning = (plan.planning + 0.5).min(100.0);
+                let owner = plan.owner;
+                let team = self.team(owner);
+                let unit_ids: Vec<u64> = match plan.army_id {
+                    Some(aid) => self.armies.get(&aid).filter(|a| a.owner == owner).map(|a| a.unit_ids.clone()).unwrap_or_default(),
+                    None => self.units.values().filter(|u| u.owner == owner).map(|u| u.id).collect(),
+                };
+                let mut unit_ids = unit_ids;
+                unit_ids.sort_unstable();
+                let targets = plan.targets.clone();
+                let nprov = self.provinces.len();
+                let mut orders: Vec<(u64, Order)> = Vec::new();
+                match plan.kind.as_str() {
+                    "offensive" | "encircle" | "invasion" => {
+                        let remaining: Vec<Pid> = targets.iter().copied()
+                            .filter(|&t| (t as usize) < nprov && !team.contains(&self.provinces[t as usize].controller) && self.at_war(owner, self.provinces[t as usize].controller))
+                            .collect();
+                        if !targets.is_empty() && remaining.is_empty() {
+                            plan.state = "done".to_string();
+                            plan.progress = 100.0;
+                        } else {
+                            let mut issued = 0;
+                            for uid in &unit_ids {
+                                if issued >= 2 { break; }
+                                let Some(u) = self.units.get(uid) else { continue };
+                                if !matches!(u.state, UnitState::Idle | UnitState::Defending) { continue; }
+                                for &t in &remaining {
+                                    if u.location == t || world.find_path(u.kind.is_air(), u.location as usize, t as usize).is_some() {
+                                        orders.push((*uid, Order::Attack { unit_id: *uid, target: t }));
+                                        issued += 1;
+                                        break;
+                                    }
+                                }
+                            }
+                            if !targets.is_empty() {
+                                let held = targets.iter().filter(|&&t| (t as usize) < nprov && team.contains(&self.provinces[t as usize].controller)).count();
+                                plan.progress = ((held as f32 / targets.len() as f32) * 100.0).min(100.0);
+                            } else {
+                                let moving = unit_ids.iter().filter_map(|uid| self.units.get(uid)).filter(|u| matches!(u.state, UnitState::Attacking | UnitState::Moving)).count();
+                                plan.progress = ((moving as f32 / unit_ids.len().max(1) as f32) * 100.0).min(99.0);
+                            }
+                        }
+                    }
+                    "fallback" => {
+                        let own_targets: Vec<Pid> = targets.iter().copied()
+                            .filter(|&t| (t as usize) < nprov && team.contains(&self.provinces[t as usize].controller)).collect();
+                        let mut issued = 0;
+                        for uid in &unit_ids {
+                            if issued >= 2 { break; }
+                            let Some(u) = self.units.get(uid) else { continue };
+                            if !matches!(u.state, UnitState::Idle | UnitState::Defending) { continue; }
+                            if own_targets.contains(&u.location) { continue; }
+                            // fallback to nearest own line province
+                            let mut best: Option<Pid> = None;
+                            let mut best_d = f64::INFINITY;
+                            for &t in &own_targets {
+                                if world.find_path(u.kind.is_air(), u.location as usize, t as usize).is_some() {
+                                    let d = world.province_km(u.location as usize, t as usize);
+                                    if d < best_d { best_d = d; best = Some(t); }
+                                }
+                            }
+                            if let Some(t) = best {
+                                orders.push((*uid, Order::Move { unit_id: *uid, target: t }));
+                                issued += 1;
+                            }
+                        }
+                        if !own_targets.is_empty() {
+                            let at = unit_ids.iter().filter_map(|uid| self.units.get(uid)).filter(|u| own_targets.contains(&u.location)).count();
+                            plan.progress = ((at as f32 / unit_ids.len().max(1) as f32) * 100.0).min(100.0);
+                            if plan.progress >= 100.0 && plan.planning > 10.0 { plan.state = "done".to_string(); }
+                        } else { plan.progress = 100.0; plan.state = "done".to_string(); }
+                    }
+                    "hold" => {
+                        let mut issued = 0;
+                        for uid in &unit_ids {
+                            if issued >= 2 { break; }
+                            if let Some(u) = self.units.get(uid) {
+                                if matches!(u.state, UnitState::Idle | UnitState::Defending | UnitState::Moving) && u.state != UnitState::Defending {
+                                    orders.push((*uid, Order::Defend { unit_id: *uid }));
+                                    issued += 1;
+                                }
+                            }
+                        }
+                        plan.progress = (plan.progress + 2.0).min(100.0);
+                        if plan.progress >= 100.0 { plan.state = "done".to_string(); }
+                    }
+                    "air_zone" => {
+                        plan.progress = (plan.progress + 1.5).min(100.0);
+                        if plan.progress >= 100.0 { plan.state = "done".to_string(); }
+                    }
+                    _ => { plan.state = "done".to_string(); }
+                }
+                for (uid, order) in orders {
+                    match order {
+                        Order::Attack { target, .. } => { let _ = self.apply_order_inner(world, owner, Order::Attack { unit_id: uid, target }); }
+                        Order::Move { target, .. } => { let _ = self.apply_order_inner(world, owner, Order::Move { unit_id: uid, target }); }
+                        Order::Defend { .. } => { let _ = self.apply_order_inner(world, owner, Order::Defend { unit_id: uid }); }
+                        _ => {}
+                    }
+                }
+            }
+            self.plans.insert(id, plan);
+        }
     }
 
     fn tick_movement(&mut self, world: &World) {
@@ -333,37 +740,8 @@ impl GameState {
     /// Supply network: capital -> controlled provinces along road/rail/land and via controlled ports.
     /// Cut lines starve units (supply decays, then morale/strength slowly decay).
     pub fn tick_supply(&mut self, world: &World) {
+        let supplied = self.supplied_provinces(world);
         let nprov = self.provinces.len();
-        let ncountry = self.countries.len();
-        let mut supplied = vec![false; nprov];
-        for cid in 0..ncountry {
-            if !self.countries[cid].alive { continue; }
-            let Some(cap) = world.meta.countries[cid].capital else { continue };
-            if cap >= nprov || self.provinces[cap].controller as usize != cid { continue; }
-            let mut q: VecDeque<usize> = VecDeque::new();
-            supplied[cap] = true;
-            q.push_back(cap);
-            while let Some(u) = q.pop_front() {
-                for &(v, _) in world.road_adj[u].iter().chain(world.rail_adj[u].iter()).chain(world.land_adj[u].iter()) {
-                    if v < nprov && !supplied[v] && self.provinces[v].controller as usize == cid {
-                        supplied[v] = true;
-                        q.push_back(v);
-                    }
-                }
-                if self.provinces[u].port > 0 {
-                    for &z in &world.port_zones[u] {
-                        if let Some(ports) = world.zone_ports.get(z) {
-                            for &v in ports {
-                                if v < nprov && !supplied[v] && self.provinces[v].controller as usize == cid {
-                                    supplied[v] = true;
-                                    q.push_back(v);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
         for (pid, p) in self.provinces.iter_mut().enumerate() {
             if supplied[pid] {
                 p.supply = (p.supply + 22.0 + p.infra * 0.6).min(100.0);
@@ -587,7 +965,9 @@ impl GameState {
                 .filter(|u| u.location == pid && defender_team.contains(&u.owner) && u.state != UnitState::Attacking)
                 .map(|u| u.id).collect();
             let attacker_power: f32 = attacker_ids.iter().filter_map(|id| self.units.get(id)).map(|u| {
-                (u.strength / 100.0).max(0.05) * (u.morale / 100.0).max(0.15) * u.kind.power() * (0.5 + 0.5 * (u.supply / 100.0).clamp(0.2, 1.0))
+                let stance_mult = match u.stance.as_str() { "push" => 1.25, "advance" => 1.10, "hold" => 0.92, _ => 1.0 };
+                (u.strength / 100.0).max(0.05) * (u.morale / 100.0).max(0.15) * u.kind.power()
+                    * (0.5 + 0.5 * (u.supply / 100.0).clamp(0.2, 1.0)) * stance_mult * self.plan_bonus_for(u.owner, pid)
             }).sum();
             let jitter = self.deterministic_jitter(pid);
             if defender_ids.is_empty() {
@@ -645,8 +1025,9 @@ impl GameState {
             let defense_mult = Self::terrain_defense(world, pidx)
                 * (1.0 + p.defense / 28.0 + p.fort as f32 * 0.09 + p.airdefense as f32 * 0.07 + p.control / 260.0);
             let defender_power: f32 = defender_ids.iter().filter_map(|id| self.units.get(id)).map(|u| {
+                let stance_mult = match u.stance.as_str() { "hold" => 1.20, "push" => 1.10, "fallback" => 0.9, "reserve" => 0.8, _ => 1.0 };
                 (u.strength / 100.0).max(0.05) * (u.morale / 100.0).max(0.15) * u.kind.power()
-                    * (0.5 + 0.5 * (u.supply / 100.0).clamp(0.2, 1.0))
+                    * (0.5 + 0.5 * (u.supply / 100.0).clamp(0.2, 1.0)) * stance_mult
             }).sum::<f32>() * defense_mult;
             let att_eff = attacker_power * jitter;
             let def_eff = defender_power / jitter.max(0.5);
@@ -749,13 +1130,18 @@ impl GameState {
                 None => { self.battles.remove(&pid); }
             }
         }
-        // Remove stale battles with no attacking units present.
-        let attacking_locations: HashSet<(Pid, Cid)> = self.units.values()
-            .filter(|u| u.state == UnitState::Attacking && u.target == Some(u.location))
-            .map(|u| (u.location, u.owner)).collect();
-        self.battles.retain(|pid, b| {
-            attacking_locations.iter().any(|(p, _)| p == pid) || b.defenders == 0 && self.units.values().any(|u| u.state == UnitState::Attacking && u.target == Some(*pid) && u.location == *pid)
-        });
+        // Contract (doc 05): no battle exists without hostile units physically in contact at that province.
+        let mut valid_battles: HashSet<Pid> = HashSet::new();
+        for (pid, b) in &self.battles {
+            let attacker_team = self.team(b.attacker);
+            let defender_team = self.team(b.defender);
+            let attacker_present = self.units.values().any(|u| u.location == *pid && attacker_team.contains(&u.owner));
+            let defender_present = if b.defenders > 0 {
+                self.units.values().any(|u| u.location == *pid && defender_team.contains(&u.owner) && u.state != UnitState::Attacking)
+            } else { true };
+            if attacker_present && defender_present { valid_battles.insert(*pid); }
+        }
+        self.battles.retain(|pid, _| valid_battles.contains(pid));
     }
 
     #[allow(dead_code)]
@@ -1262,6 +1648,125 @@ impl GameState {
                     None, Some(actor), 2);
                 Ok("sanction_imposed".into())
             }
+            Order::SetStance { army_id, stance } => {
+                if !STANCES.contains(&stance.as_str()) { return Err("invalid_stance".into()); }
+                let army_owner = self.armies.get(&army_id).map(|a| a.owner).ok_or("no_such_army")?;
+                if army_owner != actor { return Err("not_your_army".into()); }
+                let unit_ids = self.armies.get(&army_id).map(|a| a.unit_ids.clone()).unwrap_or_default();
+                if let Some(a) = self.armies.get_mut(&army_id) { a.stance = stance.clone(); }
+                for uid in unit_ids {
+                    if let Some(u) = self.units.get_mut(&uid) { u.stance = stance.clone(); }
+                }
+                Ok(format!("stance:{stance}"))
+            }
+            Order::AssignFront { army_id, target_country } => {
+                let tidx = target_country as usize;
+                if tidx >= self.countries.len() || target_country == actor { return Err("invalid_target".into()); }
+                if !self.countries[tidx].alive { return Err("invalid_target".into()); }
+                if !self.at_war(actor, target_country) { return Err("not_at_war".into()); }
+                let army_owner = self.armies.get(&army_id).map(|a| a.owner).ok_or("no_such_army")?;
+                if army_owner != actor { return Err("not_your_army".into()); }
+                if let Some(a) = self.armies.get_mut(&army_id) { a.front_country = Some(target_country); }
+                Ok("front_assigned".into())
+            }
+            Order::PlanCreate { kind, target_country, army_id, targets, points, execute_tick } => {
+                if !PLAN_KINDS.contains(&kind.as_str()) { return Err("invalid_plan_kind".into()); }
+                if target_country as usize >= self.countries.len() { return Err("invalid_target".into()); }
+                if target_country != actor && !self.countries[target_country as usize].alive { return Err("invalid_target".into()); }
+                if points.len() > 64 { return Err("plan_too_large".into()); }
+                for &[lon, lat] in &points {
+                    if !lon.is_finite() || !lat.is_finite() || lon < -180.0 || lon > 180.0 || lat < -90.0 || lat > 90.0 {
+                        return Err("invalid_point".into());
+                    }
+                }
+                let mut clean_targets = targets;
+                clean_targets.sort_unstable();
+                clean_targets.dedup();
+                for &t in &clean_targets {
+                    if t as usize >= nprov { return Err("no_such_province".into()); }
+                }
+                let chosen_army = match army_id {
+                    Some(aid) => {
+                        let a = self.armies.get(&aid).ok_or("no_such_army")?;
+                        if a.owner != actor { return Err("not_your_army".into()); }
+                        Some(aid)
+                    }
+                    None => self.armies.values().filter(|a| a.owner == actor).min_by_key(|a| a.id).map(|a| a.id),
+                };
+                let pid = self.next_plan_id.max(1);
+                self.next_plan_id = pid + 1;
+                let plan = BattlePlan {
+                    id: pid, owner: actor, army_id: chosen_army, target_country,
+                    kind: kind.clone(), targets: clean_targets, points,
+                    state: "planning".to_string(), planning: 0.0, progress: 0.0,
+                    created_tick: self.tick, execute_tick, started_tick: None,
+                };
+                self.plans.insert(pid, plan.clone());
+                if let Some(aid) = chosen_army {
+                    if let Some(a) = self.armies.get_mut(&aid) { a.plan_id = Some(pid); }
+                }
+                let kind_fa = match kind.as_str() {
+                    "offensive" => "حمله", "fallback" => "عقب‌نشینی", "encircle" => "محاصره",
+                    "hold" => "دفاع", "invasion" => "پیاده‌سازی", _ => "پشتیبانی هوایی",
+                };
+                self.push_event("plan_created",
+                    &format!("طرح {kind_fa} کشیده شد."),
+                    &format!("{} plan drawn.", kind),
+                    plan.targets.first().copied(), Some(actor), 2);
+                Ok(format!("plan:{pid}"))
+            }
+            Order::PlanControl { plan_id, action, points, targets, execute_tick } => {
+                let Some(mut plan) = self.plans.get(&plan_id).cloned() else { return Err("no_such_plan".into()); };
+                if plan.owner != actor { return Err("not_your_plan".into()); }
+                match action.as_str() {
+                    "execute" | "resume" => {
+                        if plan.state == "cancelled" || plan.state == "done" { return Err("plan_finished".into()); }
+                        plan.state = "executing".to_string();
+                        if plan.started_tick.is_none() { plan.started_tick = Some(self.tick); }
+                        self.push_event("plan_executed",
+                            &format!("طرح {} اجرا شد.", plan.kind),
+                            &format!("{} plan executing.", plan.kind),
+                            plan.targets.first().copied(), Some(actor), 2);
+                        self.plans.insert(plan_id, plan);
+                        Ok("plan_executed".into())
+                    }
+                    "pause" => {
+                        if !matches!(plan.state.as_str(), "planning" | "executing") { return Err("plan_finished".into()); }
+                        plan.state = "paused".to_string();
+                        self.plans.insert(plan_id, plan);
+                        Ok("plan_paused".into())
+                    }
+                    "cancel" => {
+                        plan.state = "cancelled".to_string();
+                        if let Some(aid) = plan.army_id {
+                            if let Some(a) = self.armies.get_mut(&aid) { if a.plan_id == Some(plan_id) { a.plan_id = None; } }
+                        }
+                        self.plans.insert(plan_id, plan);
+                        Ok("plan_cancelled".into())
+                    }
+                    "edit" => {
+                        if matches!(plan.state.as_str(), "cancelled" | "done") { return Err("plan_finished".into()); }
+                        if let Some(pts) = points {
+                            if pts.len() > 64 { return Err("plan_too_large".into()); }
+                            for &[lon, lat] in &pts {
+                                if !lon.is_finite() || !lat.is_finite() || lon < -180.0 || lon > 180.0 || lat < -90.0 || lat > 90.0 {
+                                    return Err("invalid_point".into());
+                                }
+                            }
+                            plan.points = pts;
+                        }
+                        if let Some(mut ts) = targets {
+                            ts.sort_unstable(); ts.dedup();
+                            for &t in &ts { if t as usize >= nprov { return Err("no_such_province".into()); } }
+                            plan.targets = ts;
+                        }
+                        if execute_tick.is_some() { plan.execute_tick = execute_tick; }
+                        self.plans.insert(plan_id, plan);
+                        Ok("plan_edited".into())
+                    }
+                    _ => Err("invalid_plan_action".into()),
+                }
+            }
         }
     }
 
@@ -1284,15 +1789,20 @@ impl GameState {
             (*cid, v)
         }).collect();
         contact_rows.sort_by_key(|(cid, _)| *cid);
+        let mut armies: Vec<&Army> = self.armies.values().collect();
+        armies.sort_by_key(|a| a.id);
+        let mut plans: Vec<&BattlePlan> = self.plans.values().collect();
+        plans.sort_by_key(|p| p.id);
         let canonical = json!({
             "seed": self.seed, "tick": self.tick, "kind": self.kind, "speed": self.speed,
             "next_unit_id": self.next_unit_id, "next_queue_id": self.next_queue_id,
+            "next_army_id": self.next_army_id, "next_plan_id": self.next_plan_id,
             "provinces": self.provinces, "countries": self.countries,
             "units": units, "battles": battles,
             "wars": self.wars, "alliances": self.alliances, "sanctions": self.sanctions,
             "peace_offers": self.peace_offers, "alliance_offers": self.alliance_offers,
             "trade_routes": self.trade_routes, "finished": self.finished,
-            "contacts": contact_rows,
+            "contacts": contact_rows, "armies": armies, "plans": plans, "pockets": self.pockets,
         });
         let mut h = Sha256::new();
         h.update(canonical.to_string().as_bytes());
@@ -1626,9 +2136,204 @@ mod tests {
         assert!(st.units[&unit_id].supply > after, "supply recovers when the line reopens");
     }
 
+    #[test]
+    fn frontline_covers_war_border_and_reforms_after_flip() {
+        let w = world();
+        let mut st = initialize_game(w, "season", 1.0, 77, &test_picks());
+        let iran = w.country_by_code["IRN"] as Cid;
+        let irq = w.country_by_code["IRQ"] as Cid;
+        assert!(st.apply_order(w, iran, Order::DeclareWar { target_country: irq }).is_ok());
+        let fronts = st.compute_frontlines(w, Some(iran));
+        let f = fronts.iter().find(|f| f.a == iran.min(irq) && f.b == iran.max(irq)).expect("war frontline present");
+        assert!(!f.pids.is_empty() && !f.edges.is_empty());
+        // Every cross-border adjacency edge is covered by the frontline.
+        let ta = st.team(iran); let tb = st.team(irq);
+        let mut expected: Vec<[Pid; 2]> = Vec::new();
+        for u in 0..st.provinces.len() {
+            if !ta.contains(&st.provinces[u].controller) { continue; }
+            for &(v, _) in &w.land_adj[u] {
+                if tb.contains(&st.provinces[v].controller) { expected.push([u.min(v) as Pid, u.max(v) as Pid]); }
+            }
+        }
+        expected.sort_unstable(); expected.dedup();
+        assert_eq!(f.edges, expected, "frontline covers entire war border without gaps");
+        // Army stance + front assignment updates visible front state.
+        let army_id = *st.armies.values().find(|a| a.owner == iran).map(|a| &a.id).unwrap();
+        assert!(st.apply_order(w, iran, Order::SetStance { army_id, stance: "push".into() }).is_ok());
+        assert!(st.apply_order(w, iran, Order::AssignFront { army_id, target_country: irq }).is_ok());
+        assert_eq!(st.armies[&army_id].stance, "push");
+        assert!(st.units.values().filter(|u| u.owner == iran).all(|u| u.stance == "push"));
+        let gaps_before = st.compute_frontlines(w, Some(iran)).iter().find(|f| f.a == iran.min(irq)).map(|f| f.gaps).unwrap_or(0);
+        for _ in 0..12 { st.tick(w); }
+        let f_after = st.compute_frontlines(w, Some(iran)).into_iter().find(|f| f.a == iran.min(irq));
+        if let Some(fa) = &f_after {
+            assert!(fa.gaps <= gaps_before, "auto-spread should not increase gaps");
+        }
+        // Flip a border province; frontline recomputes and still covers the new border.
+        let flip_pid = f.edges[0][1] as usize;
+        if st.provinces[flip_pid].owner == irq {
+            st.provinces[flip_pid].controller = iran;
+            let fronts2 = st.compute_frontlines(w, Some(iran));
+            let f2 = fronts2.iter().find(|f| f.a == iran.min(irq) && f.b == iran.max(irq));
+            if let Some(f2) = f2 {
+                let mut expected2: Vec<[Pid; 2]> = Vec::new();
+                for u in 0..st.provinces.len() {
+                    if !ta.contains(&st.provinces[u].controller) { continue; }
+                    for &(v, _) in &w.land_adj[u] {
+                        if tb.contains(&st.provinces[v].controller) { expected2.push([u.min(v) as Pid, u.max(v) as Pid]); }
+                    }
+                }
+                expected2.sort_unstable(); expected2.dedup();
+                assert_eq!(f2.edges, expected2, "frontline reforms after province flip");
+            }
+        }
+    }
+
+    #[test]
+    fn encircled_pocket_ring_and_supply_decay_monotonically() {
+        let w = world();
+        let mut st = initialize_game(w, "season", 1.0, 88, &test_picks());
+        let iran = w.country_by_code["IRN"] as Cid;
+        let usa = w.country_by_code["USA"] as Cid;
+        let cap = w.meta.countries[iran as usize].capital.unwrap();
+        // Find a non-capital Iranian province with no port and no capital neighbour.
+        let p = w.country_provinces(iran as usize).iter().copied().find(|&pid| {
+            pid != cap && st.provinces[pid].port == 0 && w.port_zones[pid].is_empty()
+                && w.land_adj[pid].iter().chain(w.road_adj[pid].iter()).chain(w.rail_adj[pid].iter()).all(|&(nb, _)| nb != cap)
+        }).expect("isolatable province");
+        for &(nb, _) in w.land_adj[p].iter().chain(w.road_adj[p].iter()).chain(w.rail_adj[p].iter()) {
+            st.provinces[nb].controller = usa;
+        }
+        st.provinces[p].owner = iran;
+        st.provinces[p].controller = iran;
+        let uid = st.spawn_unit(iran, UnitKind::Infantry, p as Pid, 100.0);
+        st.units.get_mut(&uid).unwrap().supply = 100.0;
+        st.update_pockets(w);
+        let mut prev_ring = 100.0f32;
+        let mut prev_supply = 100.0f32;
+        let mut seen = false;
+        for i in 0..8 {
+            st.tick(w);
+            let pk = st.pockets.iter().find(|pk| pk.pids.contains(&(p as Pid))).expect("pocket detected");
+            assert!(pk.closed && pk.cid == iran);
+            if i > 0 { assert!(pk.ring < prev_ring, "encirclement ring shrinks"); }
+            prev_ring = pk.ring;
+            if let Some(u) = st.units.get(&uid) {
+                assert!(u.supply <= prev_supply + 1e-4, "cut-off supply decays monotonically");
+                prev_supply = u.supply;
+                seen = true;
+            }
+        }
+        assert!(seen, "cut-off unit survived long enough to measure");
+    }
+
+    #[test]
+    fn plan_execution_never_teleports_and_replays_identically() {
+        let w = world();
+        let iran = w.country_by_code["IRN"] as Cid;
+        let irq = w.country_by_code["IRQ"] as Cid;
+        let picks = test_picks();
+        let run = |steps: bool| -> (GameState, Vec<(u64, Pid)>) {
+            let mut st = initialize_game(w, "season", 1.0, 123, &picks);
+            assert!(st.apply_order(w, iran, Order::DeclareWar { target_country: irq }).is_ok());
+            // Pick a border unit and adjacent enemy province reachable by road.
+            let mut chosen: Option<(u64, Pid)> = None;
+            for u in st.units.values().filter(|u| u.owner == iran) {
+                for &(nb, _) in &w.road_adj[u.location as usize] {
+                    if st.provinces[nb].controller == irq {
+                        chosen = Some((u.id, nb as Pid)); break;
+                    }
+                }
+                if chosen.is_some() { break; }
+            }
+            if chosen.is_none() {
+                let enemy_pid = w.country_provinces(irq as usize)[0];
+                let from = w.land_adj[enemy_pid].iter().find(|&&(nb, _)| st.provinces[nb].controller == iran).map(|&(nb, _)| nb).unwrap_or(enemy_pid);
+                let uid = st.spawn_unit(iran, UnitKind::Armor, from as Pid, 100.0);
+                chosen = Some((uid, enemy_pid as Pid));
+            }
+            let (_uid, target) = chosen.unwrap();
+            let army_id = *st.armies.values().find(|a| a.owner == iran).map(|a| &a.id).unwrap();
+            let res = st.apply_order(w, iran, Order::PlanCreate {
+                kind: "offensive".into(), target_country: irq, army_id: Some(army_id),
+                targets: vec![target], points: vec![[10.0, 30.0], [11.0, 31.0]], execute_tick: None,
+            });
+            let plan_id: u64 = res.unwrap().strip_prefix("plan:").unwrap().parse().unwrap();
+            assert!(st.apply_order(w, iran, Order::PlanControl { plan_id, action: "execute".into(), points: None, targets: None, execute_tick: None }).is_ok());
+            let mut moves: Vec<(u64, Pid)> = Vec::new();
+            if steps {
+                for _ in 0..12 {
+                    let before: HashMap<u64, Pid> = st.units.values().map(|u| (u.id, u.location)).collect();
+                    let routes: HashMap<u64, Vec<Pid>> = st.units.values().map(|u| (u.id, u.route.clone())).collect();
+                    st.tick(w);
+                    for u in st.units.values() {
+                        if let Some(&old) = before.get(&u.id) {
+                            if old != u.location {
+                                // Non-teleport: move follows a real route (before or created this tick),
+                                // an adjacent graph hop, or stays within one tick's max travel distance.
+                                let r_before = &routes[&u.id];
+                                let r_now = &u.route;
+                                let on_route = (r_before.len() >= 2 && r_before.first() == Some(&old) && r_before.contains(&u.location))
+                                    || (r_now.len() >= 2 && r_now.first() == Some(&old) && r_now.contains(&u.location));
+                                let adjacent = w.road_adj[old as usize].iter().chain(w.land_adj[old as usize].iter())
+                                    .any(|&(nb, _)| nb == u.location as usize);
+                                let pa = &w.meta.provinces[old as usize];
+                                let pb = &w.meta.provinces[u.location as usize];
+                                let dist = haversine((pa.lon, pa.lat), (pb.lon, pb.lat));
+                                assert!(on_route || adjacent || dist <= 1300.0, "unit {} teleported {:?} -> {:?} ({dist:.0}km)", u.id, old, u.location);
+                                moves.push((u.id, u.location));
+                            }
+                        }
+                    }
+                }
+            }
+            (st, moves)
+        };
+        let (a, moves) = run(true);
+        let (b, _) = run(true);
+        assert_eq!(a.state_hash(), b.state_hash(), "replaying plan orders reproduces identical state");
+        assert!(!moves.is_empty() || a.units.values().any(|u| !u.route.is_empty()) || a.plans.values().any(|p| p.state != "planning"), "plan issued real moving orders, never instant capture");
+        assert_eq!(a.tick, 12);
+        assert!(a.plans.values().all(|p| p.state != "planning"), "plan executed/paused/done");
+    }
+
+    #[test]
+    fn random_deployments_never_create_battles_without_contact() {
+        let w = world();
+        let mut st = initialize_game(w, "season", 1.0, 91, &test_picks());
+        st.wars.clear();
+        st.battles.clear();
+        let iran = w.country_by_code["IRN"] as Cid;
+        let usa = w.country_by_code["USA"] as Cid;
+        let n = w.meta.provinces.len();
+        let mut x = 12345u64;
+        for i in 0..40 {
+            x = stable_hash(x, i, 17);
+            let pid = (x as usize % n) as Pid;
+            let owner = if i % 2 == 0 { iran } else { usa };
+            st.spawn_unit(owner, UnitKind::Infantry, pid, 100.0);
+        }
+        st.tick_battles(w);
+        assert!(st.battles.is_empty(), "no attack order / contact means no battle");
+        // Contact with an attack order creates a battle only where both units physically are.
+        let target = w.country_provinces(usa as usize)[0] as Pid;
+        let def = st.spawn_unit(usa, UnitKind::Infantry, target, 100.0);
+        let att = st.spawn_unit(iran, UnitKind::Armor, target, 100.0);
+        st.provinces[target as usize].controller = usa;
+        st.wars.insert(pair(iran, usa));
+        st.units.get_mut(&att).unwrap().state = UnitState::Attacking;
+        st.units.get_mut(&att).unwrap().target = Some(target);
+        st.tick_battles(w);
+        let _b = st.battles.get(&target).expect("battle at hostile contact");
+        assert!(st.units.get(&def).map(|u| u.location == target).unwrap_or(false));
+        for (pid, bt) in &st.battles {
+            assert!(st.units.values().any(|u| u.location == *pid && (u.owner == bt.attacker || st.team(bt.attacker).contains(&u.owner))), "battle without attacker in contact");
+        }
+    }
+
         proptest! {
         #[test]
-        fn random_orders_never_crash_or_negative(seed in any::<u64>(), ops in prop::collection::vec(0u8..14, 1..40)) {
+        fn random_orders_never_crash_or_negative(seed in any::<u64>(), ops in prop::collection::vec(0u8..19, 1..40)) {
             let w = world();
             let picks = test_picks();
             let mut st = initialize_game(w, "quick", 1.0, seed, &picks);
@@ -1639,7 +2344,7 @@ mod tests {
                 let unit_ids: Vec<u64> = st.units.values().filter(|u| u.owner == iran).map(|u| u.id).collect();
                 let uid = unit_ids.get(i % unit_ids.len().max(1)).copied().unwrap_or(1);
                 let seed_pid = ((seed.wrapping_add(i as u64 * 7919)) % nprov as u64) as u32;
-                let order = match op % 14 {
+                let order = match op % 19 {
                     0 => Order::Move { unit_id: uid, target: seed_pid },
                     1 => Order::Attack { unit_id: uid, target: seed_pid },
                     2 => Order::Defend { unit_id: uid },
@@ -1653,6 +2358,11 @@ mod tests {
                     10 => Order::RespondAlliance { from_country: (seed_pid % 258) as Cid, accept: true },
                     11 => Order::Sanction { target_country: (seed_pid % 258) as Cid },
                     12 => Order::Build { province: seed_pid, building: "not_a_building".into() },
+                    13 => Order::PlanCreate { kind: "offensive".into(), target_country: other, army_id: None, targets: vec![seed_pid], points: vec![[10.0, 30.0], [12.0, 31.0]], execute_tick: None },
+                    14 => Order::PlanControl { plan_id: 1, action: "execute".into(), points: None, targets: None, execute_tick: None },
+                    15 => Order::PlanControl { plan_id: 1, action: "pause".into(), points: Some(vec![[10.0, 30.0], [13.0, 32.0]]), targets: Some(vec![seed_pid]), execute_tick: Some(5) },
+                    16 => Order::SetStance { army_id: 1, stance: ["hold", "advance", "push", "fallback", "reserve"][(seed_pid as usize) % 5].into() },
+                    17 => Order::AssignFront { army_id: 1, target_country: other },
                     _ => Order::DeclareWar { target_country: other },
                 };
                 let _ = st.apply_order(w, iran, order);

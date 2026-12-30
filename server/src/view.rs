@@ -117,6 +117,27 @@ impl GameState {
                 .unwrap_or_default()
         };
         contacts.sort_by_key(|c| c.unit_id);
+        let mut armies: Vec<Army> = viewer.map(|v| {
+            let mut a: Vec<Army> = self.armies.values().filter(|a| a.owner == v).cloned().collect();
+            a.sort_by_key(|a| a.id);
+            a
+        }).unwrap_or_default();
+        let mut plans: Vec<BattlePlan> = viewer.map(|v| {
+            let mut p: Vec<BattlePlan> = self.plans.values().filter(|p| p.owner == v).cloned().collect();
+            p.sort_by_key(|p| p.id);
+            p
+        }).unwrap_or_default();
+        let frontlines = self.compute_frontlines(world, viewer);
+        let mut pockets: Vec<Pocket> = if spectator || viewer.is_none() {
+            Vec::new()
+        } else {
+            let v = viewer.unwrap();
+            let team = self.team(v);
+            self.pockets.iter().filter(|p| team.contains(&p.cid) || p.pids.iter().any(|pid| vis.contains(pid))).cloned().collect()
+        };
+        pockets.sort_by_key(|p| (p.cid, p.id));
+        armies.sort_by_key(|a| a.id);
+        plans.sort_by_key(|p| p.id);
         PlayerView {
             spectator: spectator || viewer.is_none(),
             your_country: viewer,
@@ -139,6 +160,10 @@ impl GameState {
             events,
             trade_routes: self.trade_routes.clone(),
             contacts,
+            armies,
+            plans,
+            frontlines,
+            pockets,
         }
     }
 }
@@ -158,6 +183,7 @@ impl Unit {
             progress: if friendly { self.progress } else { 0.0 },
             state: self.state.clone(),
             target: if friendly { self.target } else { None },
+            stance: self.stance.clone(),
         }
     }
 }
@@ -214,6 +240,10 @@ pub fn diff_views(old: &PlayerView, new: &PlayerView) -> Vec<DeltaOp> {
     if old.ranking != new.ranking { ops.push(DeltaOp::SetRanking { ranking: new.ranking.clone() }); }
     if old.trade_routes != new.trade_routes { ops.push(DeltaOp::SetTradeRoutes { routes: new.trade_routes.clone() }); }
     if old.contacts != new.contacts { ops.push(DeltaOp::SetContacts { contacts: new.contacts.clone() }); }
+    if old.armies != new.armies { ops.push(DeltaOp::SetArmies { armies: new.armies.clone() }); }
+    if old.plans != new.plans { ops.push(DeltaOp::SetPlans { plans: new.plans.clone() }); }
+    if old.frontlines != new.frontlines { ops.push(DeltaOp::SetFrontlines { frontlines: new.frontlines.clone() }); }
+    if old.pockets != new.pockets { ops.push(DeltaOp::SetPockets { pockets: new.pockets.clone() }); }
     if old.finished != new.finished { ops.push(DeltaOp::SetFinished { finished: new.finished }); }
     ops
 }
@@ -259,6 +289,10 @@ pub fn apply_delta(view: &mut PlayerView, delta: &StateDelta) {
             DeltaOp::SetRanking { ranking } => view.ranking = ranking.clone(),
             DeltaOp::SetTradeRoutes { routes } => view.trade_routes = routes.clone(),
             DeltaOp::SetContacts { contacts } => view.contacts = contacts.clone(),
+            DeltaOp::SetArmies { armies } => view.armies = armies.clone(),
+            DeltaOp::SetPlans { plans } => view.plans = plans.clone(),
+            DeltaOp::SetFrontlines { frontlines } => view.frontlines = frontlines.clone(),
+            DeltaOp::SetPockets { pockets } => view.pockets = pockets.clone(),
             DeltaOp::SetFinished { finished } => view.finished = *finished,
         }
     }

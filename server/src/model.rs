@@ -97,6 +97,8 @@ impl UnitKind {
 #[serde(rename_all = "snake_case")]
 pub enum UnitState { Idle, Moving, Attacking, Defending, Retreating }
 
+fn default_stance() -> String { "hold".to_string() }
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Unit {
     pub id: u64,
@@ -112,6 +114,9 @@ pub struct Unit {
     pub state: UnitState,
     pub target: Option<Pid>,
     pub created_tick: u64,
+    /// Army/front stance: hold, advance, push, fallback, reserve.
+    #[serde(default = "default_stance")]
+    pub stance: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -128,6 +133,77 @@ pub struct UnitView {
     pub progress: f32,
     pub state: UnitState,
     pub target: Option<Pid>,
+    #[serde(default = "default_stance")]
+    pub stance: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Army {
+    pub id: u64,
+    pub owner: Cid,
+    pub name: String,
+    pub unit_ids: Vec<u64>,
+    pub stance: String,
+    #[serde(default)]
+    pub front_country: Option<Cid>,
+    #[serde(default)]
+    pub plan_id: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct BattlePlan {
+    pub id: u64,
+    pub owner: Cid,
+    #[serde(default)]
+    pub army_id: Option<u64>,
+    pub target_country: Cid,
+    /// offensive, fallback, encircle, hold, invasion, air_zone
+    pub kind: String,
+    #[serde(default)]
+    pub targets: Vec<Pid>,
+    /// Drawn line/arrow points as [lon, lat] pairs.
+    #[serde(default)]
+    pub points: Vec<[f32; 2]>,
+    /// planning, executing, paused, done, cancelled
+    pub state: String,
+    pub planning: f32,
+    pub progress: f32,
+    pub created_tick: u64,
+    #[serde(default)]
+    pub execute_tick: Option<u64>,
+    #[serde(default)]
+    pub started_tick: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FrontlineView {
+    pub a: Cid,
+    pub b: Cid,
+    /// Border provinces on both sides, de-duplicated.
+    pub pids: Vec<Pid>,
+    /// Cross-border adjacency pairs [pid_a, pid_b].
+    pub edges: Vec<[Pid; 2]>,
+    pub a_power: f32,
+    pub b_power: f32,
+    /// Positive pushes toward b, negative toward a. 0 = balanced.
+    pub pressure: f32,
+    pub pushing: Option<Cid>,
+    pub a_stance: String,
+    pub b_stance: String,
+    /// Border provinces of the viewer's side without a friendly unit on them.
+    pub gaps: u32,
+    pub contact: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Pocket {
+    pub id: u64,
+    /// Country whose cut-off provinces form this pocket.
+    pub cid: Cid,
+    pub pids: Vec<Pid>,
+    /// Supply ring 0..100, shrinks while closed.
+    pub ring: f32,
+    pub closed: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -244,6 +320,34 @@ pub enum Order {
     ProposeAlliance { target_country: Cid },
     RespondAlliance { from_country: Cid, accept: bool },
     Sanction { target_country: Cid },
+    /// Set army/front stance: hold, advance, push, fallback, reserve.
+    SetStance { army_id: u64, stance: String },
+    /// Assign an army to a war border; server spreads units and fills gaps.
+    AssignFront { army_id: u64, target_country: Cid },
+    /// Draw a battle plan on the map (offensive, fallback, encircle, hold, invasion, air_zone).
+    PlanCreate {
+        kind: String,
+        target_country: Cid,
+        #[serde(default)]
+        army_id: Option<u64>,
+        #[serde(default)]
+        targets: Vec<Pid>,
+        #[serde(default)]
+        points: Vec<[f32; 2]>,
+        #[serde(default)]
+        execute_tick: Option<u64>,
+    },
+    /// Live plan control: execute, pause, resume, cancel, edit (points/targets/execute_tick).
+    PlanControl {
+        plan_id: u64,
+        action: String,
+        #[serde(default)]
+        points: Option<Vec<[f32; 2]>>,
+        #[serde(default)]
+        targets: Option<Vec<Pid>>,
+        #[serde(default)]
+        execute_tick: Option<u64>,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -273,6 +377,16 @@ pub struct GameState {
     pub rng_counter: u64,
     #[serde(default)]
     pub contacts: HashMap<Cid, HashMap<u64, Contact>>,
+    #[serde(default)]
+    pub armies: HashMap<u64, Army>,
+    #[serde(default)]
+    pub plans: HashMap<u64, BattlePlan>,
+    #[serde(default)]
+    pub pockets: Vec<Pocket>,
+    #[serde(default)]
+    pub next_army_id: u64,
+    #[serde(default)]
+    pub next_plan_id: u64,
 }
 
 /// Last-known enemy contact kept for a viewer after the unit leaves sensor range.
@@ -311,6 +425,14 @@ pub struct PlayerView {
     pub trade_routes: Vec<TradeRoute>,
     #[serde(default)]
     pub contacts: Vec<Contact>,
+    #[serde(default)]
+    pub armies: Vec<Army>,
+    #[serde(default)]
+    pub plans: Vec<BattlePlan>,
+    #[serde(default)]
+    pub frontlines: Vec<FrontlineView>,
+    #[serde(default)]
+    pub pockets: Vec<Pocket>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -341,5 +463,9 @@ pub enum DeltaOp {
     SetRanking { ranking: Vec<RankingRow> },
     SetTradeRoutes { routes: Vec<TradeRoute> },
     SetContacts { contacts: Vec<Contact> },
+    SetArmies { armies: Vec<Army> },
+    SetPlans { plans: Vec<BattlePlan> },
+    SetFrontlines { frontlines: Vec<FrontlineView> },
+    SetPockets { pockets: Vec<Pocket> },
     SetFinished { finished: bool },
 }
