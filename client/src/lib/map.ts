@@ -1443,6 +1443,7 @@ export class MapRenderer {
       ctx.stroke();
       ctx.restore();
     }
+    this.drawWeatherOverlay(ctx, v);
     this.drawAirDefenseRanges(ctx, now, v);
     this.drawWorldEvents(ctx, now, v);
     this.drawStraitBlockades(ctx, now, v);
@@ -1599,6 +1600,28 @@ export class MapRenderer {
         const label = (this.lang === 'fa' ? ev.title_fa : ev.title_en || '').slice(0, 22);
         ctx.fillText(label, x, y - 16);
       }
+    }
+    ctx.restore();
+  }
+
+  private drawWeatherOverlay(ctx: CanvasRenderingContext2D, v: PlayerView) {
+    const w = this.world;
+    if (!w || !w.loaded.detail || this.ppd < 7.5 || !v.provinces || !v.provinces.length) return;
+    ctx.save();
+    for (let pid = 0; pid < v.provinces.length; pid++) {
+      const ps = v.provinces[pid];
+      if (!ps || !ps.weather || ps.weather === 'clear') continue;
+      const b = w.provinceBBox;
+      if (!this.inViewBBox(b[pid * 4], b[pid * 4 + 1], b[pid * 4 + 2], b[pid * 4 + 3])) continue;
+      const col = ps.weather === 'rain' ? 'rgba(64,128,205,0.13)'
+        : ps.weather === 'snow' ? 'rgba(224,240,255,0.16)'
+        : ps.weather === 'storm' ? 'rgba(74,74,130,0.15)'
+        : ps.weather === 'sandstorm' ? 'rgba(224,170,76,0.16)'
+        : ps.weather === 'heat' ? 'rgba(255,140,70,0.09)'
+        : 'rgba(120,88,58,0.12)';
+      this.traceProvince(ctx, pid);
+      ctx.fillStyle = col;
+      ctx.fill();
     }
     ctx.restore();
   }

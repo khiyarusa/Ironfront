@@ -392,3 +392,30 @@ body { overscroll-behavior: none; }
 .govern-row { display: flex; gap: 5px; margin: -4px 0 8px; }
 .govern-row .small-btn { flex: 1; padding: 5px 8px; border-radius: 9px; font-size: 10px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.10); color: var(--text); }
 .govern-row .small-btn.danger { color: #ffb4a6; border-color: rgba(255,120,100,.28); }
+
+/* ---------- Stage 08 chat / weather / ranking ---------- */
+.chat-panel {
+  position: absolute; z-index: 47; bottom: 64px; inset-inline-start: 10px; width: 272px; max-height: 46vh;
+  display: flex; flex-direction: column; padding: 8px;
+  background: linear-gradient(180deg, rgba(12, 30, 50, 0.97), rgba(6, 16, 29, 0.97));
+  border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: var(--shadow);
+  backdrop-filter: blur(10px); animation: fadeIn .16s ease-out;
+}
+.chat-tabs { display: flex; gap: 4px; margin-bottom: 5px; }
+.chat-tabs button { flex: 1; padding: 4px 6px; border-radius: 8px; font-size: 10px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); color: var(--muted); }
+.chat-tabs button.active { color: #ffe8be; border-color: rgba(255,205,110,.5); background: rgba(255,205,110,.10); }
+.chat-messages { flex: 1; min-height: 48px; overflow-y: auto; display: grid; gap: 4px; margin-bottom: 5px; }
+.chat-msg { padding: 4px 6px; border-radius: 8px; font-size: 10px; background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.06); line-height: 1.35; }
+.chat-msg b { display: block; font-size: 9px; color: #9cc8ee; margin-bottom: 1px; }
+.chat-msg.mine { background: rgba(255,205,110,.07); border-color: rgba(255,205,110,.18); }
+.chat-msg.mine b { color: #ffd992; }
+.chat-input-row { display: flex; gap: 4px; }
+.chat-input-row input { flex: 1; min-width: 0; padding: 6px 8px; border-radius: 8px; font-size: 10.5px; }
+.chat-input-row .small-btn { padding: 5px 9px; border-radius: 8px; font-size: 10px; }
+.terrain-weather-chip { display: flex; gap: 6px; flex-wrap: wrap; font-size: 9.5px; color: var(--muted); margin: -2px 0 7px; }
+.terrain-weather-chip span { padding: 2px 6px; border-radius: 7px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.07); }
+.ranking-list .mini-row { gap: 8px; }
+.ranking-list b { color: #ffe2a8; font-size: 10px; }
+@media (max-width: 720px) {
+  .chat-panel { bottom: 14px; inset-inline-start: 6px; width: 230px; max-height: 36vh; padding: 6px; }
+}

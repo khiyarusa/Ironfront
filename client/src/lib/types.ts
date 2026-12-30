@@ -77,7 +77,7 @@ export interface WorldData {
 export interface ProvinceState {
   owner: number; controller: number; control: number; resistance: number; infra: number; defense: number;
   industry: number; fort: number; factory: number; farm: number; refinery: number; port: number;
-  airbase: number; airdefense: number; recruitment: number; supply: number; collaboration: number;
+  airbase: number; airdefense: number; recruitment: number; supply: number; collaboration: number; weather: string;
 }
 export interface CountryPublic {
   cid: number; alive: boolean; is_ai: boolean; username: string | null; score: number;
@@ -115,6 +115,9 @@ export interface Strike {
 export interface StraitStatus {
   id: string; name: string; fa: string; lon: number; lat: number; blocked_by: number | null; closed?: boolean;
 }
+export interface ChatMessage {
+  id: number; tick: number; from: number; channel: string; to?: number | null; text: string;
+}
 export interface WorldEventActive {
   id: number; kind: string; title_fa: string; title_en: string; pid: number | null; until_tick: number;
 }
@@ -148,7 +151,7 @@ export interface PlayerView {
   trade_routes: TradeRoute[]; contacts: Contact[];
   armies: Army[]; plans: BattlePlan[]; frontlines: FrontlineView[]; pockets: Pocket[];
   strikes: Strike[]; straits: StraitStatus[];
-  oil_price: number; world_tension: number; world_events: WorldEventActive[];
+  oil_price: number; world_tension: number; world_events: WorldEventActive[]; chat: ChatMessage[];
 }
 export interface DeltaOp { op: string; [k: string]: any }
 export interface StateDelta { seq: number; tick: number; ops: DeltaOp[] }
@@ -176,4 +179,5 @@ export type Order =
   | { type: 'naval_mission'; unit_id: number; target: number; kind: string }
   | { type: 'launch_missile'; unit_id: number; target: number }
   | { type: 'research'; branch: string }
-  | { type: 'govern'; province: number; policy: string };
+  | { type: 'govern'; province: number; policy: string }
+  | { type: 'chat'; channel: string; to?: number | null; text: string };

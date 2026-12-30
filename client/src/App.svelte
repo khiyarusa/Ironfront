@@ -47,6 +47,9 @@
   let showLayers = false;
   let showPlans = false;
   let showTech = false;
+  let showChat = false;
+  let chatText = '';
+  let chatChannel: 'world' | 'alliance' = 'world';
   let selectedArmyId: number | null = null;
   let planMode: string | null = null;
   let editingPlanId: number | null = null;
@@ -57,6 +60,8 @@
   let myPlans: any[] = [];
   let recruitOptions: Array<{ kind: string; money: number; manpower: number }> = [];
   let myCountryPub: any = null;
+  let chatMessages: any[] = [];
+  let rankingTop: any[] = [];
   let buildOptions: Array<{ key: string; cost: number }> = [];
 
   let layers = { ...defaultLayers };
@@ -105,6 +110,8 @@
     ? view.wars.map(([a, b]) => (a === view!.your_country ? b : b === view!.your_country ? a : null)).filter((x): x is number => x !== null)
     : [];
   $: myPlans = view && view.your_country !== null ? (view.plans || []).filter((p) => p.owner === view!.your_country && p.state !== 'cancelled') : [];
+  $: chatMessages = view ? (view.chat || []) : [];
+  $: rankingTop = view ? view.ranking.slice(0, 5) : [];
 
   function metaProv(w: WorldData | null, pid: number | null) {
     if (!w || pid === null) return null;
@@ -295,6 +302,24 @@
   function govern(policy: string) {
     if (selectedPid === null) return;
     sendOrder({ type: 'govern', province: selectedPid, policy });
+  }
+  function sendChat() {
+    const text = chatText.trim();
+    if (!text) return;
+    if (sendOrder({ type: 'chat', channel: chatChannel, text })) chatText = '';
+  }
+  function shareMap() {
+    const c = map?.canvas || document.querySelector('canvas');
+    if (!c) return;
+    c.toBlob((blob) => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = `ironfront-map-${view?.tick ?? 0}.png`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      showToast(tr('mapSaved'));
+    }, 'image/png');
   }
   function setStance(stance: string) {
     if (selectedArmyId === null) return;
@@ -556,6 +581,9 @@
         <button class="icon-btn" class:active={showTech} on:click={() => (showTech = !showTech)} aria-label={tr('tech')} data-testid="tech-toggle">
           <svg viewBox="0 0 20 20"><path d="M8 3h4M9 3v4l-4 7a2 2 0 001.8 3h6.4A2 2 0 0015 14l-4-7V3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
+        <button class="icon-btn" class:active={showChat} on:click={() => (showChat = !showChat)} aria-label={tr('chat')} data-testid="chat-toggle">
+          <svg viewBox="0 0 20 20"><path d="M3.5 4.5h13v9H8l-4.5 3v-3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M6.5 7.5h7M6.5 10.2h4.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+        </button>
         <button class="icon-btn" class:active={showPlans} on:click={() => (showPlans = !showPlans)} aria-label={tr('plans')} data-testid="plans-toggle">
           <svg viewBox="0 0 20 20"><path d="M3 16c4-1 5-8 9-9 2-.5 4 0 5 1M14 5l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4" cy="16" r="1.8" fill="currentColor"/></svg>
         </button>
@@ -614,6 +642,35 @@
           {/if}
         </div>
       {/if}
+    </div>
+  {/if}
+
+  {#if showChat && view && view.your_country !== null}
+    <div class="chat-panel" data-testid="chat-panel">
+      <div class="plans-panel-head">
+        <span class="mini-title">{tr('chat')}</span>
+        <button class="x-btn" on:click={() => (showChat = false)} aria-label={tr('close')}>×</button>
+      </div>
+      <div class="chat-tabs">
+        <button class:active={chatChannel === 'world'} on:click={() => (chatChannel = 'world')} data-testid="chat-tab-world">{tr('worldChat')}</button>
+        <button class:active={chatChannel === 'alliance'} on:click={() => (chatChannel = 'alliance')} data-testid="chat-tab-alliance">{tr('allianceChat')}</button>
+      </div>
+      <div class="chat-messages" data-testid="chat-messages">
+        {#if chatMessages.length === 0}
+          <div class="empty-note">{tr('chatEmpty')}</div>
+        {:else}
+          {#each chatMessages.slice(-24) as m}
+            <div class="chat-msg" class:mine={m.from === view.your_country}>
+              <b>{countryLabel(m.from)}</b>
+              <span>{m.text}</span>
+            </div>
+          {/each}
+        {/if}
+      </div>
+      <div class="chat-input-row">
+        <input type="text" maxlength="200" placeholder={tr('chatPlaceholder')} bind:value={chatText} data-testid="chat-input" on:keydown={(e) => { if (e.key === 'Enter') sendChat(); }} />
+        <button class="primary small-btn" on:click={sendChat} data-testid="chat-send">{tr('send')}</button>
+      </div>
     </div>
   {/if}
 
@@ -780,6 +837,10 @@
             <span>{selectedState.supply < 45 ? tr('supplyCut') : tr('supply')} {fmtNum(selectedState.supply, lang)}%</span>
           </div>
         {/if}
+        <div class="terrain-weather-chip" data-testid="terrain-weather">
+          <span>{tr('terrain')}: {tr('terrain_' + (selectedProv.terrain || 'plains'))}</span>
+          <span>{tr('weather')}: {tr('weather_' + (selectedState.weather || 'clear'))}</span>
+        </div>
         {#if selectedState.owner !== selectedState.controller}
           <div class="control-bar resist-bar" title={tr('resistance')}>
             <div class="resist-fill" style="width: {Math.max(0, Math.min(100, selectedState.resistance || 0))}%"></div>
@@ -941,6 +1002,14 @@
               {/each}
             {/if}
           </div>
+          <div>
+            <div class="mini-title">{tr('rankingTitle')}</div>
+            <div class="ranking-list" data-testid="ranking-list">
+              {#each rankingTop as row, i}
+                <div class="mini-row"><span>{fmtNum(i + 1, lang)}. {countryLabel(row.cid)}</span><b>{fmtNum(row.score, lang)}</b></div>
+              {/each}
+            </div>
+          </div>
         </div>
       </div>
     </aside>
@@ -1004,6 +1073,7 @@
         <h2>{tr('about')}</h2>
         <p>{tr('attribution')}</p>
         <p class="small muted">{tr('creator')}</p>
+        <button class="primary big-btn" on:click={shareMap} data-testid="share-map">{tr('shareMap')}</button>
         {#if world}
           <div class="about-stats">
             <span><b>{fmtNum(world.meta.countries.length, lang)}</b> {tr('countries')}</span>
