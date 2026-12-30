@@ -87,6 +87,25 @@ export interface UnitView {
   id: number; owner: number; kind: 'infantry' | 'armor' | 'artillery' | 'air';
   strength: number; morale: number; supply: number; location: number; route: number[];
   route_idx: number; progress: number; state: string; target: number | null;
+  stance: string;
+}
+export interface Army {
+  id: number; owner: number; name: string; unit_ids: number[]; stance: string;
+  front_country: number | null; plan_id: number | null;
+}
+export interface BattlePlan {
+  id: number; owner: number; army_id: number | null; target_country: number;
+  kind: 'offensive' | 'fallback' | 'encircle' | 'hold' | 'invasion' | 'air_zone' | string;
+  targets: number[]; points: [number, number][]; state: string; planning: number;
+  progress: number; created_tick: number; execute_tick: number | null; started_tick: number | null;
+}
+export interface FrontlineView {
+  a: number; b: number; pids: number[]; edges: [number, number][];
+  a_power: number; b_power: number; pressure: number; pushing: number | null;
+  a_stance: string; b_stance: string; gaps: number; contact: boolean;
+}
+export interface Pocket {
+  id: number; cid: number; pids: number[]; ring: number; closed: boolean;
 }
 export interface Battle {
   pid: number; attacker: number; defender: number; control: number;
@@ -116,6 +135,7 @@ export interface PlayerView {
   peace_offers: OfferView[]; alliance_offers: OfferView[];
   resources: CountryResources | null; queues: QueueItem[]; events: GameEvent[];
   trade_routes: TradeRoute[]; contacts: Contact[];
+  armies: Army[]; plans: BattlePlan[]; frontlines: FrontlineView[]; pockets: Pocket[];
 }
 export interface DeltaOp { op: string; [k: string]: any }
 export interface StateDelta { seq: number; tick: number; ops: DeltaOp[] }
@@ -134,4 +154,8 @@ export type Order =
   | { type: 'respond_peace'; from_country: number; accept: boolean }
   | { type: 'propose_alliance'; target_country: number }
   | { type: 'respond_alliance'; from_country: number; accept: boolean }
-  | { type: 'sanction'; target_country: number };
+  | { type: 'sanction'; target_country: number }
+  | { type: 'set_stance'; army_id: number; stance: string }
+  | { type: 'assign_front'; army_id: number; target_country: number }
+  | { type: 'plan_create'; kind: string; target_country: number; army_id?: number | null; targets: number[]; points: [number, number][]; execute_tick?: number | null }
+  | { type: 'plan_control'; plan_id: number; action: string; points?: [number, number][] | null; targets?: number[] | null; execute_tick?: number | null };

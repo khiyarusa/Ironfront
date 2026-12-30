@@ -45,6 +45,15 @@
   let searchResults: SearchEntry[] = [];
   let showAbout = false;
   let showLayers = false;
+  let showPlans = false;
+  let selectedArmyId: number | null = null;
+  let planMode: string | null = null;
+  let editingPlanId: number | null = null;
+  let draftFrom: number | null = null;
+  let selectedArmy: any = null;
+  let myArmies: any[] = [];
+  let warEnemies: number[] = [];
+  let myPlans: any[] = [];
 
   let layers = { ...defaultLayers };
 
@@ -52,7 +61,9 @@
   $: if (map) map.setLang(lang);
   $: if (map && world) map.setWorld(world);
   $: if (map) map.setView(view);
+  $: if (map) map.setLayers(layers);
   $: if (map) map.setSelection(selectedPid, selectedUnitId, pendingProposal);
+  $: if (map) map.setDraftPlan(planMode ? { kind: planMode, from: draftFrom, to: null } : null);
   $: {
     if (typeof document !== 'undefined') {
       document.documentElement.lang = lang;
@@ -82,6 +93,13 @@
   $: myPeaceOffers = view ? view.peace_offers.filter((o) => view && o.to === view.your_country) : [];
   $: myAllianceOffers = view ? view.alliance_offers.filter((o) => view && o.to === view.your_country) : [];
   $: sheetOpen = !!(selectedProv && selectedState && !pickingMode) || showDiplomacy || !!pickedCountry;
+  $: myArmies = view && view.your_country !== null ? (view.armies || []).filter((a) => a.owner === view!.your_country) : [];
+  $: if (myArmies.length && !myArmies.some((a) => a.id === selectedArmyId)) selectedArmyId = myArmies[0].id;
+  $: selectedArmy = myArmies.find((a) => a.id === selectedArmyId) || null;
+  $: warEnemies = view && view.your_country !== null
+    ? view.wars.map(([a, b]) => (a === view!.your_country ? b : b === view!.your_country ? a : null)).filter((x): x is number => x !== null)
+    : [];
+  $: myPlans = view && view.your_country !== null ? (view.plans || []).filter((p) => p.owner === view!.your_country && p.state !== 'cancelled') : [];
 
   function metaProv(w: WorldData | null, pid: number | null) {
     if (!w || pid === null) return null;
@@ -203,6 +221,15 @@
       selectedPid = null; selectedUnitId = null; pickCid = null;
       return;
     }
+    if (planMode) {
+      if (draftFrom === null) {
+        draftFrom = pid;
+        showToast(tr('drawTarget'));
+      } else if (draftFrom !== pid) {
+        createPlan(draftFrom, pid);
+      }
+      return;
+    }
     if (pickingMode) {
       selectedPid = pid;
       const prov = world?.meta.provinces[pid];
@@ -217,6 +244,57 @@
     }
   }
   function toggleLang() { lang = lang === 'fa' ? 'en' : 'fa'; }
+  const planKindOptions = ['offensive', 'fallback', 'encircle', 'hold', 'invasion', 'air_zone'];
+  const stanceOptions = ['hold', 'advance', 'push', 'fallback', 'reserve'];
+  function startPlan(kind: string) {
+    if (editingPlanId !== null) editingPlanId = null;
+    planMode = planMode === kind ? null : kind;
+    draftFrom = null;
+    showPlans = true;
+  }
+  function startEditPlan(p: { id: number; kind: string }) {
+    editingPlanId = p.id;
+    planMode = p.kind;
+    draftFrom = null;
+    showPlans = true;
+  }
+  function planPoints(fromPid: number, toPid: number): [number, number][] {
+    const a = world?.meta.provinces[fromPid];
+    const b = world?.meta.provinces[toPid];
+    if (!a || !b) return [];
+    const mx = (a.lon + b.lon) / 2 + (b.lat - a.lat) * 0.10;
+    const my = (a.lat + b.lat) / 2 - (b.lon - a.lon) * 0.10;
+    return [[+a.lon.toFixed(4), +a.lat.toFixed(4)], [+mx.toFixed(4), +my.toFixed(4)], [+b.lon.toFixed(4), +b.lat.toFixed(4)]];
+  }
+  function createPlan(fromPid: number, toPid: number) {
+    if (!view || view.your_country === null || !planMode) return;
+    const me = view.your_country;
+    const pts = planPoints(fromPid, toPid);
+    if (pts.length < 2) { showToast(tr('invalid_point')); return; }
+    const ctrl = view.provinces[toPid]?.controller ?? me;
+    const targetCid = ctrl !== me && warEnemies.includes(ctrl) ? ctrl : (warEnemies[0] ?? me);
+    const kind = planMode;
+    if (editingPlanId !== null) {
+      sendOrder({ type: 'plan_control', plan_id: editingPlanId, action: 'edit', points: pts, targets: [toPid] });
+    } else {
+      sendOrder({ type: 'plan_create', kind, target_country: targetCid, army_id: selectedArmyId, targets: [toPid], points: pts });
+    }
+    showToast(tr('planSent'));
+    planMode = null;
+    editingPlanId = null;
+    draftFrom = null;
+  }
+  function setStance(stance: string) {
+    if (selectedArmyId === null) return;
+    sendOrder({ type: 'set_stance', army_id: selectedArmyId, stance });
+  }
+  function assignFront(enemyCid: number) {
+    if (selectedArmyId === null) return;
+    sendOrder({ type: 'assign_front', army_id: selectedArmyId, target_country: enemyCid });
+  }
+  function planControl(planId: number, action: string) {
+    sendOrder({ type: 'plan_control', plan_id: planId, action });
+  }
   function toggleLayer(k: 'ownership' | 'provinces' | 'roads' | 'seas' | 'points' | 'terrain' | 'live' | 'supply' | 'fog') {
     layers = { ...layers, [k]: !layers[k] };
   }
@@ -267,6 +345,10 @@
     selectedUnitId = null;
     pickCid = null;
     showDiplomacy = false;
+    showPlans = false;
+    planMode = null;
+    editingPlanId = null;
+    draftFrom = null;
     reconnectSocket();
   }
 
@@ -409,6 +491,11 @@
     {/if}
 
     <div class="top-actions">
+      {#if view && view.your_country !== null}
+        <button class="icon-btn" class:active={showPlans} on:click={() => (showPlans = !showPlans)} aria-label={tr('plans')} data-testid="plans-toggle">
+          <svg viewBox="0 0 20 20"><path d="M3 16c4-1 5-8 9-9 2-.5 4 0 5 1M14 5l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4" cy="16" r="1.8" fill="currentColor"/></svg>
+        </button>
+      {/if}
       <button class="icon-btn" class:active={showLayers} on:click={() => (showLayers = !showLayers)} aria-label={tr('layers')} data-testid="layers-toggle">
         <svg viewBox="0 0 20 20"><path d="M10 3l7 4-7 4-7-4 7-4zM3 10l7 4 7-4M3 13l7 4 7-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
       </button>
@@ -461,6 +548,76 @@
               </button>
             {/each}
           {/if}
+        </div>
+      {/if}
+    </div>
+  {/if}
+
+  {#if showPlans && view && view.your_country !== null}
+    <div class="plans-panel" data-testid="plans-panel">
+      <div class="plans-panel-head">
+        <span class="mini-title">{tr('plans')}</span>
+        <button class="x-btn" on:click={() => { showPlans = false; planMode = null; draftFrom = null; editingPlanId = null; }} aria-label={tr('close')}>×</button>
+      </div>
+      <div class="plan-section">
+        <div class="mini-title">{tr('armySelect')}</div>
+        <div class="army-row">
+          {#each myArmies.slice(0, 4) as a}
+            <button class="army-chip" class:active={selectedArmyId === a.id} on:click={() => (selectedArmyId = a.id)} data-testid="army-chip">
+              <b>{a.name}</b><small>{fmtNum(a.unit_ids.length, lang)}</small>
+            </button>
+          {/each}
+        </div>
+        <div class="stance-row">
+          {#each stanceOptions as st}
+            <button class="stance-btn" class:active={selectedArmy?.stance === st} on:click={() => setStance(st)} data-testid={'stance-' + st}>{tr('stance_' + st)}</button>
+          {/each}
+        </div>
+        {#if warEnemies.length}
+          <div class="front-row">
+            {#each warEnemies.slice(0, 2) as e}
+              <button class="front-btn" class:active={selectedArmy?.front_country === e} on:click={() => assignFront(e)} data-testid="assign-front-btn">
+                {tr('assignFront')} · {countryLabel(e)}
+              </button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+      <div class="plan-section">
+        <div class="kind-row">
+          {#each planKindOptions as k}
+            <button class="kind-btn kind-{k}" class:active={planMode === k} on:click={() => startPlan(k)} data-testid={'plan-kind-' + k}>
+              <span class="kind-dot"></span>{tr('plan_' + k)}
+            </button>
+          {/each}
+        </div>
+        {#if planMode}
+          <div class="plan-hint" data-testid="plan-hint">{draftFrom === null ? tr('drawStart') : tr('drawTarget')}</div>
+        {/if}
+      </div>
+      {#if myPlans.length}
+        <div class="plan-list">
+          {#each myPlans as p}
+            <div class="plan-row state-{p.state}" data-testid="plan-row">
+              <div class="plan-info">
+                <span class="plan-kind-dot kind-{p.kind}"></span>
+                <span class="grow"><b>{tr('plan_' + p.kind)}</b><small>{tr(p.state)} · {fmtNum(p.planning, lang)}%</small></span>
+              </div>
+              <div class="plan-progress"><span style="width: {Math.max(0, Math.min(100, p.progress))}%"></span></div>
+              <div class="plan-actions">
+                {#if p.state === 'planning' || p.state === 'paused'}
+                  <button class="primary tiny-btn" on:click={() => planControl(p.id, 'execute')} data-testid="plan-execute">{tr('execute')}</button>
+                {/if}
+                {#if p.state === 'executing'}
+                  <button class="tiny-btn" on:click={() => planControl(p.id, 'pause')} data-testid="plan-pause">{tr('pause')}</button>
+                {/if}
+                {#if p.state !== 'done'}
+                  <button class="tiny-btn" on:click={() => startEditPlan(p)} data-testid="plan-edit">{tr('edit')}</button>
+                  <button class="tiny-btn danger" on:click={() => planControl(p.id, 'cancel')} data-testid="plan-cancel">{tr('cancelPlan')}</button>
+                {/if}
+              </div>
+            </div>
+          {/each}
         </div>
       {/if}
     </div>
