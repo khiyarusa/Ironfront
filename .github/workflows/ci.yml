@@ -16,7 +16,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Verify full-world dataset
         run: node scripts/check_world_data.mjs
@@ -53,8 +53,7 @@ jobs:
 
       - name: Weak-phone performance gate
         env:
-          SKIP_PAINT_GATE: '1'
-          PERF_OUT: /tmp/opencode/perf-report.json
+          PERF_OUT: /tmp/perf-report.json
         run: node scripts/perf.mjs
 
       - name: Upload performance report
@@ -62,4 +61,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: perf-report
-          path: /tmp/opencode/perf-report.json
+          path: /tmp/perf-report.json
