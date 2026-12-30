@@ -118,6 +118,9 @@ export interface StraitStatus {
 export interface ChatMessage {
   id: number; tick: number; from: number; channel: string; to?: number | null; text: string;
 }
+export interface PendingOrder {
+  id: number; actor: number; order: any; execute_tick: number;
+}
 export interface WorldEventActive {
   id: number; kind: string; title_fa: string; title_en: string; pid: number | null; until_tick: number;
 }
@@ -152,6 +155,7 @@ export interface PlayerView {
   armies: Army[]; plans: BattlePlan[]; frontlines: FrontlineView[]; pockets: Pocket[];
   strikes: Strike[]; straits: StraitStatus[];
   oil_price: number; world_tension: number; world_events: WorldEventActive[]; chat: ChatMessage[];
+  pending_orders: PendingOrder[];
 }
 export interface DeltaOp { op: string; [k: string]: any }
 export interface StateDelta { seq: number; tick: number; ops: DeltaOp[] }
@@ -180,4 +184,5 @@ export type Order =
   | { type: 'launch_missile'; unit_id: number; target: number }
   | { type: 'research'; branch: string }
   | { type: 'govern'; province: number; policy: string }
-  | { type: 'chat'; channel: string; to?: number | null; text: string };
+  | { type: 'chat'; channel: string; to?: number | null; text: string }
+  | { type: 'schedule'; delay_ticks: number; order: Order };

@@ -435,6 +435,20 @@
     }
     if (sent) selectedUnitId = null;
   }
+  function schedulePending() {
+    if (!selectedUnit || !pendingProposal) return;
+    const type = pendingProposal.kind;
+    let inner: any = null;
+    if (type === 'move') inner = { type: 'move', unit_id: selectedUnit.id, target: pendingProposal.to };
+    else if (selectedUnit.kind === 'missile') inner = { type: 'launch_missile', unit_id: selectedUnit.id, target: pendingProposal.to };
+    else if (selectedUnit.kind === 'air') inner = { type: 'air_mission', unit_id: selectedUnit.id, target: pendingProposal.to, kind: 'bombing' };
+    else if (selectedUnit.kind === 'navy') inner = { type: 'naval_mission', unit_id: selectedUnit.id, target: pendingProposal.to, kind: 'blockade' };
+    else inner = { type: 'attack', unit_id: selectedUnit.id, target: pendingProposal.to };
+    if (sendOrder({ type: 'schedule', delay_ticks: 5, order: inner as Order })) {
+      showToast(tr('offlineOrderQueued'));
+      selectedUnitId = null;
+    }
+  }
   function airSuperiority() {
     if (!selectedUnit || !pendingProposal) return;
     if (sendOrder({ type: 'air_mission', unit_id: selectedUnit.id, target: pendingProposal.to, kind: 'superiority' })) {
@@ -872,6 +886,7 @@
               {#if selectedUnit.kind === 'air' && pendingProposal.kind === 'attack'}
                 <button class="small-btn" on:click={airSuperiority} data-testid="superiority-btn">{tr('superiority')}</button>
               {/if}
+              <button class="small-btn" on:click={schedulePending} data-testid="schedule-order">{tr('schedule')}</button>
               <button class="small-btn" on:click={() => (selectedUnitId = null)}>{tr('cancel')}</button>
             {:else if selectedUnit.location === selectedPid}
               <button class="small-btn" on:click={orderDefend}>{tr('defend')}</button>
@@ -992,6 +1007,14 @@
               <button class="small-btn" on:click={() => respondAlliance(o.from, false)}>{tr('reject')}</button>
             </div>
           {/each}
+        {/if}
+        {#if view.pending_orders && view.pending_orders.length}
+          <div class="pending-orders" data-testid="pending-orders">
+            <div class="mini-title">{tr('pendingOrders')}</div>
+            {#each view.pending_orders.slice(0, 4) as po}
+              <div class="mini-row"><span>{tr(po.order?.type || 'order')}</span><b>#{fmtNum(po.execute_tick, lang)}</b></div>
+            {/each}
+          </div>
         {/if}
         <div class="diplo-cols">
           <div>

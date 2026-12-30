@@ -98,6 +98,7 @@ export function applyDelta(view: PlayerView, delta: StateDelta): PlayerView {
       case 'set_market': next.oil_price = op.oil_price; next.world_tension = op.world_tension; break;
       case 'set_world_events': next.world_events = op.events || []; break;
       case 'set_chat': next.chat = op.chat || []; break;
+      case 'set_pending_orders': next.pending_orders = op.pending || []; break;
       case 'set_finished': next.finished = op.finished; break;
     }
   }

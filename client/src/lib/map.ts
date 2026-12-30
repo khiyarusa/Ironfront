@@ -1444,6 +1444,7 @@ export class MapRenderer {
       ctx.restore();
     }
     this.drawWeatherOverlay(ctx, v);
+    this.drawPendingOrders(ctx, now, v);
     this.drawAirDefenseRanges(ctx, now, v);
     this.drawWorldEvents(ctx, now, v);
     this.drawStraitBlockades(ctx, now, v);
@@ -1622,6 +1623,34 @@ export class MapRenderer {
       this.traceProvince(ctx, pid);
       ctx.fillStyle = col;
       ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private drawPendingOrders(ctx: CanvasRenderingContext2D, now: number, v: PlayerView) {
+    if (!v.pending_orders || !v.pending_orders.length) return;
+    const w = this.world;
+    if (!w || !w.meta.provinces.length) return;
+    const tSec = now / 1000;
+    ctx.save();
+    for (const po of v.pending_orders) {
+      const target = po.order?.target;
+      if (target === null || target === undefined) continue;
+      const prov = w.meta.provinces[target];
+      if (!prov) continue;
+      const [x, y] = this.toScreen(prov.lon, prov.lat);
+      if (!this.pointNearView(x, y)) continue;
+      const pulse = this.reducedMotion ? 1 : 1 + 0.12 * Math.sin(tSec * 4 + po.id);
+      ctx.strokeStyle = 'rgba(255,214,120,0.88)';
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([4, 4]);
+      ctx.lineDashOffset = this.reducedMotion ? 0 : -((tSec * 12) % 8);
+      ctx.beginPath(); ctx.arc(x, y, 12 * pulse, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(255,220,140,0.92)';
+      ctx.font = '700 9px Vazirmatn, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('⏱', x, y + 3);
     }
     ctx.restore();
   }
