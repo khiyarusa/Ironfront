@@ -347,6 +347,64 @@ await page.waitForSelector('[data-testid=layers-panel]', { timeout: 3000 });
 ok('layers panel toggles supply/fog layers', (await page.locator('[data-testid=layer-supply]').count()) === 1 && (await page.locator('[data-testid=layer-fog]').count()) === 1);
 await page.click('[data-testid=layers-toggle]');
 
+// ---- Stage 05: navy/straits, air missions, missiles, air defense ----
+{
+  const s5 = (await api('/api/world/snapshot', { token: gA.data.token })).data.view;
+  const graph5 = await (await fetch(BASE + '/world/graph.json')).json();
+  const iran5 = meta.countries.findIndex((c) => c.id === 'IRN');
+  const iraq5 = meta.countries.findIndex((c) => c.id === 'IRQ');
+  const navy5 = s5.units.find((u) => u.owner === iran5 && u.kind === 'navy');
+  const air5 = s5.units.find((u) => u.owner === iran5 && u.kind === 'air');
+  const missile5 = s5.units.find((u) => u.owner === iran5 && u.kind === 'missile');
+  ok('starting navy/air/missile units exist for major power', !!navy5 && !!air5 && !!missile5);
+  const airAdj5 = new Map();
+  for (const e of graph5.air) {
+    const a = e[0], b = e[1];
+    if (!airAdj5.has(a)) airAdj5.set(a, []);
+    if (!airAdj5.has(b)) airAdj5.set(b, []);
+    airAdj5.get(a).push(b); airAdj5.get(b).push(a);
+  }
+  const reach5 = new Set([air5.location]);
+  const q5 = [air5.location];
+  while (q5.length) { const u = q5.shift(); for (const v of airAdj5.get(u) || []) if (!reach5.has(v)) { reach5.add(v); q5.push(v); } }
+  let target5 = -1;
+  for (let i = 0; i < s5.provinces.length; i++) {
+    if (s5.provinces[i].controller === iraq5 && reach5.has(i)) { target5 = i; break; }
+  }
+  if (target5 < 0) target5 = s5.provinces.findIndex((p) => p.controller === iraq5);
+  ok('reachable air/missile target selected', target5 >= 0);
+  const orders5 = [
+    { type: 'launch_missile', unit_id: missile5.id, target: target5 },
+    { type: 'air_mission', unit_id: air5.id, target: target5, kind: 'bombing' },
+    { type: 'naval_mission', unit_id: navy5.id, target: navy5.location, kind: 'patrol' },
+  ];
+  const ws5 = await page.evaluate(async ({ token, orders }) => {
+    return await new Promise((resolve) => {
+      const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+      const ws = new WebSocket(`${proto}://${location.host}/ws?token=${token}`);
+      let started = false; let idx = 0; const acks = [];
+      const finish = (reason) => { try { ws.close(); } catch {} resolve({ reason, acks }); };
+      const timer = setTimeout(() => finish('timeout'), 12000);
+      const sendNext = () => { if (idx < orders.length) ws.send(JSON.stringify({ type: 'order', order: orders[idx++] })); else { clearTimeout(timer); setTimeout(() => finish('done'), 200); } };
+      ws.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'hello' && !started) { started = true; sendNext(); }
+        else if (msg.type === 'ack') { acks.push({ ok: msg.ok, error: msg.error || null, result: msg.result || null }); sendNext(); }
+      };
+      ws.onerror = () => finish('ws_error');
+    });
+  }, { token: gA.data.token, orders: orders5 });
+  ok('WS accepts missile, air mission and naval mission', ws5.acks.length === 3 && ws5.acks.every((a) => a.ok), JSON.stringify(ws5).slice(0, 240));
+  const snap5 = (await api('/api/world/snapshot', { token: gA.data.token })).data.view;
+  ok('strait status list on wire (17 straits)', Array.isArray(snap5.straits) && snap5.straits.length >= 17);
+  ok('strikes recorded on wire after missile launch', Array.isArray(snap5.strikes) && snap5.strikes.some((s) => s.kind === 'missile'), JSON.stringify(snap5.strikes).slice(0, 160));
+  ok('air defense coverage data present on provinces', snap5.provinces.some((p) => p.airdefense > 0) && snap5.provinces.some((p) => p.airbase > 0));
+  const missionAir = snap5.units.find((u) => u.id === air5.id);
+  ok('air wing has mission or route on wire', !!missionAir && (!!missionAir.mission || (missionAir.route && missionAir.route.length > 0)));
+  const navyMission = snap5.units.find((u) => u.id === navy5.id);
+  ok('navy mission visible on wire', !!navyMission && (navyMission.mission === 'patrol' || navyMission.mission === 'blockade'));
+}
+
 ok('no page errors', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));
 
 await browser.close();

@@ -1,0 +1,50 @@
+{
+  "iran": 92,
+  "iraq": 89,
+  "target": 4268,
+  "targetName": "Baghdad",
+  "navy": {
+    "id": 586,
+    "location": 995,
+    "mission": "blockade"
+  },
+  "air": {
+    "id": 587,
+    "location": 926,
+    "mission": "bombing",
+    "at": 4268
+  },
+  "missile": {
+    "id": 588,
+    "supply": 55
+  },
+  "strikes": [
+    {
+      "kind": "air",
+      "pid": 4268,
+      "damage": 18.399999618530273,
+      "intercepted": false,
+      "tick": 5
+    },
+    {
+      "kind": "missile",
+      "pid": 4268,
+      "damage": 30,
+      "intercepted": false,
+      "tick": 5
+    }
+  ],
+  "blockedStrait": {
+    "blocked_by": 92,
+    "fa": "تنگه هرمز",
+    "id": "hormuz",
+    "lat": 26.56999969482422,
+    "lon": 56.25,
+    "name": "Strait of Hormuz"
+  },
+  "straitsCount": 17,
+  "airdefenseProvinces": 783,
+  "airbaseProvinces": 784,
+  "noTurnState": true,
+  "errors": []
+}
