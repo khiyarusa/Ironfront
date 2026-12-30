@@ -132,6 +132,15 @@ impl GameState {
             p.sort_by_key(|p| p.id);
             p
         }).unwrap_or_default();
+        let chat: Vec<ChatMessage> = self.chat.iter().filter(|m| match &viewer {
+            None => m.channel == "world",
+            Some(v) => match m.channel.as_str() {
+                "world" => true,
+                "alliance" => m.from == *v || self.are_allied(m.from, *v),
+                "private" => m.from == *v || m.to == Some(*v),
+                _ => false,
+            },
+        }).rev().take(60).cloned().collect::<Vec<_>>().into_iter().rev().collect();
         let frontlines = self.compute_frontlines(world, viewer);
         let strikes = self.visible_strikes(world, viewer);
         let straits = self.strait_status(world, viewer);
@@ -176,6 +185,7 @@ impl GameState {
             oil_price: (self.oil_price * 100.0).round() / 100.0,
             world_tension: (self.world_tension * 10.0).round() / 10.0,
             world_events: self.world_events.clone(),
+            chat,
         }
     }
 }
@@ -263,6 +273,7 @@ pub fn diff_views(old: &PlayerView, new: &PlayerView) -> Vec<DeltaOp> {
         ops.push(DeltaOp::SetMarket { oil_price: new.oil_price, world_tension: new.world_tension });
     }
     if old.world_events != new.world_events { ops.push(DeltaOp::SetWorldEvents { events: new.world_events.clone() }); }
+    if old.chat != new.chat { ops.push(DeltaOp::SetChat { chat: new.chat.clone() }); }
     if old.finished != new.finished { ops.push(DeltaOp::SetFinished { finished: new.finished }); }
     ops
 }
@@ -316,6 +327,7 @@ pub fn apply_delta(view: &mut PlayerView, delta: &StateDelta) {
             DeltaOp::SetStraits { straits } => view.straits = straits.clone(),
             DeltaOp::SetMarket { oil_price, world_tension } => { view.oil_price = *oil_price; view.world_tension = *world_tension; }
             DeltaOp::SetWorldEvents { events } => view.world_events = events.clone(),
+            DeltaOp::SetChat { chat } => view.chat = chat.clone(),
             DeltaOp::SetFinished { finished } => view.finished = *finished,
         }
     }

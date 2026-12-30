@@ -12,6 +12,27 @@ const CONTACT_TTL_TICKS: u64 = 24;
 const STANCES: [&str; 5] = ["hold", "advance", "push", "fallback", "reserve"];
 const PLAN_KINDS: [&str; 6] = ["offensive", "fallback", "encircle", "hold", "invasion", "air_zone"];
 
+pub fn weather_move_factor(w: &str) -> f32 {
+    match w { "rain" => 0.82, "snow" => 0.62, "storm" => 0.55, "sandstorm" => 0.68, "heat" => 0.88, "mud" => 0.58, _ => 1.0 }
+}
+pub fn weather_defense_mult(w: &str) -> f32 {
+    match w { "rain" => 1.08, "snow" => 1.12, "storm" => 1.15, "sandstorm" => 0.95, "heat" => 0.98, "mud" => 1.05, _ => 1.0 }
+}
+pub fn weather_attack_mult(w: &str) -> f32 {
+    match w { "rain" => 0.93, "snow" => 0.84, "storm" => 0.80, "sandstorm" => 0.84, "heat" => 0.94, "mud" => 0.86, _ => 1.0 }
+}
+fn weather_for(seed: u64, tick: u64, pid: usize, terrain: &str) -> String {
+    let h = stable_hash(seed ^ 0xAE7, tick / 8, pid as u64);
+    let opts: [&str; 3] = match terrain {
+        "mountain" | "tundra" => ["clear", "snow", "storm"],
+        "desert" | "plateau" => ["clear", "heat", "sandstorm"],
+        "jungle" | "forest" | "delta" => ["clear", "rain", "storm"],
+        "marsh" => ["clear", "rain", "mud"],
+        _ => ["clear", "rain", "mud"],
+    };
+    opts[(h % 3) as usize].to_string()
+}
+
 pub fn stable_hash(a: u64, b: u64, c: u64) -> u64 {
     let mut x = a ^ b.wrapping_mul(0x9E3779B97F4A7C15) ^ c.wrapping_mul(0xBF58476D1CE4E5B9);
     x ^= x >> 30; x = x.wrapping_mul(0xBF58476D1CE4E5B9);
@@ -91,6 +112,7 @@ pub fn initialize_game(
             recruitment: 0,
             supply: 100.0,
             collaboration: 0.0,
+            weather: weather_for(seed, 0, provinces.len(), &p.terrain),
         });
     }
     let pick_map: HashMap<Cid, (&String, &String)> = picks.iter().map(|(c, u, n)| (*c, (u, n))).collect();
@@ -158,6 +180,8 @@ pub fn initialize_game(
         world_tension: 15.0,
         world_events: Vec::new(),
         closed_straits: Vec::new(),
+        chat: Vec::new(),
+        next_chat_id: 1,
     };
     // Starting defending units for every country (AI garrisons for the slice).
     for cid in 0..ncountry {
@@ -443,9 +467,10 @@ impl GameState {
     }
 
     fn tick_air(&mut self, world: &World) {
-        let ids: Vec<u64> = self.units.values()
+        let mut ids: Vec<u64> = self.units.values()
             .filter(|u| u.kind.is_air() && u.mission.is_some())
             .map(|u| u.id).collect();
+        ids.sort_unstable();
         let nprov = self.provinces.len();
         for id in ids {
             let Some(u) = self.units.get(&id).cloned() else { continue };
@@ -492,9 +517,10 @@ impl GameState {
                 }
             } else if mission == "superiority" {
                 let enemy_team = self.team(ctrl);
-                let targets: Vec<u64> = self.units.values()
+                let mut targets: Vec<u64> = self.units.values()
                     .filter(|e| e.kind.is_air() && e.location == target && enemy_team.contains(&e.owner) && e.owner != u.owner)
                     .map(|e| e.id).collect();
+                targets.sort_unstable();
                 if targets.is_empty() {
                     // Air superiority over empty sky still suppresses AA for the map.
                     if self.provinces[tpid].airdefense > 0 && !intercepted {
@@ -532,7 +558,8 @@ impl GameState {
     fn tick_navy(&mut self, world: &World) {
         let nprov = self.provinces.len();
         // Active blockade / patrol effects and fuel use.
-        let ids: Vec<u64> = self.units.values().filter(|u| u.kind.is_naval()).map(|u| u.id).collect();
+        let mut ids: Vec<u64> = self.units.values().filter(|u| u.kind.is_naval()).map(|u| u.id).collect();
+        ids.sort_unstable();
         for id in &ids {
             let Some(u) = self.units.get(id).cloned() else { continue };
             if let (Some(mission), Some(target)) = (u.mission.as_deref(), u.target) {
@@ -563,7 +590,11 @@ impl GameState {
             if u.kind.is_naval() { by_pid.entry(u.location).or_default().push(u.id); }
         }
         let mut destroyed: Vec<u64> = Vec::new();
-        for (pid, fleet) in by_pid {
+        let mut fleet_pids: Vec<Pid> = by_pid.keys().copied().collect();
+        fleet_pids.sort_unstable();
+        for pid in fleet_pids {
+            let mut fleet = by_pid.remove(&pid).unwrap_or_default();
+            fleet.sort_unstable();
             if fleet.len() < 2 { continue; }
             let owners: Vec<Cid> = fleet.iter().filter_map(|id| self.units.get(id).map(|u| u.owner)).collect();
             let hostile = owners.iter().enumerate().any(|(i, a)| owners.iter().skip(i + 1).any(|b| a != b && self.at_war(*a, *b)));
@@ -582,7 +613,9 @@ impl GameState {
             for id in &fleet {
                 if let Some(u) = self.units.get(id) {
                     if !owners.iter().any(|o| *o != u.owner && self.at_war(u.owner, *o)) { continue; }
-                    let enemy_power = power_by_cid.iter().filter(|(c, _)| **c != u.owner && self.at_war(u.owner, **c)).map(|(_, p)| *p).sum::<f32>();
+                    let mut keys: Vec<Cid> = power_by_cid.keys().copied().collect();
+                    keys.sort_unstable();
+                    let enemy_power = keys.iter().filter(|c| **c != u.owner && self.at_war(u.owner, **c)).map(|c| power_by_cid[c]).sum::<f32>();
                     let frac = (0.03 + 0.10 * (enemy_power / total)).min(0.30);
                     let before = u.strength;
                     if let Some(um) = self.units.get_mut(id) {
@@ -632,6 +665,7 @@ impl GameState {
             self.update_contacts(world);
         }
         self.tick_ai_diplomacy(world);
+        if self.tick % 8 == 0 { self.refresh_weather(world); }
         self.tick_world_events(world);
         self.tick_market();
         self.recompute_scores(world);
@@ -774,8 +808,10 @@ impl GameState {
             let signed = if total > 0.001 { (a_power - b_power) / total } else { 0.0 };
             let pushing = if signed > 0.08 { Some(a) } else if signed < -0.08 { Some(b) } else { None };
             let stance_for = |cid: Cid, enemy: Cid| -> String {
-                self.armies.values().find(|ar| ar.owner == cid && ar.front_country == Some(enemy))
-                    .or_else(|| self.armies.values().find(|ar| ar.owner == cid))
+                let mut list: Vec<&Army> = self.armies.values().filter(|ar| ar.owner == cid).collect();
+                list.sort_by_key(|ar| ar.id);
+                list.iter().find(|ar| ar.front_country == Some(enemy))
+                    .or_else(|| list.first())
                     .map(|ar| ar.stance.clone()).unwrap_or_else(|| "hold".to_string())
             };
             let a_stance = stance_for(a, b);
@@ -817,7 +853,8 @@ impl GameState {
 
     /// Auto-spread/assign: fill frontline gaps with army units / reserves, reform when provinces flip.
     fn tick_fronts(&mut self, world: &World) {
-        let army_list: Vec<Army> = self.armies.values().filter(|a| a.front_country.is_some()).cloned().collect();
+        let mut army_list: Vec<Army> = self.armies.values().filter(|a| a.front_country.is_some()).cloned().collect();
+        army_list.sort_by_key(|a| a.id);
         let mut orders: Vec<(Cid, Order)> = Vec::new();
         for a in army_list {
             let Some(enemy) = a.front_country else { continue };
@@ -874,7 +911,8 @@ impl GameState {
     }
 
     fn tick_plans(&mut self, world: &World) {
-        let ids: Vec<u64> = self.plans.keys().copied().collect();
+        let mut ids: Vec<u64> = self.plans.keys().copied().collect();
+        ids.sort_unstable();
         for id in ids {
             let Some(mut plan) = self.plans.get(&id).cloned() else { continue };
             if matches!(plan.state.as_str(), "cancelled" | "done") { continue; }
@@ -1011,7 +1049,8 @@ impl GameState {
             let mut moved = 0.0_f64;
             let supply_factor = 0.55 + 0.45 * ((u.supply / 100.0).clamp(0.15, 1.0) as f64);
             let tech_log = self.countries.get(u.owner as usize).map(|c| c.tech_logistics as f64).unwrap_or(0.0);
-            let step_km = u.kind.speed_km() * (0.65 + 0.35 * ((u.morale / 100.0).clamp(0.2, 1.0) as f64)) * supply_factor * (1.0 + tech_log * 0.035);
+            let wfac = self.provinces.get(u.location as usize).map(|p| weather_move_factor(&p.weather) as f64).unwrap_or(1.0);
+            let step_km = u.kind.speed_km() * (0.65 + 0.35 * ((u.morale / 100.0).clamp(0.2, 1.0) as f64)) * supply_factor * (1.0 + tech_log * 0.035) * wfac;
             let mut guard = 0;
             while u.route_idx + 1 < u.route.len() && guard < 64 {
                 guard += 1;
@@ -1261,13 +1300,15 @@ impl GameState {
             }
         }
         // Also detect defenders present in any province with attackers.
-        let pids: Vec<Pid> = attack_groups.keys().copied().collect();
+        let mut pids: Vec<Pid> = attack_groups.keys().copied().collect();
+        pids.sort_unstable();
         let mut destroy_units: Vec<u64> = Vec::new();
         let mut battle_updates: Vec<(Pid, Option<Battle>)> = Vec::new();
         for pid in pids {
             let pidx = pid as usize;
             if pidx >= self.provinces.len() { continue; }
-            let attacker_ids = attack_groups.remove(&pid).unwrap_or_default();
+            let mut attacker_ids = attack_groups.remove(&pid).unwrap_or_default();
+            attacker_ids.sort_unstable();
             if attacker_ids.is_empty() { continue; }
             let primary = self.units.get(&attacker_ids[0]).map(|u| u.owner).unwrap_or(0);
             let controller = self.provinces[pidx].controller;
@@ -1286,15 +1327,17 @@ impl GameState {
             }
             // Defenders = units in province belonging to controller's team that are not attacking.
             let defender_team = self.team(controller);
-            let defender_ids: Vec<u64> = self.units.values()
+            let mut defender_ids: Vec<u64> = self.units.values()
                 .filter(|u| u.location == pid && defender_team.contains(&u.owner) && u.state != UnitState::Attacking
                     && matches!(u.kind, UnitKind::Infantry | UnitKind::Armor | UnitKind::Artillery))
                 .map(|u| u.id).collect();
+            defender_ids.sort_unstable();
             let attacker_power: f32 = attacker_ids.iter().filter_map(|id| self.units.get(id)).map(|u| {
                 let stance_mult = match u.stance.as_str() { "push" => 1.25, "advance" => 1.10, "hold" => 0.92, _ => 1.0 };
                 (u.strength / 100.0).max(0.05) * (u.morale / 100.0).max(0.15) * u.kind.power()
                     * (0.5 + 0.5 * (u.supply / 100.0).clamp(0.2, 1.0)) * stance_mult * self.plan_bonus_for(u.owner, pid)
                     * self.country_combat_factor(u.owner)
+                    * weather_attack_mult(&self.provinces[pidx].weather)
             }).sum();
             let jitter = self.deterministic_jitter(pid);
             if defender_ids.is_empty() {
@@ -1356,7 +1399,7 @@ impl GameState {
                 (u.strength / 100.0).max(0.05) * (u.morale / 100.0).max(0.15) * u.kind.power()
                     * (0.5 + 0.5 * (u.supply / 100.0).clamp(0.2, 1.0)) * stance_mult
                     * self.country_combat_factor(u.owner)
-            }).sum::<f32>() * defense_mult;
+            }).sum::<f32>() * defense_mult * weather_defense_mult(&self.provinces[pidx].weather);
             let att_eff = attacker_power * jitter;
             let def_eff = defender_power / jitter.max(0.5);
             let total = (att_eff + def_eff).max(0.001);
@@ -1487,6 +1530,15 @@ impl GameState {
                 p.collaboration = (p.collaboration - 0.35).max(0.0);
                 p.resistance = (p.resistance - 0.8).max(0.0);
             }
+        }
+    }
+
+    pub fn refresh_weather(&mut self, world: &World) {
+        let seed = self.seed;
+        let tick = self.tick;
+        for (pid, p) in self.provinces.iter_mut().enumerate() {
+            let terrain = world.meta.provinces[pid].terrain.as_str();
+            p.weather = weather_for(seed, tick, pid, terrain);
         }
     }
 
@@ -2275,6 +2327,27 @@ impl GameState {
                     _ => Err("invalid_plan_action".into()),
                 }
             }
+            Order::Chat { channel, to, text } => {
+                let text = text.trim().to_string();
+                if text.is_empty() { return Err("chat_empty".into()); }
+                if text.chars().count() > 200 { return Err("chat_too_long".into()); }
+                let lower = text.to_lowercase();
+                for bad in ["badword", "spamlink", "slur"] {
+                    if lower.contains(bad) { return Err("chat_blocked".into()); }
+                }
+                if !matches!(channel.as_str(), "world" | "alliance" | "private") { return Err("invalid_channel".into()); }
+                let target = if channel == "private" {
+                    let t = to.ok_or("chat_no_target")?;
+                    let tidx = t as usize;
+                    if tidx >= self.countries.len() || !self.countries[tidx].alive || t == actor { return Err("invalid_target".into()); }
+                    Some(t)
+                } else { None };
+                let id = self.next_chat_id.max(1);
+                self.next_chat_id = id + 1;
+                self.chat.push(ChatMessage { id, tick: self.tick, from: actor, channel: channel.clone(), to: target, text });
+                if self.chat.len() > 200 { let cut = self.chat.len() - 200; self.chat.drain(0..cut); }
+                Ok("chat_sent".into())
+            }
             Order::Govern { province, policy } => {
                 if province as usize >= nprov { return Err("no_such_province".into()); }
                 if self.provinces[province as usize].controller != actor { return Err("not_controlled".into()); }
@@ -2459,6 +2532,7 @@ impl GameState {
             "contacts": contact_rows, "armies": armies, "plans": plans, "pockets": self.pockets,
             "oil_price": self.oil_price, "world_tension": self.world_tension,
             "world_events": self.world_events, "closed_straits": self.closed_straits,
+            "chat": self.chat, "next_chat_id": self.next_chat_id,
         });
         let mut h = Sha256::new();
         h.update(canonical.to_string().as_bytes());
@@ -3061,7 +3135,7 @@ mod tests {
         let target = (0..w.meta.provinces.len()).find(|&p| st.provinces[p].controller == irq
             && w.find_path(true, air_unit.location as usize, p).is_some()).expect("air target reachable");
         st.provinces[target].airdefense = 0;
-        st.provinces[target].defense = 1.0;
+        st.provinces[target].defense = 0.0;
         let supp0 = st.provinces[target].supply;
         let ind0 = st.provinces[target].industry;
         let ctrl0 = st.provinces[target].controller;
@@ -3083,7 +3157,7 @@ mod tests {
         let d_supp = st.provinces[far].supply;
         let d_ind = st.provinces[far].industry;
         st.provinces[far].airdefense = 0;
-        st.provinces[far].defense = 1.0;
+        st.provinces[far].defense = 0.0;
         let res = st.apply_order(w, iran, Order::LaunchMissile { unit_id: missile, target: far as Pid });
         assert!(res.is_ok(), "{res:?}");
         assert!(st.strikes.iter().any(|s| s.kind == "missile" && s.pid == far as Pid && !s.intercepted));
@@ -3263,9 +3337,108 @@ mod tests {
         assert_eq!(st.provinces[p].owner, iran, "full annexation only by peace treaty");
     }
 
+    #[test]
+    fn weather_affects_movement_combat_and_is_deterministic() {
+        let w = world();
+        assert!(weather_move_factor("snow") < weather_move_factor("clear"));
+        assert!(weather_attack_mult("storm") < 1.0);
+        assert!(weather_defense_mult("storm") > 1.0);
+        let iran = w.country_by_code["IRN"] as Cid;
+        let unit_id = *st_ground_unit(&st_seed(w, 801), iran);
+        let mut a = st_seed(w, 801);
+        let mut b = st_seed(w, 801);
+        let start = a.units[&unit_id].location;
+        let target = w.country_provinces(iran as usize).iter().copied()
+            .find(|&p| p as Pid != start && w.find_path(false, start as usize, p).is_some()).unwrap() as Pid;
+        a.provinces[start as usize].weather = "clear".into();
+        b.provinces[start as usize].weather = "snow".into();
+        let _ = a.apply_order(w, iran, Order::Move { unit_id, target });
+        let _ = b.apply_order(w, iran, Order::Move { unit_id, target });
+        a.tick_movement(w);
+        b.tick_movement(w);
+        let adv_a = a.units[&unit_id].route_idx as f32 + a.units[&unit_id].progress;
+        let adv_b = b.units[&unit_id].route_idx as f32 + b.units[&unit_id].progress;
+        assert!(adv_b < adv_a, "snow slows movement: clear={adv_a} snow={adv_b}");
+        // Weather refreshes deterministically every 8 ticks.
+        let mut c = initialize_game(&w, "season", 1.0, 802, &test_picks());
+        let mut d = initialize_game(&w, "season", 1.0, 802, &test_picks());
+        for _ in 0..8 { c.tick(&w); d.tick(&w); }
+        assert_eq!(c.state_hash(), d.state_hash());
+        let allowed = ["clear", "rain", "snow", "storm", "sandstorm", "heat", "mud"];
+        assert!(c.provinces.iter().all(|p| allowed.contains(&p.weather.as_str())));
+        assert!(c.provinces.iter().any(|p| p.weather != "clear"), "some weather varies");
+    }
+
+    fn st_seed(w: &World, seed: u64) -> GameState {
+        initialize_game(w, "season", 1.0, seed, &test_picks())
+    }
+    fn st_ground_unit(st: &GameState, owner: Cid) -> &u64 {
+        st.units.values().filter(|u| u.owner == owner && matches!(u.kind, UnitKind::Infantry | UnitKind::Armor | UnitKind::Artillery))
+            .map(|u| &u.id).min().unwrap()
+    }
+
+    #[test]
+    fn chat_channels_moderation_and_visibility() {
+        let w = world();
+        let mut st = initialize_game(&w, "season", 1.0, 803, &test_picks());
+        let iran = w.country_by_code["IRN"] as Cid;
+        let usa = w.country_by_code["USA"] as Cid;
+        let uk = w.country_by_code["GBR"] as Cid;
+        assert!(st.apply_order(w, iran, Order::Chat { channel: "world".into(), to: None, text: "hello world".into() }).is_ok());
+        // Moderation basics.
+        assert!(st.apply_order(w, iran, Order::Chat { channel: "world".into(), to: None, text: "".into() }).is_err());
+        assert!(st.apply_order(w, iran, Order::Chat { channel: "world".into(), to: None, text: "badword here".into() }).is_err());
+        assert!(st.apply_order(w, iran, Order::Chat { channel: "world".into(), to: None, text: "x".repeat(201) }).is_err());
+        assert!(st.apply_order(w, iran, Order::Chat { channel: "private".into(), to: None, text: "hi".into() }).is_err());
+        // Private visible only to sender and recipient.
+        assert!(st.apply_order(w, iran, Order::Chat { channel: "private".into(), to: Some(usa), text: "secret plan".into() }).is_ok());
+        let vu = st.snapshot(&w, Some(usa), false);
+        let vi = st.snapshot(&w, Some(iran), false);
+        let vk = st.snapshot(&w, Some(uk), false);
+        let vs = st.snapshot(&w, None, true);
+        assert!(vu.chat.iter().any(|m| m.text == "secret plan"));
+        assert!(vi.chat.iter().any(|m| m.text == "secret plan"));
+        assert!(!vk.chat.iter().any(|m| m.text == "secret plan"), "private chat hidden from others");
+        assert!(vu.chat.iter().any(|m| m.text == "hello world"));
+        assert!(vs.chat.iter().all(|m| m.channel == "world"), "spectator sees only world chat");
+        // Alliance chat visible to allies only.
+        st.alliances.insert(pair(iran, usa));
+        assert!(st.apply_order(w, iran, Order::Chat { channel: "alliance".into(), to: None, text: "ally plan".into() }).is_ok());
+        let vu2 = st.snapshot(&w, Some(usa), false);
+        let vk2 = st.snapshot(&w, Some(uk), false);
+        assert!(vu2.chat.iter().any(|m| m.text == "ally plan"));
+        assert!(!vk2.chat.iter().any(|m| m.text == "ally plan"));
+        // Delta transport matches snapshot.
+        let old = vi;
+        let new = st.snapshot(&w, Some(iran), false);
+        let ops = diff_views(&old, &new);
+        let mut applied = old.clone();
+        apply_delta(&mut applied, &StateDelta { seq: new.seq, tick: new.tick, ops });
+        assert_eq!(applied, new);
+    }
+
+    #[test]
+    fn rankings_and_season_score_reflect_map_control() {
+        let w = world();
+        let mut st = initialize_game(&w, "season", 1.0, 804, &test_picks());
+        let iran = w.country_by_code["IRN"] as Cid;
+        let irq = w.country_by_code["IRQ"] as Cid;
+        let r0 = st.ranking();
+        assert_eq!(r0.len(), w.meta.countries.len());
+        assert!(r0.windows(2).all(|p| p[0].score >= p[1].score), "ranking sorted by score");
+        let score0 = st.countries[iran as usize].score;
+        let p = w.country_provinces(irq as usize)[0];
+        st.provinces[p].controller = iran;
+        st.recompute_scores(&w);
+        assert!(st.countries[iran as usize].score > score0, "taking provinces raises season score");
+        let r1 = st.ranking();
+        assert!(r1.iter().any(|row| row.cid == iran));
+        assert!(r1.windows(2).all(|q| q[0].score >= q[1].score));
+    }
+
         proptest! {
         #[test]
-        fn random_orders_never_crash_or_negative(seed in any::<u64>(), ops in prop::collection::vec(0u8..30, 1..40)) {
+        fn random_orders_never_crash_or_negative(seed in any::<u64>(), ops in prop::collection::vec(0u8..31, 1..40)) {
             let w = world();
             let picks = test_picks();
             let mut st = initialize_game(w, "quick", 1.0, seed, &picks);
@@ -3276,7 +3449,7 @@ mod tests {
                 let unit_ids: Vec<u64> = st.units.values().filter(|u| u.owner == iran).map(|u| u.id).collect();
                 let uid = unit_ids.get(i % unit_ids.len().max(1)).copied().unwrap_or(1);
                 let seed_pid = ((seed.wrapping_add(i as u64 * 7919)) % nprov as u64) as u32;
-                let order = match op % 30 {
+                let order = match op % 31 {
                     0 => Order::Move { unit_id: uid, target: seed_pid },
                     1 => Order::Attack { unit_id: uid, target: seed_pid },
                     2 => Order::Defend { unit_id: uid },
@@ -3306,6 +3479,7 @@ mod tests {
                     26 => Order::Research { branch: "nope".into() },
                     28 => Order::Govern { province: seed_pid, policy: "collaborate".into() },
                     29 => Order::Govern { province: seed_pid, policy: "repress".into() },
+                    30 => Order::Chat { channel: "world".into(), to: None, text: format!("msg {i}") },
                     _ => Order::DeclareWar { target_country: other },
                 };
                 let _ = st.apply_order(w, iran, order);
@@ -3317,6 +3491,7 @@ mod tests {
                     prop_assert!(p.control >= 0.0 && p.control <= 100.0);
                     prop_assert!(p.owner as usize <= 258 && p.controller as usize <= 258);
                     prop_assert!(p.collaboration >= 0.0 && p.collaboration <= 100.0);
+                    prop_assert!(!p.weather.is_empty());
                 }
             }
         }

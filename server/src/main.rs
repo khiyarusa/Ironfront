@@ -307,6 +307,26 @@ async fn pick_country(State(state): State<Arc<AppState>>, headers: HeaderMap, Js
     Ok(Json(json!({"ok": true, "cid": cid})))
 }
 
+async fn world_ranking(State(state): State<Arc<AppState>>) -> Json<Value> {
+    let g = state.game.lock().unwrap();
+    Json(json!({"tick": g.state.tick, "ranking": g.state.ranking()}))
+}
+
+async fn world_share(State(state): State<Arc<AppState>>) -> Json<Value> {
+    let g = state.game.lock().unwrap();
+    let ranking: Vec<_> = g.state.ranking().into_iter().take(8).collect();
+    let wars: Vec<_> = g.state.wars.iter().map(|&(a, b)| [a, b]).collect();
+    Json(json!({
+        "title": "Ironfront",
+        "tick": g.state.tick,
+        "countries": g.state.countries.iter().filter(|c| c.alive).count(),
+        "provinces": g.state.provinces.len(),
+        "wars": wars.len(),
+        "oil_price": (g.state.oil_price * 100.0).round() / 100.0,
+        "top": ranking,
+    }))
+}
+
 async fn api_not_found() -> ApiError {
     err(StatusCode::NOT_FOUND, "not_found")
 }
@@ -524,6 +544,8 @@ async fn main() {
         .route("/api/health", get(health))
         .route("/api/world/stats", get(world_stats))
         .route("/api/world/snapshot", get(world_snapshot))
+        .route("/api/world/ranking", get(world_ranking))
+        .route("/api/world/share", get(world_share))
         .route("/api/world/pick", post(pick_country))
         .route("/api/auth/register", post(register))
         .route("/api/auth/login", post(login))

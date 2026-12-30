@@ -29,7 +29,12 @@ pub struct ProvinceState {
     /// Local collaboration under occupation, 0..100.
     #[serde(default)]
     pub collaboration: f32,
+    /// Local weather: clear, rain, snow, storm, sandstorm, heat, mud.
+    #[serde(default = "default_weather")]
+    pub weather: String,
 }
+
+fn default_weather() -> String { "clear".to_string() }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct CountryResources {
@@ -242,6 +247,17 @@ pub struct Pocket {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ChatMessage {
+    pub id: u64,
+    pub tick: u64,
+    pub from: Cid,
+    pub channel: String,
+    #[serde(default)]
+    pub to: Option<Cid>,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct WorldEventActive {
     pub id: u64,
     pub kind: String,
@@ -422,6 +438,8 @@ pub enum Order {
         #[serde(default)]
         execute_tick: Option<u64>,
     },
+    /// Chat message: channel = world | alliance | private (to country).
+    Chat { channel: String, #[serde(default)] to: Option<Cid>, text: String },
     /// Occupation policy: collaborate | repress on an occupied province you control.
     Govern { province: Pid, policy: String },
     /// Start small tech tree research: branch = industry | arms | logistics.
@@ -483,6 +501,10 @@ pub struct GameState {
     pub world_events: Vec<WorldEventActive>,
     #[serde(default)]
     pub closed_straits: Vec<Closure>,
+    #[serde(default)]
+    pub chat: Vec<ChatMessage>,
+    #[serde(default)]
+    pub next_chat_id: u64,
 }
 
 fn default_oil_price() -> f64 { 60.0 }
@@ -542,6 +564,8 @@ pub struct PlayerView {
     pub world_tension: f32,
     #[serde(default)]
     pub world_events: Vec<WorldEventActive>,
+    #[serde(default)]
+    pub chat: Vec<ChatMessage>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -580,5 +604,6 @@ pub enum DeltaOp {
     SetStraits { straits: Vec<StraitStatus> },
     SetMarket { oil_price: f64, world_tension: f32 },
     SetWorldEvents { events: Vec<WorldEventActive> },
+    SetChat { chat: Vec<ChatMessage> },
     SetFinished { finished: bool },
 }
