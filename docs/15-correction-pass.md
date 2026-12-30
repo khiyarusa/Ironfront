@@ -33,3 +33,9 @@ Then hard stop and wait for Amin.
   change hands, the country shape and border on the map change with them, live.
 - The game is very complete and epic in scope, but still simple to play and light on
   weak phones. Completeness lives under the surface; the player's actions stay few.
+
+
+## Amin approval + note — 2026-12-31 01:17 Tehran
+Correction pass APPROVED. Continue stages 04-19.
+- Province borders: MUCH fainter/thinner than country borders; zoom-adaptive — invisible zoomed out, fade in only when zoomed in; extra faint where provinces are small/dense; eye-friendly, never a harsh web of lines. Country borders stay clear and dynamic.
+- Overall theme: modern, lively, dynamic, optimized. Every interaction gives color/mood feedback (hover/select/attack/build/diplomacy states animate smoothly), alive map and panels, light and smooth on weak phones. Simple stays simple.
