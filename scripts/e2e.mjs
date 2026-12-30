@@ -440,6 +440,41 @@ await page.click('[data-testid=layers-toggle]');
   await page.click('[data-testid=tech-toggle]');
 }
 
+// ---- Stage 07: oil market, sanctions, world events, occupation governance ----
+{
+  const s7 = (await api('/api/world/snapshot', { token: gA.data.token })).data.view;
+  ok('market + world events on wire', typeof s7.oil_price === 'number' && s7.oil_price >= 20 && s7.oil_price <= 220 && typeof s7.world_tension === 'number' && Array.isArray(s7.world_events));
+  ok('strait closure field present', s7.straits.every((s) => typeof s.closed === 'boolean'));
+  ok('occupation collaboration field present', s7.provinces.every((p) => typeof p.collaboration === 'number'));
+  const iran7 = meta.countries.findIndex((c) => c.id === 'IRN');
+  const iranOwn7 = s7.provinces.findIndex((p) => p.controller === iran7 && p.owner === iran7);
+  const jp7 = meta.countries.findIndex((c) => c.id === 'JPN');
+  const ws7 = await page.evaluate(async ({ token, jp, ownPid }) => {
+    return await new Promise((resolve) => {
+      const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?token=${token}`);
+      const orders = [
+        { type: 'sanction', target_country: jp },
+        { type: 'govern', province: ownPid, policy: 'collaborate' },
+      ];
+      let started = false, idx = 0; const acks = [];
+      const finish = (reason) => { try { ws.close(); } catch {} resolve({ reason, acks }); };
+      const timer = setTimeout(() => finish('timeout'), 10000);
+      const sendNext = () => { if (idx < orders.length) ws.send(JSON.stringify({ type: 'order', order: orders[idx++] })); else { clearTimeout(timer); setTimeout(() => finish('done'), 150); } };
+      ws.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'hello' && !started) { started = true; sendNext(); }
+        else if (msg.type === 'ack') { acks.push({ ok: msg.ok, error: msg.error || null, result: msg.result || null }); sendNext(); }
+      };
+      ws.onerror = () => finish('ws_error');
+    });
+  }, { token: gA.data.token, jp: jp7, ownPid: iranOwn7 });
+  ok('WS sanction accepted', ws7.acks.length === 2 && ws7.acks[0].ok, JSON.stringify(ws7).slice(0, 200));
+  ok('govern rejects unoccupied own province', ws7.acks.length === 2 && ws7.acks[1].ok === false && ws7.acks[1].error === 'not_occupied', JSON.stringify(ws7.acks[1]));
+  const after7 = (await api('/api/world/snapshot', { token: gA.data.token })).data.view;
+  ok('sanction appears in diplomacy wire', after7.sanctions.some(([a, b]) => (a === iran7 && b === jp7) || (b === iran7 && a === jp7)));
+  ok('UI shows live oil price', (await page.locator('[data-testid=oil-price]').count()) === 1);
+}
+
 ok('no page errors', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));
 
 await browser.close();

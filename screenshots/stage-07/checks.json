@@ -1,0 +1,53 @@
+{
+  "iran": 92,
+  "target": 287,
+  "targetName": "Sharur",
+  "occupied": {
+    "owner": 63,
+    "controller": 92,
+    "resistance": 0.9244797229766846,
+    "collaboration": 24.960004806518555,
+    "resistBefore": 20.44856071472168
+  },
+  "oil_price": 62.53,
+  "world_tension": 13.5,
+  "worldEvent": {
+    "id": 133,
+    "kind": "disaster",
+    "pid": 2025,
+    "title_en": "Disaster in Fujian",
+    "title_fa": "بلای طبیعی در فوجیان",
+    "until_tick": 36
+  },
+  "closedStraits": [],
+  "noTurnState": true,
+  "seen-desktop-fa": {
+    "oil": 66.07,
+    "events": 1,
+    "occupied": true,
+    "collaboration": 25.680009841918945,
+    "governBtns": 1
+  },
+  "seen-desktop-en": {
+    "oil": 68.22,
+    "events": 1,
+    "occupied": true,
+    "collaboration": 26.76001739501953,
+    "governBtns": 1
+  },
+  "seen-mobile-fa": {
+    "oil": 78.7,
+    "events": 1,
+    "occupied": true,
+    "collaboration": 27.60002326965332,
+    "governBtns": 1
+  },
+  "seen-mobile-en": {
+    "oil": 76.86,
+    "events": 1,
+    "occupied": true,
+    "collaboration": 28.44002914428711,
+    "governBtns": 1
+  },
+  "errors": []
+}
