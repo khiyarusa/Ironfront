@@ -31,3 +31,14 @@ If a text can be half as long, make it half as long.
 Smooth camera pan and zoom, armies that visibly move, battles that show on the map, day/night
 shading, animated menus. Nothing static and dry. But motion must stay cheap: weak phones
 first (doc 11).
+
+## Map labels and borders (Amin addendum 2026-12-30 23:01)
+- Labels are zoom-dependent: zoomed out, NO country labels at all, just the clean living
+  map. Labels appear only as you zoom in, sized by zoom; in dense Europe they stay small.
+- A country name is white and bold only when a player has taken/owns that country.
+  An unclaimed country name is faint gray, as if empty, waiting for a player.
+- Borders are dynamic: they shift with wars, conquest, occupation and troop positions.
+  The map always shows current control, not static real-world borders. When provinces
+  change hands, the country shape and border on the map change with them, live.
+- The game is very complete and epic in scope, but still simple to play and light on
+  weak phones. Completeness lives under the surface; the player's actions stay few.
