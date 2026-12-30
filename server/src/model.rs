@@ -23,6 +23,9 @@ pub struct ProvinceState {
     pub airbase: u8,
     pub airdefense: u8,
     pub recruitment: u8,
+    /// Logistics supply at this province, 0..100. Fed from the capital along roads/rail/ports.
+    #[serde(default)]
+    pub supply: f32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -47,6 +50,8 @@ pub struct CountryState {
     pub score: f64,
     pub queues: Vec<QueueItem>,
     pub sanctioned_by: Vec<Cid>,
+    #[serde(default)]
+    pub ai_personality: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -59,6 +64,8 @@ pub struct CountryPublic {
     pub provinces: u32,
     pub controlled: u32,
     pub at_war: bool,
+    #[serde(default)]
+    pub ai_personality: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -264,6 +271,20 @@ pub struct GameState {
     pub finished: bool,
     pub order_log: Vec<OrderRecord>,
     pub rng_counter: u64,
+    #[serde(default)]
+    pub contacts: HashMap<Cid, HashMap<u64, Contact>>,
+}
+
+/// Last-known enemy contact kept for a viewer after the unit leaves sensor range.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Contact {
+    pub unit_id: u64,
+    pub owner: Cid,
+    pub kind: UnitKind,
+    pub pid: Pid,
+    pub last_seen_tick: u64,
+    pub strength_est: f32,
+    pub stale: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -288,6 +309,8 @@ pub struct PlayerView {
     pub queues: Vec<QueueItem>,
     pub events: Vec<GameEvent>,
     pub trade_routes: Vec<TradeRoute>,
+    #[serde(default)]
+    pub contacts: Vec<Contact>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -317,5 +340,6 @@ pub enum DeltaOp {
     SetCountry { country: CountryPublic },
     SetRanking { ranking: Vec<RankingRow> },
     SetTradeRoutes { routes: Vec<TradeRoute> },
+    SetContacts { contacts: Vec<Contact> },
     SetFinished { finished: bool },
 }

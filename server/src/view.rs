@@ -32,7 +32,7 @@ impl GameState {
             let p = &self.provinces[pid];
             if team.contains(&p.owner) || team.contains(&p.controller) {
                 vis.insert(pid as Pid);
-                for &(nb, _) in world.land_adj[pid].iter().chain(world.road_adj[pid].iter()) {
+                for &(nb, _) in world.land_adj[pid].iter().chain(world.road_adj[pid].iter()).chain(world.rail_adj[pid].iter()) {
                     vis.insert(nb as Pid);
                 }
             }
@@ -42,7 +42,7 @@ impl GameState {
                 let pid = u.location as usize;
                 vis.insert(u.location);
                 if pid < n {
-                    for &(nb, _) in world.land_adj[pid].iter().chain(world.road_adj[pid].iter()) {
+                    for &(nb, _) in world.land_adj[pid].iter().chain(world.road_adj[pid].iter()).chain(world.rail_adj[pid].iter()) {
                         vis.insert(nb as Pid);
                     }
                 }
@@ -69,6 +69,7 @@ impl GameState {
             provinces: owned,
             controlled,
             at_war,
+            ai_personality: c.ai_personality.clone(),
         }
     }
 
@@ -91,7 +92,12 @@ impl GameState {
             Some(u.redacted(friendly))
         }).collect();
         units.sort_by_key(|u| u.id);
-        let mut battles: Vec<Battle> = self.battles.values().cloned().collect();
+        // Fog never leaks hidden battles or hidden stack counts.
+        let mut battles: Vec<Battle> = if spectator || viewer.is_none() {
+            Vec::new()
+        } else {
+            self.battles.values().filter(|b| vis.contains(&b.pid)).cloned().collect()
+        };
         battles.sort_by_key(|b| b.pid);
         let countries: Vec<CountryPublic> = (0..self.countries.len()).map(|c| self.country_public(c)).collect();
         let resources = viewer.and_then(|v| self.countries.get(v as usize)).map(|c| CountryResources {
@@ -102,6 +108,15 @@ impl GameState {
         });
         let queues = viewer.and_then(|v| self.countries.get(v as usize)).map(|c| c.queues.clone()).unwrap_or_default();
         let events: Vec<GameEvent> = self.events.iter().rev().take(60).cloned().collect::<Vec<_>>().into_iter().rev().collect();
+        let visible_unit_ids: HashSet<u64> = units.iter().map(|u| u.id).collect();
+        let mut contacts: Vec<Contact> = if spectator || viewer.is_none() {
+            Vec::new()
+        } else {
+            self.contacts.get(&viewer.unwrap())
+                .map(|m| m.values().filter(|c| !visible_unit_ids.contains(&c.unit_id)).cloned().collect())
+                .unwrap_or_default()
+        };
+        contacts.sort_by_key(|c| c.unit_id);
         PlayerView {
             spectator: spectator || viewer.is_none(),
             your_country: viewer,
@@ -123,6 +138,7 @@ impl GameState {
             queues,
             events,
             trade_routes: self.trade_routes.clone(),
+            contacts,
         }
     }
 }
@@ -197,6 +213,7 @@ pub fn diff_views(old: &PlayerView, new: &PlayerView) -> Vec<DeltaOp> {
     }
     if old.ranking != new.ranking { ops.push(DeltaOp::SetRanking { ranking: new.ranking.clone() }); }
     if old.trade_routes != new.trade_routes { ops.push(DeltaOp::SetTradeRoutes { routes: new.trade_routes.clone() }); }
+    if old.contacts != new.contacts { ops.push(DeltaOp::SetContacts { contacts: new.contacts.clone() }); }
     if old.finished != new.finished { ops.push(DeltaOp::SetFinished { finished: new.finished }); }
     ops
 }
@@ -241,6 +258,7 @@ pub fn apply_delta(view: &mut PlayerView, delta: &StateDelta) {
             }
             DeltaOp::SetRanking { ranking } => view.ranking = ranking.clone(),
             DeltaOp::SetTradeRoutes { routes } => view.trade_routes = routes.clone(),
+            DeltaOp::SetContacts { contacts } => view.contacts = contacts.clone(),
             DeltaOp::SetFinished { finished } => view.finished = *finished,
         }
     }

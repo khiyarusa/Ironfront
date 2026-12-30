@@ -286,6 +286,7 @@ async fn pick_country(State(state): State<Arc<AppState>>, headers: HeaderMap, Js
         c.user_id = Some(user.id.clone());
         c.username = Some(user.username.clone());
         c.is_ai = false;
+        c.ai_personality = "player".to_string();
     }
     if already_ai {
         let u = user.username.clone();
