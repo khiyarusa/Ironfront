@@ -1308,7 +1308,7 @@ export class MapRenderer {
   // ---------- Live layer ----------
   private provincePos(pid: number): [number, number] {
     const p = this.world!.meta.provinces[pid];
-    return this.toScreen(p.lon, p.lat);
+    return p ? this.toScreen(p.lon, p.lat) : [0, 0];
   }
 
   private unitPos(u: UnitView): [number, number] {
@@ -1594,14 +1594,16 @@ export class MapRenderer {
 
   private drawPockets(ctx: CanvasRenderingContext2D, now: number, v: PlayerView) {
     const w = this.world;
-    if (!w || !v.pockets || !v.pockets.length) return;
+    if (!w || !w.loaded.detail || !v.pockets || !v.pockets.length) return;
     const tSec = now / 1000;
     ctx.save();
     for (const p of v.pockets) {
       if (!p.pids || !p.pids.length) continue;
       let sx = 0, sy = 0, cnt = 0;
       for (const pid of p.pids) {
-        if (w.loaded.detail && w.lod1[pid]) {
+        const prov = w.meta.provinces[pid];
+        if (!prov) continue;
+        if (w.lod1[pid]) {
           const b = w.provinceBBox;
           if (!this.inViewBBox(b[pid * 4], b[pid * 4 + 1], b[pid * 4 + 2], b[pid * 4 + 3])) continue;
           this.traceProvince(ctx, pid);

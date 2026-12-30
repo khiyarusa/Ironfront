@@ -420,10 +420,13 @@ impl GameState {
     /// HOI4-like living frontlines computed from current control along every war border.
     pub fn compute_frontlines(&self, world: &World, viewer: Option<Cid>) -> Vec<FrontlineView> {
         let nprov = self.provinces.len();
-        let viewer_team = viewer.map(|v| self.team(v));
-        let vis = viewer.map(|v| self.visible_provinces(world, Some(v))).unwrap_or_default();
+        // Spectators get no stack-derived pressure; players only get fronts touching their team.
+        let Some(viewer_id) = viewer else { return Vec::new(); };
+        let viewer_team = self.team(viewer_id);
+        let vis = self.visible_provinces(world, Some(viewer_id));
         let mut out = Vec::new();
         for &(a, b) in &self.wars {
+            if !viewer_team.contains(&a) && !viewer_team.contains(&b) { continue; }
             let ta = self.team(a);
             let tb = self.team(b);
             let mut pids: BTreeSet<Pid> = BTreeSet::new();
@@ -445,10 +448,7 @@ impl GameState {
             let mut a_has = false;
             let mut b_has = false;
             let can_see = |u: &Unit| -> bool {
-                match &viewer_team {
-                    None => false,
-                    Some(t) => t.contains(&u.owner) || vis.contains(&u.location),
-                }
+                viewer_team.contains(&u.owner) || vis.contains(&u.location)
             };
             for u in self.units.values() {
                 if !pids.contains(&u.location) { continue; }
