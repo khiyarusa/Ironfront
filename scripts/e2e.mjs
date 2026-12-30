@@ -475,6 +475,57 @@ await page.click('[data-testid=layers-toggle]');
   ok('UI shows live oil price', (await page.locator('[data-testid=oil-price]').count()) === 1);
 }
 
+// ---- Stage 08: weather, chat, rankings, map share ----
+{
+  const rk = await api('/api/world/ranking');
+  ok('ranking API returns full sorted table', rk.status === 200 && Array.isArray(rk.data.ranking) && rk.data.ranking.length === meta.countries.length && rk.data.ranking.every((r, i, a) => i === 0 || a[i - 1].score >= r.score));
+  const sh = await api('/api/world/share');
+  ok('share summary API', sh.status === 200 && sh.data.title === 'Ironfront' && Array.isArray(sh.data.top) && sh.data.top.length > 0 && typeof sh.data.tick === 'number');
+  const s8 = (await api('/api/world/snapshot', { token: gA.data.token })).data.view;
+  ok('weather + chat fields on wire', s8.provinces.every((p) => typeof p.weather === 'string' && p.weather.length > 0) && Array.isArray(s8.chat));
+  const chatText8 = `hello stage8 ${tag}`;
+  const iran8 = meta.countries.findIndex((c) => c.id === 'IRN');
+  const ws8 = await page.evaluate(async ({ token, chatText }) => {
+    return await new Promise((resolve) => {
+      const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?token=${token}`);
+      const orders = [
+        { type: 'chat', channel: 'world', text: chatText },
+        { type: 'chat', channel: 'world', text: 'badword test' },
+      ];
+      let started = false, idx = 0; const acks = [];
+      const finish = (reason) => { try { ws.close(); } catch {} resolve({ reason, acks }); };
+      const timer = setTimeout(() => finish('timeout'), 10000);
+      const sendNext = () => { if (idx < orders.length) ws.send(JSON.stringify({ type: 'order', order: orders[idx++] })); else { clearTimeout(timer); setTimeout(() => finish('done'), 150); } };
+      ws.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'hello' && !started) { started = true; sendNext(); }
+        else if (msg.type === 'ack') { acks.push({ ok: msg.ok, error: msg.error || null, result: msg.result || null }); sendNext(); }
+      };
+      ws.onerror = () => finish('ws_error');
+    });
+  }, { token: gA.data.token, chatText: chatText8 });
+  ok('WS chat world accepted', ws8.acks.length === 2 && ws8.acks[0].ok);
+  ok('WS chat moderation blocks banned text', ws8.acks.length === 2 && ws8.acks[1].ok === false && ws8.acks[1].error === 'chat_blocked');
+  const after8 = (await api('/api/world/snapshot', { token: gA.data.token })).data.view;
+  ok('chat appears in snapshot', after8.chat.some((m) => m.text === chatText8 && m.from === iran8));
+  await page.click('[data-testid=chat-toggle]');
+  await page.waitForSelector('[data-testid=chat-panel]', { timeout: 4000 });
+  const uiMsg8 = `ui chat ${tag}`;
+  await page.fill('[data-testid=chat-input]', uiMsg8);
+  await page.click('[data-testid=chat-send]');
+  await page.waitForFunction((txt) => document.querySelector('[data-testid=chat-messages]')?.textContent?.includes(txt), uiMsg8, { timeout: 6000 }).catch(() => {});
+  ok('UI chat sends and shows message', (await page.locator('[data-testid=chat-messages]').innerText()).includes(uiMsg8));
+  await page.click('[data-testid=chat-toggle]');
+  await page.click('[data-testid=diplomacy-toggle]');
+  await page.waitForSelector('[data-testid=diplomacy-panel]', { timeout: 4000 });
+  ok('diplomacy panel shows ranking list', (await page.locator('[data-testid=ranking-list] .mini-row').count()) >= 3);
+  await page.click('[data-testid=close-diplomacy]');
+  await page.click('.about-btn');
+  await page.waitForSelector('[data-testid=share-map]', { timeout: 3000 });
+  ok('about modal has map share/download', (await page.locator('[data-testid=share-map]').count()) === 1);
+  await page.locator('.modal-close').click();
+}
+
 ok('no page errors', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));
 
 await browser.close();

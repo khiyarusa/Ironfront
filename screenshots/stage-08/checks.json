@@ -1,0 +1,82 @@
+{
+  "iran": 92,
+  "can": 155,
+  "weatherPid": 930,
+  "weatherProv": {
+    "name": "Ardabil",
+    "weather": "rain",
+    "terrain": "plains"
+  },
+  "weatherCounts": {
+    "mud": 917,
+    "clear": 1545,
+    "storm": 501,
+    "snow": 283,
+    "rain": 1110,
+    "sandstorm": 117,
+    "heat": 123
+  },
+  "chat": [
+    {
+      "from": 92,
+      "channel": "world",
+      "text": "سلام از ایران muatm"
+    },
+    {
+      "from": 92,
+      "channel": "world",
+      "text": "Iran ready for season muatm"
+    },
+    {
+      "from": 155,
+      "channel": "world",
+      "text": "Canada checking in."
+    }
+  ],
+  "rankingTop": [
+    {
+      "cid": 9,
+      "score": 3633.06
+    },
+    {
+      "cid": 154,
+      "score": 2798.37
+    },
+    {
+      "cid": 8,
+      "score": 2449.03
+    }
+  ],
+  "shareTitle": "Ironfront",
+  "shareTop": 8,
+  "noTurnState": true,
+  "seen-desktop-fa": {
+    "pid": 399,
+    "weather": "mud",
+    "chatMsgs": 3,
+    "chatOpen": true,
+    "card": true
+  },
+  "seen-desktop-en": {
+    "pid": 399,
+    "weather": "mud",
+    "chatMsgs": 3,
+    "chatOpen": true,
+    "card": true
+  },
+  "seen-mobile-fa": {
+    "pid": 399,
+    "weather": "clear",
+    "chatMsgs": 3,
+    "chatOpen": true,
+    "card": false
+  },
+  "seen-mobile-en": {
+    "pid": 926,
+    "weather": "rain",
+    "chatMsgs": 3,
+    "chatOpen": true,
+    "card": false
+  },
+  "errors": []
+}
