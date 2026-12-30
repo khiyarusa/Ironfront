@@ -30,3 +30,10 @@ defense, so sleeping is not death; no offensive actions while offline beyond que
 ## Victory
 Season score: territory, population controlled, industry, alliance standing, war goals achieved,
 survival. Hegemon warning triggers coalition mechanics. Final map and ranking are shareable.
+
+## Realtime, positioning-driven war (Amin rule 2026-12-31)
+The game is fully realtime and never turn-based. War is positioning: troops deployed on borders
+form HOI4-like frontlines, and battles emerge from that contact — never sudden, never a random
+event. Players draw graphical plans on the map (offensive lines, thrust arrows, fallback lines,
+encirclements) and watch them execute live; see docs/05-military-and-combat.md. Build-up on a
+border is visible through intel, so every attack can be read and answered in realtime.
