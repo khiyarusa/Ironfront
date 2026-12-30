@@ -2183,7 +2183,7 @@ impl GameState {
                     _ => return Err("invalid_research".into()),
                 };
                 if self.countries[aidx].queues.len() >= 6 { return Err("queue_full".into()); }
-                let cost = 350.0 + level as f64 * 250.0;
+                let cost = 160.0 + level as f64 * 200.0;
                 if self.countries[aidx].money < cost { return Err("insufficient_money".into()); }
                 let ticks = 5 + level as u32 * 2;
                 let id = self.next_queue_id; self.next_queue_id += 1;

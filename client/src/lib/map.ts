@@ -1373,6 +1373,28 @@ export class MapRenderer {
         ctx.restore();
       }
     }
+    // Occupation unrest: visible occupied provinces with growing resistance pulse a warning marker.
+    if (this.ppd >= 5.5 && v.provinces && v.provinces.length && w.loaded.detail) {
+      const pulse = this.reducedMotion ? 0.65 : 0.55 + 0.25 * Math.sin(tSec * 3.8);
+      for (let pid = 0; pid < v.provinces.length; pid++) {
+        const ps = v.provinces[pid];
+        if (!ps || ps.owner === ps.controller || (ps.resistance || 0) < 25) continue;
+        const prov = w.meta.provinces[pid];
+        if (!prov) continue;
+        const [x, y] = this.toScreen(prov.lon, prov.lat);
+        if (!this.pointNearView(x, y)) continue;
+        const r = 4.5 + Math.min(3, (ps.resistance / 100) * 3);
+        ctx.save();
+        ctx.globalAlpha = pulse;
+        ctx.fillStyle = 'rgba(255,116,72,0.85)';
+        ctx.strokeStyle = 'rgba(30,8,6,0.85)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, y - r * 1.9); ctx.lineTo(x + r, y + r * 0.9); ctx.lineTo(x - r, y + r * 0.9); ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        ctx.restore();
+      }
+    }
     // Fog of war: last-known enemy contacts fade with age; hidden stacks are never on the wire.
     if (this.layers.fog && v.contacts && v.contacts.length) {
       for (const c of v.contacts) {

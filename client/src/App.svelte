@@ -46,6 +46,7 @@
   let showAbout = false;
   let showLayers = false;
   let showPlans = false;
+  let showTech = false;
   let selectedArmyId: number | null = null;
   let planMode: string | null = null;
   let editingPlanId: number | null = null;
@@ -55,6 +56,8 @@
   let warEnemies: number[] = [];
   let myPlans: any[] = [];
   let recruitOptions: Array<{ kind: string; money: number; manpower: number }> = [];
+  let myCountryPub: any = null;
+  let buildOptions: Array<{ key: string; cost: number }> = [];
 
   let layers = { ...defaultLayers };
 
@@ -83,6 +86,7 @@
   $: pendingProposal = computePending(view, selectedUnit, selectedState, selectedPid);
   $: myCountryCid = view ? view.your_country : null;
   $: myCountry = metaCountry(world, myCountryCid);
+  $: myCountryPub = view && myCountryCid !== null ? view.countries[myCountryCid] : null;
   $: pickingMode = !!user && !!view && view.your_country === null;
   $: pickedCountry = pickingMode && pickCid !== null ? metaCountry(world, pickCid) : null;
   $: topEvent = view && view.events.length ? view.events[view.events.length - 1] : null;
@@ -285,6 +289,9 @@
     editingPlanId = null;
     draftFrom = null;
   }
+  function researchBranch(branch: string) {
+    sendOrder({ type: 'research', branch });
+  }
   function setStance(stance: string) {
     if (selectedArmyId === null) return;
     sendOrder({ type: 'set_stance', army_id: selectedArmyId, stance });
@@ -435,10 +442,18 @@
   function respondAlliance(from: number, accept: boolean) { sendOrder({ type: 'respond_alliance', from_country: from, accept }); }
   function closePicking() { pickCid = null; selectedPid = null; }
 
-  const buildOptions = [
-    { key: 'factory', cost: 480 },
-    { key: 'fortification', cost: 360 },
-    { key: 'farm', cost: 260 },
+  function makeBuildOptions(prov: any) {
+    const factory = { key: 'factory', cost: 480 };
+    if (prov && prov.port > 0) return [factory, { key: 'port', cost: 420 }, { key: 'refinery', cost: 560 }];
+    if (prov && prov.air > 0) return [factory, { key: 'airbase', cost: 520 }, { key: 'airdefense', cost: 390 }];
+    if (prov && prov.cap) return [factory, { key: 'fortification', cost: 360 }, { key: 'recruitment', cost: 340 }];
+    return [factory, { key: 'fortification', cost: 360 }, { key: 'farm', cost: 260 }];
+  }
+  $: buildOptions = makeBuildOptions(selectedProv);
+  const techBranches = [
+    { key: 'industry', field: 'tech_industry' },
+    { key: 'arms', field: 'tech_arms' },
+    { key: 'logistics', field: 'tech_logistics' },
   ];
   function makeRecruitOptions(prov: any) {
     const base = { kind: 'infantry', money: 220, manpower: 900 };
@@ -455,6 +470,12 @@
   function iconSvg(name: string): string {
     const p: Record<string, string> = {
       factory: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V11l5 2.4V11l5 2.4V7h5v13H3z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M6 17h3M12 17h3M18 10v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+      port: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17h16l-2 3H6l-2-3zM12 17V6l5 5M12 9L7 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+      refinery: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V9l5 3V9l5 3V5h4v15H5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 17h2M14 17h2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+      airbase: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14l18-5-6 9-3-3-3 3 1-4H3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M4 20h16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+      airdefense: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+      recruitment: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5 20c.6-4 3.4-6 7-6s6.4 2 7 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+      infrastructure: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18L16 6M8 18l10-10M6 20h12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
       fortification: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 2.6v5.6c0 4.4-2.9 7.8-7 9.8-4.1-2-7-5.4-7-9.8V5.6L12 3z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 8v6M9.5 10.5h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
       farm: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M12 11c-3 .2-5-1.4-5.3-4.2 3-.2 5 1.5 5.3 4.2zm0 5c3 .2 5-1.4 5.3-4.2-3-.2-5 1.5-5.3 4.2zm0-5c2.4-1 3.6-2.7 3.6-5.3-2.4.7-3.4 2.4-3.6 5.3z" fill="currentColor" opacity=".8"/></svg>',
       infantry: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
@@ -507,6 +528,11 @@
           <svg viewBox="0 0 16 16"><circle cx="8" cy="5.2" r="2.4" fill="#ec9c86"/><path d="M3.4 13.2c.4-2.6 2.2-4 4.6-4s4.2 1.4 4.6 4z" fill="#ec9c86"/></svg>
           <b>{fmtNum(view.resources.manpower, lang)}</b>
         </span>
+        {#if myCountryPub && ((myCountryPub.war_weariness || 0) >= 1 || (myCountryPub.refugees || 0) >= 1)}
+          <span class="clock weariness-chip" data-testid="weariness" title={tr('weariness')}>
+            <b>⚑ {fmtNum(myCountryPub.war_weariness || 0, lang)}%</b>
+          </span>
+        {/if}
         <span class="clock"><b>{tr('tick')} {fmtNum(view.tick, lang)}</b></span>
       </div>
     {:else if world}
@@ -518,6 +544,9 @@
 
     <div class="top-actions">
       {#if view && view.your_country !== null}
+        <button class="icon-btn" class:active={showTech} on:click={() => (showTech = !showTech)} aria-label={tr('tech')} data-testid="tech-toggle">
+          <svg viewBox="0 0 20 20"><path d="M8 3h4M9 3v4l-4 7a2 2 0 001.8 3h6.4A2 2 0 0015 14l-4-7V3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
         <button class="icon-btn" class:active={showPlans} on:click={() => (showPlans = !showPlans)} aria-label={tr('plans')} data-testid="plans-toggle">
           <svg viewBox="0 0 20 20"><path d="M3 16c4-1 5-8 9-9 2-.5 4 0 5 1M14 5l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4" cy="16" r="1.8" fill="currentColor"/></svg>
         </button>
@@ -576,6 +605,29 @@
           {/if}
         </div>
       {/if}
+    </div>
+  {/if}
+
+  {#if showTech && view && view.your_country !== null}
+    <div class="tech-panel" data-testid="tech-panel">
+      <div class="plans-panel-head">
+        <span class="mini-title">{tr('tech')}</span>
+        <button class="x-btn" on:click={() => (showTech = false)} aria-label={tr('close')}>×</button>
+      </div>
+      <div class="tech-stats">
+        <span>{tr('weariness')}: <b>{fmtNum(myCountryPub?.war_weariness || 0, lang)}%</b></span>
+        <span>{tr('refugees')}: <b>{fmtNum(myCountryPub?.refugees || 0, lang)}</b></span>
+      </div>
+      <div class="tech-grid">
+        {#each techBranches as b}
+          {@const lvl = myCountryPub?.[b.field] || 0}
+          <button class="tech-btn" on:click={() => researchBranch(b.key)} data-testid={'tech-' + b.key}>
+            <span class="tech-ico">{@html iconSvg(b.key === 'arms' ? 'fortification' : b.key === 'logistics' ? 'factory' : 'farm')}</span>
+            <span class="grow"><b>{tr('tech_' + b.key)}</b><small>{tr('techLevel')} {fmtNum(lvl, lang)} · {fmtNum(160 + lvl * 200, lang)} $</small></span>
+            <span class="tech-level">{fmtNum(lvl, lang)}</span>
+          </button>
+        {/each}
+      </div>
     </div>
   {/if}
 

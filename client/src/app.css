@@ -362,3 +362,25 @@ body { overscroll-behavior: none; }
   .plans-panel { top: calc(var(--top-h) + 6px); inset-inline-start: 6px; width: 214px; padding: 6px; max-height: 39vh; }
   .army-chip, .stance-btn, .kind-btn, .front-btn { font-size: 9.5px; padding: 3px 5px; }
 }
+
+/* ---------- Tech / weariness ---------- */
+.weariness-chip { color: #ffcf9b; border-color: rgba(255,150,90,.25); }
+.tech-panel {
+  position: absolute; z-index: 46; top: calc(var(--top-h) + 8px); inset-inline-end: 10px; width: 236px; padding: 8px;
+  background: linear-gradient(180deg, rgba(12, 30, 50, 0.97), rgba(6, 16, 29, 0.97));
+  border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: var(--shadow);
+  backdrop-filter: blur(10px); animation: fadeIn .16s ease-out;
+}
+.tech-stats { display: flex; gap: 8px; flex-wrap: wrap; font-size: 9.5px; color: var(--muted); margin: 2px 0 6px; }
+.tech-stats b { color: #ffd8a8; }
+.tech-grid { display: grid; gap: 5px; }
+.tech-btn { display: flex; align-items: center; gap: 6px; padding: 6px; border-radius: 10px; text-align: start; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); color: var(--text); transition: background .16s, border-color .16s, transform .12s; }
+.tech-btn:hover { transform: translateY(-1px); border-color: rgba(255,210,120,.42); background: rgba(255,205,110,.08); }
+.tech-btn .grow { display: flex; flex-direction: column; line-height: 1.2; }
+.tech-btn small { font-size: 9px; color: var(--muted); }
+.tech-ico { width: 18px; height: 18px; display: inline-flex; color: #ffd58a; }
+.tech-ico svg { width: 100%; height: 100%; }
+.tech-level { font-size: 11px; font-weight: 700; color: #ffe4b5; padding: 2px 5px; border-radius: 6px; background: rgba(255,205,110,.12); }
+@media (max-width: 720px) {
+  .tech-panel { top: calc(var(--top-h) + 6px); inset-inline-end: 6px; width: 210px; padding: 6px; }
+}

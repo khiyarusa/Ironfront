@@ -82,6 +82,8 @@ export interface ProvinceState {
 export interface CountryPublic {
   cid: number; alive: boolean; is_ai: boolean; username: string | null; score: number;
   provinces: number; controlled: number; at_war: boolean; ai_personality?: string;
+  tech_industry?: number; tech_arms?: number; tech_logistics?: number;
+  war_weariness?: number; refugees?: number;
 }
 export interface UnitView {
   id: number; owner: number; kind: 'infantry' | 'armor' | 'artillery' | 'air' | 'navy' | 'missile';
@@ -168,4 +170,5 @@ export type Order =
   | { type: 'plan_control'; plan_id: number; action: string; points?: [number, number][] | null; targets?: number[] | null; execute_tick?: number | null }
   | { type: 'air_mission'; unit_id: number; target: number; kind: string }
   | { type: 'naval_mission'; unit_id: number; target: number; kind: string }
-  | { type: 'launch_missile'; unit_id: number; target: number };
+  | { type: 'launch_missile'; unit_id: number; target: number }
+  | { type: 'research'; branch: string };
