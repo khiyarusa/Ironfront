@@ -405,6 +405,41 @@ await page.click('[data-testid=layers-toggle]');
   ok('navy mission visible on wire', !!navyMission && (navyMission.mission === 'patrol' || navyMission.mission === 'blockade'));
 }
 
+// ---- Stage 06: tech tree, deep industry, war weariness/refugees ----
+{
+  const s6 = (await api('/api/world/snapshot', { token: gA.data.token })).data.view;
+  const iran6 = meta.countries.findIndex((c) => c.id === 'IRN');
+  const cp6 = s6.countries[iran6];
+  ok('tech/weariness/refugee fields on countries', typeof cp6.tech_industry === 'number' && typeof cp6.tech_arms === 'number' && typeof cp6.tech_logistics === 'number' && typeof cp6.war_weariness === 'number' && typeof cp6.refugees === 'number');
+  const ws6 = await page.evaluate(async ({ token }) => {
+    return await new Promise((resolve) => {
+      const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+      const ws = new WebSocket(`${proto}://${location.host}/ws?token=${token}`);
+      let started = false; const acks = [];
+      const finish = (reason) => { try { ws.close(); } catch {} resolve({ reason, acks }); };
+      const timer = setTimeout(() => finish('timeout'), 10000);
+      ws.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'hello' && !started) {
+          started = true;
+          ws.send(JSON.stringify({ type: 'order', order: { type: 'research', branch: 'industry' } }));
+        } else if (msg.type === 'ack') {
+          acks.push({ ok: msg.ok, error: msg.error || null, result: msg.result || null });
+          clearTimeout(timer); setTimeout(() => finish('done'), 150);
+        }
+      };
+      ws.onerror = () => finish('ws_error');
+    });
+  }, { token: gA.data.token });
+  ok('WS accepts tech research order', ws6.acks.length === 1 && ws6.acks[0].ok, JSON.stringify(ws6).slice(0, 200));
+  const after6 = (await api('/api/world/snapshot', { token: gA.data.token })).data.view;
+  ok('research queued or completed', after6.queues.some((q) => q.kind === 'research_industry') || after6.countries[iran6].tech_industry >= 1);
+  await page.click('[data-testid=tech-toggle]');
+  await page.waitForSelector('[data-testid=tech-panel]', { timeout: 4000 });
+  ok('tech panel shows 3 branches + weariness/refugees', (await page.locator('[data-testid=tech-panel] .tech-btn').count()) === 3 && (await page.locator('[data-testid=tech-panel] .tech-stats').count()) === 1);
+  await page.click('[data-testid=tech-toggle]');
+}
+
 ok('no page errors', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));
 
 await browser.close();

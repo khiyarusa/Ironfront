@@ -1,0 +1,48 @@
+{
+  "iran": 92,
+  "target": 287,
+  "targetName": "Sharur",
+  "occupied": {
+    "owner": 63,
+    "controller": 92,
+    "resistance": 25.400009155273438
+  },
+  "country": {
+    "tech_industry": 1,
+    "tech_arms": 0,
+    "tech_logistics": 0,
+    "war_weariness": 1.5,
+    "refugees": 0
+  },
+  "queues": [],
+  "noTurnState": true,
+  "seen-desktop-fa": {
+    "loaded": true,
+    "resistance": 26.750011444091797,
+    "occupied": true,
+    "weariness": 1.7999999523162842,
+    "tech": 1
+  },
+  "seen-desktop-en": {
+    "loaded": true,
+    "resistance": 29.000015258789062,
+    "occupied": true,
+    "weariness": 2.299999952316284,
+    "tech": 1
+  },
+  "seen-mobile-fa": {
+    "loaded": true,
+    "resistance": 31.250019073486328,
+    "occupied": true,
+    "weariness": 2.700000047683716,
+    "tech": 1
+  },
+  "seen-mobile-en": {
+    "loaded": true,
+    "resistance": 33.05002212524414,
+    "occupied": true,
+    "weariness": 3.0999999046325684,
+    "tech": 1
+  },
+  "errors": []
+}
