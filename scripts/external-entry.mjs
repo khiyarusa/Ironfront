@@ -94,7 +94,8 @@ try {
 
       // Real registration through the UI.
       await page.locator('.auth-tabs button').nth(1).click();
-      const uname = `ext_${tag}_${prefix.replace(/[^a-z0-9]/g, '')}`;
+      const human = ['Arman', 'Sara', 'Navid', 'Laleh', 'Kaveh', 'Mina', 'Reza', 'Parisa'][devices.findIndex((d) => d.name === device.name) * 2 + (lang === 'en' ? 1 : 0)];
+      const uname = `${human}${tag}`;
       await page.fill('[data-testid=auth-name]', uname);
       await page.fill('[data-testid=auth-pass]', 'secret123');
       await page.click('[data-testid=auth-submit]');

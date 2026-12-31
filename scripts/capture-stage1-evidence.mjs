@@ -23,7 +23,7 @@ async function api(pathname, opts = {}) {
 
 const tag = Math.random().toString(36).slice(2, 7);
 // Real permanent account (guest entry was removed) owning a free country.
-const reg = await api('/api/auth/register', { body: { username: `shot_${tag}`, password: 'secret123' } });
+const reg = await api('/api/auth/register', { body: { username: `Arman${tag}`, password: 'secret123' } });
 if (reg.status !== 200 || !reg.data?.token) throw new Error('register failed for evidence account');
 const token = reg.data.token;
 const snap = await api('/api/world/snapshot', { token });
