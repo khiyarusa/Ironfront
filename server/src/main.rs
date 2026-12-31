@@ -340,6 +340,14 @@ async fn pick_country(State(state): State<Arc<AppState>>, headers: HeaderMap, Js
             2,
         );
     }
+    // Record the pick in the replayable order log (no turn state; just audit history).
+    let log_seq = g.state.order_log.len() as u64 + 1;
+    let log_tick = g.state.tick;
+    g.state.order_log.push(OrderRecord {
+        seq: log_seq, tick: log_tick, actor: cid,
+        order: json!({"type":"_pick","user_id": user.id, "username": user.username}),
+        ok: true, reason: None,
+    });
     g.last_persist = Instant::now();
     let snap = g.state.clone();
     drop(g);
@@ -440,6 +448,35 @@ async fn world_replay(State(state): State<Arc<AppState>>, Query(q): Query<Replay
                 out["reproduced_hash"] = json!(rh);
                 out["current_hash"] = json!(ch);
                 out["matches_current"] = json!(rh == ch);
+                if rh != ch {
+                    let a = st.state_canonical_json();
+                    let b = replayed.state_canonical_json();
+                    let mut diff_keys: Vec<String> = Vec::new();
+                    if let (Some(am), Some(bm)) = (a.as_object(), b.as_object()) {
+                        for (k, av) in am {
+                            if bm.get(k) != Some(av) { diff_keys.push(k.clone()); }
+                        }
+                    }
+                    out["diff_keys"] = json!(diff_keys);
+                    if let (Some(am), Some(bm)) = (a.as_object(), b.as_object()) {
+                        let mut details = json!([]);
+                        if let (Some(ac), Some(bc)) = (am.get("countries").and_then(|v| v.as_array()), bm.get("countries").and_then(|v| v.as_array())) {
+                            let mut rows = Vec::new();
+                            for i in 0..ac.len().min(bc.len()) {
+                                if ac[i] != bc[i] {
+                                    if let (Some(ao), Some(bo)) = (ac[i].as_object(), bc[i].as_object()) {
+                                        let mut f = Vec::new();
+                                        for (k, av) in ao { if bo.get(k) != Some(av) { f.push(k.clone()); } }
+                                        rows.push(json!({"cid": i, "fields": f, "orig": ac[i], "replay": bc[i]}));
+                                    }
+                                    if rows.len() >= 3 { break; }
+                                }
+                            }
+                            details = json!(rows);
+                        }
+                        out["diff_country_details"] = details;
+                    }
+                }
             }
             Err(e) => { out["replay_error"] = json!(e); }
         }

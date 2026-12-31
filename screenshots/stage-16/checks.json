@@ -1,0 +1,59 @@
+{
+  "iran": 92,
+  "tick": 3,
+  "replay": {
+    "matches_current": true,
+    "orders_count": 4,
+    "reproduced_hash": "296c6ba0e4b28a18c75b4be79b6eff18619a257b3eeec07b790d3fe9a82f0903",
+    "current_hash": "296c6ba0e4b28a18c75b4be79b6eff18619a257b3eeec07b790d3fe9a82f0903"
+  },
+  "spectator": {
+    "spectator": true,
+    "units": 0,
+    "resources": null,
+    "battles": 0,
+    "chats": 1
+  },
+  "admin": {
+    "denied_without_token": 403,
+    "status_with_token": 200,
+    "players_online": 1,
+    "anomaly_count": 0,
+    "order_log": 4
+  },
+  "i18n": {
+    "faKeys": 356,
+    "enKeys": 356,
+    "missingEn": [],
+    "missingFa": [],
+    "emptyFa": [],
+    "emptyEn": [],
+    "ok": true
+  },
+  "noTurnState": true,
+  "seen-desktop-fa": {
+    "replayPanel": true,
+    "statusOk": true,
+    "events": 3,
+    "lang": "fa"
+  },
+  "seen-desktop-en": {
+    "replayPanel": true,
+    "statusOk": true,
+    "events": 12,
+    "lang": "en"
+  },
+  "seen-mobile-fa": {
+    "replayPanel": true,
+    "statusOk": true,
+    "events": 12,
+    "lang": "fa"
+  },
+  "seen-mobile-en": {
+    "replayPanel": true,
+    "statusOk": true,
+    "events": 12,
+    "lang": "en"
+  },
+  "errors": []
+}

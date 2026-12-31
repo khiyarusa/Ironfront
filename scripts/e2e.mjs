@@ -808,6 +808,29 @@ await page.click('[data-testid=layers-toggle]');
   ok('shipyard build queued or completed', after15.queues.some((q) => q.kind === 'shipyard') || after15.provinces[coast15].shipyard >= 1);
 }
 
+// ---- Stage 16: spectator/replay, admin/moderation, fa/en locale completeness ----
+{
+  const rep = await api('/api/world/replay?verify=1');
+  ok('order-log replay endpoint reproduces current state', rep.status === 200 && rep.data.matches_current === true && rep.data.orders_count >= 1 && rep.data.reproduced_hash === rep.data.current_hash, JSON.stringify({ matched: rep.data.matches_current, orders: rep.data.orders_count }).slice(0, 160));
+  const spec = await api('/api/world/snapshot');
+  ok('spectator snapshot hides stacks/resources/battles', spec.status === 200 && spec.data.view.spectator === true && spec.data.view.units.length === 0 && spec.data.view.resources === null && spec.data.view.battles.length === 0 && spec.data.view.contacts.length === 0);
+  const adm0 = await api('/api/admin/overview');
+  ok('admin audit requires token', adm0.status === 403);
+  const adm1 = await api('/api/admin/overview', { headers: { 'x-admin-token': 'ci-admin-token' } });
+  ok('admin overview returns audit data with token', adm1.status === 200 && typeof adm1.data.tick === 'number' && Array.isArray(adm1.data.order_log) && Array.isArray(adm1.data.multi_account_ips) && typeof adm1.data.anomaly_count === 'number');
+  const mod1 = await api('/api/admin/moderate', { headers: { 'x-admin-token': 'ci-admin-token' }, body: { action: 'broadcast', text: 'Admin check' } });
+  ok('admin broadcast moderation action', mod1.status === 200 && mod1.data.ok === true);
+  const rep2 = (await api('/api/world/snapshot', { token: gA.data.token })).data.view;
+  ok('admin broadcast shows in world events', rep2.events.some((e) => e.kind === 'admin_broadcast'));
+  await page.click('[data-testid=replay-toggle]');
+  await page.waitForSelector('[data-testid=replay-panel]', { timeout: 5000 });
+  ok('replay panel shows timeline/events', (await page.locator('[data-testid=replay-list] .mini-row').count()) >= 1);
+  await page.click('[data-testid=replay-verify]');
+  await page.waitForFunction(() => document.querySelector('[data-testid=replay-status]')?.classList.contains('ok'), null, { timeout: 8000 }).catch(() => {});
+  ok('replay panel verify shows match', (await page.locator('[data-testid=replay-status]').count()) === 1 && (await page.locator('[data-testid=replay-status].ok').count()) === 1);
+  await page.click('[data-testid=replay-toggle]');
+}
+
 ok('no page errors', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));
 
 await browser.close();

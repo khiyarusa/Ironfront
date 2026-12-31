@@ -1727,7 +1727,7 @@ impl GameState {
                 }
             }
         };
-        let id = self.next_event_id;
+        let id = tick;
         self.next_event_id += 1;
         let until = tick + 18;
         let stored_kind = if kind == "disaster" {
@@ -3202,7 +3202,7 @@ impl GameState {
         }
     }
 
-    pub fn state_hash(&self) -> String {
+    pub fn state_canonical_json(&self) -> serde_json::Value {
         let mut units: Vec<&Unit> = self.units.values().collect();
         units.sort_by_key(|u| u.id);
         let mut battles: Vec<&Battle> = self.battles.values().collect();
@@ -3238,6 +3238,11 @@ impl GameState {
             "food_price": self.food_price, "goods_price": self.goods_price,
             "initial_picks": self.initial_picks,
         });
+        canonical
+    }
+
+    pub fn state_hash(&self) -> String {
+        let canonical = self.state_canonical_json();
         let mut h = Sha256::new();
         h.update(canonical.to_string().as_bytes());
         hex::encode(h.finalize())
@@ -3252,6 +3257,16 @@ impl GameState {
             let guard = 0u32;
             let _ = guard;
             while st.tick < rec.tick { st.tick(world); }
+            if rec.order.get("type").and_then(|v| v.as_str()) == Some("_pick") {
+                let cid = rec.actor as usize;
+                if let Some(c) = st.countries.get_mut(cid) {
+                    c.user_id = rec.order.get("user_id").and_then(|v| v.as_str()).map(|s| s.to_string());
+                    c.username = rec.order.get("username").and_then(|v| v.as_str()).map(|s| s.to_string());
+                    c.is_ai = false;
+                    c.ai_personality = "player".to_string();
+                }
+                continue;
+            }
             if let Ok(order) = serde_json::from_value::<Order>(rec.order.clone()) {
                 let _ = st.apply_order(world, rec.actor, order);
             }
