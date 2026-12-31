@@ -32,6 +32,10 @@ pub struct ProvinceState {
     /// Local weather: clear, rain, snow, storm, sandstorm, heat, mud.
     #[serde(default = "default_weather")]
     pub weather: String,
+    #[serde(default)]
+    pub demilitarized: bool,
+    #[serde(default)]
+    pub devastated: bool,
 }
 
 fn default_weather() -> String { "clear".to_string() }
@@ -78,6 +82,8 @@ pub struct CountryState {
     pub capitals_taken: u32,
     #[serde(default)]
     pub battles_won: u32,
+    #[serde(default)]
+    pub nukes: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -108,6 +114,8 @@ pub struct CountryPublic {
     pub capitals_taken: u32,
     #[serde(default)]
     pub battles_won: u32,
+    #[serde(default)]
+    pub nukes: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -279,6 +287,25 @@ pub struct SeasonRecord {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Guarantee {
+    pub guarantor: Cid,
+    pub protected: Cid,
+    pub since_tick: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct IntelReport {
+    pub id: u64,
+    pub tick: u64,
+    pub owner: Cid,
+    pub target: Cid,
+    pub mission: String,
+    pub target_pid: Option<Pid>,
+    pub text_fa: String,
+    pub text_en: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ChatMessage {
     pub id: u64,
     pub tick: u64,
@@ -359,6 +386,12 @@ pub struct PeaceOffer {
     pub take: Vec<Pid>,
     pub created_tick: u64,
     pub ai_decide_tick: Option<u64>,
+    #[serde(default)]
+    pub reparations: f64,
+    #[serde(default)]
+    pub demilitarized: Vec<Pid>,
+    #[serde(default)]
+    pub guarantees: Vec<Cid>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -367,6 +400,12 @@ pub struct PeaceOfferView {
     pub from: Cid,
     pub to: Cid,
     pub take: Vec<Pid>,
+    #[serde(default)]
+    pub reparations: f64,
+    #[serde(default)]
+    pub demilitarized: Vec<Pid>,
+    #[serde(default)]
+    pub guarantees: Vec<Cid>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -497,6 +536,21 @@ pub enum Order {
         #[serde(default)]
         execute_tick: Option<u64>,
     },
+    /// Espionage mission: mission = recon | sabotage against target_country.
+    Spy { target_country: Cid, mission: String },
+    /// Nuclear programme: action = develop | launch (target pid for launch).
+    Nuclear { action: String, #[serde(default)] target: Option<Pid> },
+    /// Deep peace treaty: ceded provinces, reparations, demilitarized zones, guarantors.
+    ProposeTreaty {
+        target_country: Cid,
+        take: Vec<Pid>,
+        #[serde(default)]
+        reparations: f64,
+        #[serde(default)]
+        demilitarized: Vec<Pid>,
+        #[serde(default)]
+        guarantees: Vec<Cid>,
+    },
     /// Queue an offline/scheduled order to execute after delay_ticks realtime ticks.
     Schedule { delay_ticks: u64, order: Box<Order> },
     /// Chat message: channel = world | alliance | private (to country).
@@ -582,6 +636,12 @@ pub struct GameState {
     pub coalitions: Vec<Coalition>,
     #[serde(default)]
     pub season_history: Vec<SeasonRecord>,
+    #[serde(default)]
+    pub guarantees: Vec<Guarantee>,
+    #[serde(default)]
+    pub intel_reports: Vec<IntelReport>,
+    #[serde(default)]
+    pub next_intel_id: u64,
 }
 
 fn default_oil_price() -> f64 { 60.0 }
@@ -647,6 +707,8 @@ pub struct PlayerView {
     pub pending_orders: Vec<PendingOrder>,
     #[serde(default)]
     pub coalitions: Vec<Coalition>,
+    #[serde(default)]
+    pub intel_reports: Vec<IntelReport>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -688,5 +750,6 @@ pub enum DeltaOp {
     SetChat { chat: Vec<ChatMessage> },
     SetPendingOrders { pending: Vec<PendingOrder> },
     SetCoalitions { coalitions: Vec<Coalition> },
+    SetIntelReports { reports: Vec<IntelReport> },
     SetFinished { finished: bool },
 }

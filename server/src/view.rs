@@ -78,6 +78,7 @@ impl GameState {
             medals: c.medals.clone(),
             capitals_taken: c.capitals_taken,
             battles_won: c.battles_won,
+            nukes: c.nukes,
         }
     }
 
@@ -150,6 +151,11 @@ impl GameState {
             p
         }).unwrap_or_default();
         pending_orders.sort_by_key(|p| p.id);
+        let intel_reports: Vec<IntelReport> = viewer.map(|v| {
+            let mut r: Vec<IntelReport> = self.intel_reports.iter().filter(|r| r.owner == v).cloned().collect();
+            r.sort_by_key(|r| r.id);
+            r
+        }).unwrap_or_default();
         let frontlines = self.compute_frontlines(world, viewer);
         let strikes = self.visible_strikes(world, viewer);
         let straits = self.strait_status(world, viewer);
@@ -178,7 +184,10 @@ impl GameState {
             wars: self.wars.iter().map(|&(a, b)| [a, b]).collect(),
             alliances: self.alliances.iter().map(|&(a, b)| [a, b]).collect(),
             sanctions: self.sanctions.iter().map(|&(a, b)| [a, b]).collect(),
-            peace_offers: self.peace_offers.iter().map(|o| PeaceOfferView { id: o.id, from: o.from, to: o.to, take: o.take.clone() }).collect(),
+            peace_offers: self.peace_offers.iter().map(|o| PeaceOfferView {
+                id: o.id, from: o.from, to: o.to, take: o.take.clone(),
+                reparations: o.reparations, demilitarized: o.demilitarized.clone(), guarantees: o.guarantees.clone(),
+            }).collect(),
             alliance_offers: self.alliance_offers.iter().map(|o| AllianceOfferView { id: o.id, from: o.from, to: o.to }).collect(),
             resources,
             queues,
@@ -197,6 +206,7 @@ impl GameState {
             chat,
             pending_orders,
             coalitions: self.coalitions.clone(),
+            intel_reports,
         }
     }
 }
@@ -287,6 +297,7 @@ pub fn diff_views(old: &PlayerView, new: &PlayerView) -> Vec<DeltaOp> {
     if old.chat != new.chat { ops.push(DeltaOp::SetChat { chat: new.chat.clone() }); }
     if old.pending_orders != new.pending_orders { ops.push(DeltaOp::SetPendingOrders { pending: new.pending_orders.clone() }); }
     if old.coalitions != new.coalitions { ops.push(DeltaOp::SetCoalitions { coalitions: new.coalitions.clone() }); }
+    if old.intel_reports != new.intel_reports { ops.push(DeltaOp::SetIntelReports { reports: new.intel_reports.clone() }); }
     if old.finished != new.finished { ops.push(DeltaOp::SetFinished { finished: new.finished }); }
     ops
 }
@@ -343,6 +354,7 @@ pub fn apply_delta(view: &mut PlayerView, delta: &StateDelta) {
             DeltaOp::SetChat { chat } => view.chat = chat.clone(),
             DeltaOp::SetPendingOrders { pending } => view.pending_orders = pending.clone(),
             DeltaOp::SetCoalitions { coalitions } => view.coalitions = coalitions.clone(),
+            DeltaOp::SetIntelReports { reports } => view.intel_reports = reports.clone(),
             DeltaOp::SetFinished { finished } => view.finished = *finished,
         }
     }

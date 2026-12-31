@@ -113,6 +113,8 @@ pub fn initialize_game(
             supply: 100.0,
             collaboration: 0.0,
             weather: weather_for(seed, 0, provinces.len(), &p.terrain),
+            demilitarized: false,
+            devastated: false,
         });
     }
     let pick_map: HashMap<Cid, (&String, &String)> = picks.iter().map(|(c, u, n)| (*c, (u, n))).collect();
@@ -141,7 +143,7 @@ pub fn initialize_game(
             ai_personality: if is_picked { "player".to_string() } else { ai_personality_for(seed, cid) },
             tech_industry: 0, tech_arms: 0, tech_logistics: 0,
             war_weariness: 0.0, refugees: 0.0, last_active_tick: 0,
-            medals: Vec::new(), capitals_taken: 0, battles_won: 0,
+            medals: Vec::new(), capitals_taken: 0, battles_won: 0, nukes: 0,
         });
         let _ = c;
     }
@@ -191,6 +193,9 @@ pub fn initialize_game(
         invalid_tick: HashMap::new(),
         coalitions: Vec::new(),
         season_history: Vec::new(),
+        guarantees: Vec::new(),
+        intel_reports: Vec::new(),
+        next_intel_id: 1,
     };
     // Starting defending units for every country (AI garrisons for the slice).
     for cid in 0..ncountry {
@@ -1267,6 +1272,7 @@ impl GameState {
             let mut cands: Vec<usize> = world.country_adj.get(cidx).into_iter().flatten().copied()
                 .filter(|&t| t != cidx && t < self.countries.len() && self.countries[t].alive
                     && !self.are_allied(cid, t as Cid) && !self.at_war(cid, t as Cid)
+                    && !self.nuke_deterrence(cid, t as Cid)
                     && world.country_provinces(t).len() <= own_count.max(2))
                 .collect();
             cands.sort_unstable();
@@ -1276,6 +1282,11 @@ impl GameState {
                 let _ = self.apply_order_inner(world, cid, Order::DeclareWar { target_country: pick as Cid });
             }
         }
+    }
+
+    pub fn nuke_deterrence(&self, challenger: Cid, target: Cid) -> bool {
+        self.countries.get(target as usize).map(|c| c.nukes > 0).unwrap_or(false)
+            && self.countries.get(challenger as usize).map(|c| c.nukes == 0).unwrap_or(false)
     }
 
     pub fn country_combat_factor(&self, cid: Cid) -> f32 {
@@ -1710,6 +1721,17 @@ impl GameState {
         }
     }
 
+    fn global_backlash(&mut self, actor: Cid) {
+        let others: Vec<(Cid, usize)> = self.countries.iter().enumerate()
+            .filter(|(i, c)| c.alive && *i != actor as usize).map(|(i, c)| (c.cid, i)).collect();
+        for (cid, idx) in others {
+            self.sanctions.insert(pair(cid, actor));
+            if !self.countries[idx].sanctioned_by.contains(&actor) { self.countries[idx].sanctioned_by.push(actor); }
+            if !self.countries[actor as usize].sanctioned_by.contains(&cid) { self.countries[actor as usize].sanctioned_by.push(cid); }
+        }
+        self.update_trade_routes();
+    }
+
     fn tick_coalition(&mut self, world: &World) {
         if self.tick % 8 != 0 || self.tick == 0 { return; }
         let total_provs = self.provinces.len().max(1) as f64;
@@ -1941,7 +1963,7 @@ impl GameState {
             let has_units = self.units.values().any(|u| u.owner == ai_cid);
             let losing = cap_lost || ai_controlled * 4 <= ai_provs * 3 || !has_units;
             if losing || offer.take.is_empty() {
-                self.apply_peace(world, offer.from, offer.to, &offer.take);
+                self.apply_peace_full(world, offer.from, offer.to, &offer.take, offer.reparations, &offer.demilitarized, &offer.guarantees);
             } else {
                 let to_fa = world.meta.countries[offer.to as usize].fa.clone();
                 let to_en = world.meta.countries[offer.to as usize].name.clone();
@@ -1981,6 +2003,10 @@ impl GameState {
     }
 
     pub fn apply_peace(&mut self, world: &World, proposer: Cid, target: Cid, take: &[Pid]) {
+        self.apply_peace_full(world, proposer, target, take, 0.0, &[], &[]);
+    }
+
+    pub fn apply_peace_full(&mut self, world: &World, proposer: Cid, target: Cid, take: &[Pid], reparations: f64, demilitarized: &[Pid], guarantees: &[Cid]) {
         self.wars.remove(&pair(proposer, target));
         if let Some(c) = self.countries.get_mut(proposer as usize) {
             if !c.medals.iter().any(|m| m == "peacemaker") { c.medals.push("peacemaker".into()); }
@@ -2003,6 +2029,28 @@ impl GameState {
                     &format!("{pfa} در صلح واگذار شد."),
                     &format!("{pen} ceded in peace."),
                     Some(pid), Some(new_owner), 2);
+            }
+        }
+        // Deep treaty effects: reparations, demilitarized zones, guarantees.
+        if reparations > 0.0 {
+            let pay = reparations.min(self.countries[target as usize].money.max(0.0));
+            self.countries[target as usize].money = (self.countries[target as usize].money - pay).max(0.0);
+            self.countries[proposer as usize].money = (self.countries[proposer as usize].money + pay).max(0.0);
+        }
+        for &pid in demilitarized {
+            if (pid as usize) < self.provinces.len() {
+                let p = &mut self.provinces[pid as usize];
+                p.demilitarized = true;
+                p.fort = 0;
+                p.defense = p.defense.min(1.0);
+            }
+        }
+        for &g in guarantees {
+            let gidx = g as usize;
+            if gidx < self.countries.len() && self.countries[gidx].alive && g != target && g != proposer {
+                if !self.guarantees.iter().any(|x| x.guarantor == g && x.protected == target) {
+                    self.guarantees.push(Guarantee { guarantor: g, protected: target, since_tick: self.tick });
+                }
             }
         }
         // Restore other occupied provinces between the two sides to their owners.
@@ -2217,6 +2265,12 @@ impl GameState {
                 if province as usize >= nprov { return Err("no_such_province".into()); }
                 if self.provinces[province as usize].controller != actor { return Err("not_controlled".into()); }
                 let (cost, ticks) = building_spec(&building).ok_or("invalid_building")?;
+                if self.provinces[province as usize].demilitarized && matches!(building.as_str(), "fortification" | "recruitment" | "airbase" | "airdefense" | "port") {
+                    return Err("demilitarized".into());
+                }
+                if self.provinces[province as usize].devastated && matches!(building.as_str(), "fortification" | "airbase" | "airdefense" | "port") {
+                    return Err("devastated".into());
+                }
                 if self.countries[aidx].queues.len() >= 6 { return Err("queue_full".into()); }
                 if self.countries[aidx].money < cost { return Err("insufficient_money".into()); }
                 let id = self.next_queue_id; self.next_queue_id += 1;
@@ -2234,7 +2288,13 @@ impl GameState {
                 if self.countries[aidx].money < 120.0 { return Err("insufficient_money".into()); }
                 self.countries[aidx].money -= 120.0;
                 let actor_team = self.team(actor);
-                let target_team = self.team(target_country);
+                let mut target_team = self.team(target_country);
+                let prot: Vec<Cid> = target_team.iter().copied().collect();
+                for p in prot {
+                    for g in self.guarantees.iter().filter(|g| g.protected == p) {
+                        if g.guarantor != actor { target_team.insert(g.guarantor); }
+                    }
+                }
                 let mut joined: Vec<Cid> = Vec::new();
                 for &a in &actor_team {
                     for &t in &target_team {
@@ -2284,6 +2344,7 @@ impl GameState {
                     id, from: actor, to: target_country, take: take.clone(),
                     created_tick: self.tick,
                     ai_decide_tick: if ai_target { Some(self.tick + 4) } else { None },
+                    reparations: 0.0, demilitarized: Vec::new(), guarantees: Vec::new(),
                 });
                 let a_fa = world.meta.countries[aidx].fa.clone();
                 let t_fa = world.meta.countries[tidx].fa.clone();
@@ -2301,7 +2362,7 @@ impl GameState {
                 let offer = self.peace_offers.iter().find(|o| o.from == from_country && o.to == actor).cloned().ok_or("peace_offer_missing")?;
                 self.peace_offers.retain(|o| o.id != offer.id);
                 if accept {
-                    self.apply_peace(world, offer.from, offer.to, &offer.take);
+                    self.apply_peace_full(world, offer.from, offer.to, &offer.take, offer.reparations, &offer.demilitarized, &offer.guarantees);
                     Ok("peace_accepted".into())
                 } else {
                     let a_fa = world.meta.countries[aidx].fa.clone();
@@ -2497,6 +2558,141 @@ impl GameState {
                     }
                     _ => Err("invalid_plan_action".into()),
                 }
+            }
+            Order::Spy { target_country, mission } => {
+                let tidx = target_country as usize;
+                if tidx >= self.countries.len() || target_country == actor || !self.countries[tidx].alive { return Err("invalid_target".into()); }
+                let cost = match mission.as_str() { "recon" => 100.0, "sabotage" => 250.0, _ => return Err("invalid_mission".into()) };
+                if self.countries[aidx].money < cost { return Err("insufficient_money".into()); }
+                self.countries[aidx].money = (self.countries[aidx].money - cost).max(0.0);
+                let tfa = world.meta.countries[tidx].fa.clone();
+                let ten = world.meta.countries[tidx].name.clone();
+                let id = self.next_intel_id.max(1);
+                self.next_intel_id = id + 1;
+                let (pid, fa, en) = if mission == "recon" {
+                    let nprov = world.country_provinces(tidx).iter().filter(|&&p| self.provinces[p].controller == target_country).count();
+                    let nunits = self.units.values().filter(|u| u.owner == target_country).count();
+                    let cap = world.meta.countries[tidx].capital.filter(|&p| p < self.provinces.len()).map(|p| p as Pid);
+                    (cap, format!("گزارش از {tfa}: {nprov} استان، {nunits} نیرو."), format!("Report on {ten}: {nprov} provinces, {nunits} units."))
+                } else {
+                    let target_pid = world.country_provinces(tidx).iter().copied()
+                        .filter(|&p| self.provinces[p].controller == target_country)
+                        .max_by(|&a, &b| self.provinces[a].industry.partial_cmp(&self.provinces[b].industry).unwrap_or(std::cmp::Ordering::Equal).then(b.cmp(&a)));
+                    if let Some(pid) = target_pid {
+                        let p = &mut self.provinces[pid];
+                        p.industry = (p.industry * 0.6).max(0.0);
+                        p.defense = (p.defense * 0.75).max(0.0);
+                        p.supply = (p.supply - 25.0).max(0.0);
+                        let pfa = world.meta.provinces[pid].fa.clone();
+                        self.add_strike(pid as Pid, actor, "sabotage", 12.0, false);
+                        (Some(pid as Pid), format!("خرابکاری در {pfa}."), format!("Sabotage in {}", world.meta.provinces[pid].name))
+                    } else { (None, format!("خرابکاری در {tfa}."), format!("Sabotage in {ten}.")) }
+                };
+                self.intel_reports.push(IntelReport { id, tick: self.tick, owner: actor, target: target_country, mission: mission.clone(), target_pid: pid, text_fa: fa.clone(), text_en: en.clone() });
+                if self.intel_reports.len() > 120 { let cut = self.intel_reports.len() - 120; self.intel_reports.drain(0..cut); }
+                self.push_event("intel_report",
+                    &format!("اطلاعات از {tfa}."),
+                    &format!("Intel from {ten}."),
+                    pid, Some(actor), 1);
+                Ok(format!("spy:{mission}"))
+            }
+            Order::Nuclear { action, target } => {
+                match action.as_str() {
+                    "develop" => {
+                        if self.countries[aidx].money < 2200.0 || self.countries[aidx].oil < 150.0 || self.countries[aidx].manpower < 200.0 {
+                            return Err("nuclear_cost".into());
+                        }
+                        self.countries[aidx].money = (self.countries[aidx].money - 2200.0).max(0.0);
+                        self.countries[aidx].oil = (self.countries[aidx].oil - 150.0).max(0.0);
+                        self.countries[aidx].manpower = (self.countries[aidx].manpower - 200.0).max(0.0);
+                        self.countries[aidx].nukes = self.countries[aidx].nukes.saturating_add(1);
+                        self.world_tension = (self.world_tension + 18.0).min(100.0);
+                        self.global_backlash(actor);
+                        let cfa = world.meta.countries[aidx].fa.clone();
+                        let cen = world.meta.countries[aidx].name.clone();
+                        self.push_event("nuclear_developed",
+                            &format!("{cfa} سلاح هسته‌ای ساخت."),
+                            &format!("{cen} built a nuclear weapon."),
+                            None, Some(actor), 3);
+                        Ok("nuclear:developed".into())
+                    }
+                    "launch" => {
+                        if self.countries[aidx].nukes == 0 { return Err("no_nukes".into()); }
+                        let target = target.ok_or("invalid_target")?;
+                        let tpid = target as usize;
+                        if tpid >= nprov { return Err("no_such_province".into()); }
+                        let ctrl = self.provinces[tpid].controller;
+                        if self.team(actor).contains(&ctrl) { return Err("friendly_target".into()); }
+                        if !self.at_war(actor, ctrl) { return Err("not_at_war".into()); }
+                        self.countries[aidx].nukes = self.countries[aidx].nukes.saturating_sub(1);
+                        let p = &mut self.provinces[tpid];
+                        p.control = 0.0;
+                        p.resistance = 100.0;
+                        p.industry = 0.0;
+                        p.defense = 0.0;
+                        p.fort = 0;
+                        p.factory = 0;
+                        p.farm = 0;
+                        p.refinery = 0;
+                        p.port = 0;
+                        p.airbase = 0;
+                        p.airdefense = 0;
+                        p.recruitment = 0;
+                        p.supply = 0.0;
+                        p.devastated = true;
+                        self.add_strike(target, actor, "nuclear", 999.0, false);
+                        self.world_tension = 100.0;
+                        self.oil_price = (self.oil_price + 25.0).min(220.0);
+                        self.global_backlash(actor);
+                        let pfa = world.meta.provinces[tpid].fa.clone();
+                        let pen = world.meta.provinces[tpid].name.clone();
+                        self.push_event("nuclear_strike",
+                            &format!("حمله هسته‌ای به {pfa}."),
+                            &format!("Nuclear strike on {pen}."),
+                            Some(target), Some(actor), 3);
+                        Ok("nuclear:launched".into())
+                    }
+                    _ => Err("invalid_nuclear_action".into()),
+                }
+            }
+            Order::ProposeTreaty { target_country, take, reparations, demilitarized, guarantees } => {
+                let tidx = target_country as usize;
+                if tidx >= self.countries.len() || tidx == aidx { return Err("invalid_target".into()); }
+                if !self.at_war(actor, target_country) { return Err("not_at_war".into()); }
+                let mut take = take;
+                take.sort_unstable(); take.dedup();
+                let team = self.team(actor);
+                for &pid in &take {
+                    let pidx = pid as usize;
+                    if pidx >= nprov { return Err("no_such_province".into()); }
+                    if self.provinces[pidx].owner != target_country { return Err("not_enemy_province".into()); }
+                    if !team.contains(&self.provinces[pidx].controller) { return Err("not_occupied_by_you".into()); }
+                }
+                for &pid in &demilitarized {
+                    if pid as usize >= nprov { return Err("no_such_province".into()); }
+                }
+                for &g in &guarantees {
+                    if g as usize >= self.countries.len() || !self.countries[g as usize].alive || g == target_country || g == actor { return Err("invalid_target".into()); }
+                }
+                let id = self.next_offer_id; self.next_offer_id += 1;
+                let ai_target = self.countries[tidx].is_ai;
+                let reparations = reparations.max(0.0).min(10000.0);
+                self.peace_offers.retain(|o| !(o.from == actor && o.to == target_country));
+                self.peace_offers.push(PeaceOffer {
+                    id, from: actor, to: target_country, take: take.clone(),
+                    created_tick: self.tick,
+                    ai_decide_tick: if ai_target { Some(self.tick + 4) } else { None },
+                    reparations, demilitarized: demilitarized.clone(), guarantees: guarantees.clone(),
+                });
+                let a_fa = world.meta.countries[aidx].fa.clone();
+                let t_fa = world.meta.countries[tidx].fa.clone();
+                let a_en = world.meta.countries[aidx].name.clone();
+                let t_en = world.meta.countries[tidx].name.clone();
+                self.push_event("treaty_offered",
+                    &format!("{a_fa} به {t_fa} پیمان پیشنهاد داد."),
+                    &format!("{a_en} offered a treaty to {t_en}."),
+                    None, Some(actor), 2);
+                Ok("treaty_offered".into())
             }
             Order::Schedule { delay_ticks, order } => {
                 if delay_ticks == 0 || delay_ticks > 120 { return Err("invalid_delay".into()); }
@@ -2724,6 +2920,7 @@ impl GameState {
             "pending_orders": self.pending_orders, "next_pending_id": self.next_pending_id,
             "anomalies": self.anomalies, "next_anomaly_id": self.next_anomaly_id,
             "coalitions": self.coalitions, "season_history": self.season_history,
+            "guarantees": self.guarantees, "intel_reports": self.intel_reports, "next_intel_id": self.next_intel_id,
         });
         let mut h = Sha256::new();
         h.update(canonical.to_string().as_bytes());
@@ -3806,9 +4003,114 @@ mod tests {
         assert!(st.season_history[0].top_score >= 0.0);
     }
 
+    #[test]
+    fn deep_peace_treaty_reparations_dmz_and_guarantees() {
+        let w = world();
+        let mut st = initialize_game(&w, "season", 1.0, 1201, &test_picks());
+        let iran = w.country_by_code["IRN"] as Cid;
+        let arm = w.country_by_code["ARM"] as Cid;
+        let uk = w.country_by_code["GBR"] as Cid;
+        let usa = w.country_by_code["USA"] as Cid;
+        st.countries[arm as usize].money = 1000.0;
+        st.countries[iran as usize].money = 1000.0;
+        assert!(st.apply_order(w, iran, Order::DeclareWar { target_country: arm }).is_ok());
+        let p = w.country_provinces(arm as usize)[0];
+        st.provinces[p].controller = iran;
+        let res = st.apply_order(w, iran, Order::ProposeTreaty {
+            target_country: arm, take: vec![p as Pid], reparations: 400.0,
+            demilitarized: vec![p as Pid], guarantees: vec![uk],
+        });
+        assert!(res.is_ok(), "{res:?}");
+        let offer = st.peace_offers.iter().find(|o| o.from == iran && o.to == arm).unwrap().clone();
+        assert_eq!(offer.reparations, 400.0);
+        assert_eq!(offer.demilitarized, vec![p as Pid]);
+        assert_eq!(offer.guarantees, vec![uk]);
+        assert!(st.apply_order(w, arm, Order::RespondPeace { from_country: iran, accept: true }).is_ok());
+        assert!(!st.at_war(iran, arm));
+        assert_eq!(st.provinces[p].owner, iran, "province ceded");
+        assert!(st.countries[arm as usize].money <= 600.5 && st.countries[arm as usize].money >= 0.0);
+        assert!(st.countries[iran as usize].money >= 1270.0, "reparations paid");
+        assert!(st.provinces[p].demilitarized && st.provinces[p].fort == 0);
+        assert!(st.apply_order(w, iran, Order::Build { province: p as Pid, building: "fortification".into() }).is_err(), "DMZ blocks fort");
+        assert!(st.guarantees.iter().any(|g| g.guarantor == uk && g.protected == arm), "guarantee recorded");
+        // Guarantor joins a later war against the protected country.
+        let usa_arm = st.apply_order(w, usa, Order::DeclareWar { target_country: arm });
+        assert!(usa_arm.is_ok(), "{usa_arm:?}");
+        assert!(st.at_war(usa, uk), "guarantor joins defensive war");
+    }
+
+    #[test]
+    fn espionage_recon_sabotage_intel_reports() {
+        let w = world();
+        let mut st = initialize_game(&w, "season", 1.0, 1202, &test_picks());
+        let iran = w.country_by_code["IRN"] as Cid;
+        let usa = w.country_by_code["USA"] as Cid;
+        st.countries[iran as usize].money = 2000.0;
+        let m0 = st.countries[iran as usize].money;
+        assert!(st.apply_order(w, iran, Order::Spy { target_country: usa, mission: "recon".into() }).is_ok());
+        assert_eq!(st.countries[iran as usize].money, m0 - 100.0);
+        let vi = st.snapshot(&w, Some(iran), false);
+        let vu = st.snapshot(&w, Some(usa), false);
+        assert!(vi.intel_reports.iter().any(|r| r.owner == iran && r.target == usa && r.mission == "recon"));
+        assert!(vu.intel_reports.iter().all(|r| r.owner != iran), "intel reports are private");
+        let target_pid = w.country_provinces(usa as usize).iter().copied()
+            .filter(|&p| st.provinces[p].controller == usa)
+            .max_by(|&a, &b| st.provinces[a].industry.partial_cmp(&st.provinces[b].industry).unwrap_or(std::cmp::Ordering::Equal).then(b.cmp(&a))).unwrap();
+        let ind0 = st.provinces[target_pid].industry;
+        let def0 = st.provinces[target_pid].defense;
+        assert!(st.apply_order(w, iran, Order::Spy { target_country: usa, mission: "sabotage".into() }).is_ok());
+        assert!(st.provinces[target_pid].industry < ind0, "sabotage damages industry");
+        assert!(st.provinces[target_pid].defense < def0, "sabotage damages defense");
+        assert!(st.strikes.iter().any(|s| s.kind == "sabotage" && s.pid == target_pid as Pid));
+        assert!(vi.intel_reports.len() == 1, "before sabotage snapshot had 1 report");
+        let vi2 = st.snapshot(&w, Some(iran), false);
+        assert!(vi2.intel_reports.iter().any(|r| r.mission == "sabotage" && r.target_pid == Some(target_pid as Pid)));
+        assert!(st.apply_order(w, iran, Order::Spy { target_country: usa, mission: "nope".into() }).is_err());
+        st.countries[iran as usize].money = 10.0;
+        assert!(st.apply_order(w, iran, Order::Spy { target_country: usa, mission: "recon".into() }).is_err());
+        for c in &st.countries { assert!(c.money >= 0.0 && c.oil >= 0.0 && c.food >= 0.0 && c.manpower >= 0.0); }
+    }
+
+    #[test]
+    fn nuclear_late_game_backlash_deterrence_and_devastation() {
+        let w = world();
+        let mut st = initialize_game(&w, "season", 1.0, 1203, &test_picks());
+        let iran = w.country_by_code["IRN"] as Cid;
+        let usa = w.country_by_code["USA"] as Cid;
+        st.countries[iran as usize].money = 12000.0;
+        st.countries[iran as usize].oil = 1000.0;
+        st.countries[iran as usize].manpower = 1000.0;
+        let tension0 = st.world_tension;
+        let res = st.apply_order(w, iran, Order::Nuclear { action: "develop".into(), target: None });
+        assert!(res.is_ok(), "{res:?}");
+        assert_eq!(st.countries[iran as usize].nukes, 1);
+        assert!(st.world_tension > tension0, "development raises tension");
+        assert!(!st.countries[iran as usize].sanctioned_by.is_empty(), "global backlash sanctions");
+        assert!(st.nuke_deterrence(usa, iran), "nuclear armed country deters non-nuclear challenger");
+        assert!(!st.nuke_deterrence(iran, usa), "non-nuclear does not deter");
+        // Launch requires war and a nuke.
+        let target = w.meta.countries[usa as usize].capital.unwrap() as Pid;
+        assert!(st.apply_order(w, iran, Order::Nuclear { action: "launch".into(), target: Some(target) }).is_err());
+        assert!(st.apply_order(w, iran, Order::DeclareWar { target_country: usa }).is_ok());
+        let san0 = st.sanctions.len();
+        let res = st.apply_order(w, iran, Order::Nuclear { action: "launch".into(), target: Some(target) });
+        assert!(res.is_ok(), "{res:?}");
+        assert_eq!(st.countries[iran as usize].nukes, 0);
+        let p = &st.provinces[target as usize];
+        assert!(p.devastated);
+        assert_eq!(p.industry, 0.0); assert_eq!(p.defense, 0.0); assert_eq!(p.fort, 0); assert_eq!(p.factory, 0);
+        assert_eq!(p.supply, 0.0); assert_eq!(p.control, 0.0); assert_eq!(p.port, 0); assert_eq!(p.airbase, 0);
+        assert!(st.strikes.iter().any(|s| s.kind == "nuclear" && s.pid == target));
+        assert_eq!(st.world_tension, 100.0);
+        assert!(st.sanctions.len() >= san0);
+        assert!(st.apply_order(w, iran, Order::Nuclear { action: "launch".into(), target: Some(target) }).is_err(), "no second nuke");
+        assert!(st.apply_order(w, iran, Order::Build { province: target, building: "fortification".into() }).is_err());
+        for c in &st.countries { assert!(c.money >= 0.0 && c.oil >= 0.0 && c.food >= 0.0 && c.manpower >= 0.0); }
+    }
+
         proptest! {
         #[test]
-        fn random_orders_never_crash_or_negative(seed in any::<u64>(), ops in prop::collection::vec(0u8..34, 1..40)) {
+        fn random_orders_never_crash_or_negative(seed in any::<u64>(), ops in prop::collection::vec(0u8..39, 1..40)) {
             let w = world();
             let picks = test_picks();
             let mut st = initialize_game(w, "quick", 1.0, seed, &picks);
@@ -3819,7 +4121,7 @@ mod tests {
                 let unit_ids: Vec<u64> = st.units.values().filter(|u| u.owner == iran).map(|u| u.id).collect();
                 let uid = unit_ids.get(i % unit_ids.len().max(1)).copied().unwrap_or(1);
                 let seed_pid = ((seed.wrapping_add(i as u64 * 7919)) % nprov as u64) as u32;
-                let order = match op % 34 {
+                let order = match op % 39 {
                     0 => Order::Move { unit_id: uid, target: seed_pid },
                     1 => Order::Attack { unit_id: uid, target: seed_pid },
                     2 => Order::Defend { unit_id: uid },
@@ -3853,6 +4155,10 @@ mod tests {
                     31 => Order::Schedule { delay_ticks: 2, order: Box::new(Order::Defend { unit_id: uid }) },
                     32 => Order::Schedule { delay_ticks: 0, order: Box::new(Order::Defend { unit_id: uid }) },
                     33 => Order::Schedule { delay_ticks: 2, order: Box::new(Order::Move { unit_id: uid, target: seed_pid }) },
+                    34 => Order::Spy { target_country: other, mission: "recon".into() },
+                    35 => Order::Spy { target_country: other, mission: "sabotage".into() },
+                    36 => Order::Nuclear { action: "develop".into(), target: None },
+                    37 => Order::Nuclear { action: "launch".into(), target: Some(seed_pid) },
                     _ => Order::DeclareWar { target_country: other },
                 };
                 let _ = st.apply_order(w, iran, order);
@@ -3865,6 +4171,7 @@ mod tests {
                     prop_assert!(p.owner as usize <= 258 && p.controller as usize <= 258);
                     prop_assert!(p.collaboration >= 0.0 && p.collaboration <= 100.0);
                     prop_assert!(!p.weather.is_empty());
+                    prop_assert!(p.defense >= 0.0 && p.industry >= 0.0 && p.supply >= 0.0);
                 }
             }
         }
