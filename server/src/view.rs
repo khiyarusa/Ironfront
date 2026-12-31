@@ -75,6 +75,9 @@ impl GameState {
             tech_logistics: c.tech_logistics,
             war_weariness: (c.war_weariness * 10.0).round() / 10.0,
             refugees: (c.refugees * 10.0).round() / 10.0,
+            medals: c.medals.clone(),
+            capitals_taken: c.capitals_taken,
+            battles_won: c.battles_won,
         }
     }
 
@@ -193,6 +196,7 @@ impl GameState {
             world_events: self.world_events.clone(),
             chat,
             pending_orders,
+            coalitions: self.coalitions.clone(),
         }
     }
 }
@@ -282,6 +286,7 @@ pub fn diff_views(old: &PlayerView, new: &PlayerView) -> Vec<DeltaOp> {
     if old.world_events != new.world_events { ops.push(DeltaOp::SetWorldEvents { events: new.world_events.clone() }); }
     if old.chat != new.chat { ops.push(DeltaOp::SetChat { chat: new.chat.clone() }); }
     if old.pending_orders != new.pending_orders { ops.push(DeltaOp::SetPendingOrders { pending: new.pending_orders.clone() }); }
+    if old.coalitions != new.coalitions { ops.push(DeltaOp::SetCoalitions { coalitions: new.coalitions.clone() }); }
     if old.finished != new.finished { ops.push(DeltaOp::SetFinished { finished: new.finished }); }
     ops
 }
@@ -337,6 +342,7 @@ pub fn apply_delta(view: &mut PlayerView, delta: &StateDelta) {
             DeltaOp::SetWorldEvents { events } => view.world_events = events.clone(),
             DeltaOp::SetChat { chat } => view.chat = chat.clone(),
             DeltaOp::SetPendingOrders { pending } => view.pending_orders = pending.clone(),
+            DeltaOp::SetCoalitions { coalitions } => view.coalitions = coalitions.clone(),
             DeltaOp::SetFinished { finished } => view.finished = *finished,
         }
     }

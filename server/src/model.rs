@@ -72,6 +72,12 @@ pub struct CountryState {
     pub refugees: f64,
     #[serde(default)]
     pub last_active_tick: u64,
+    #[serde(default)]
+    pub medals: Vec<String>,
+    #[serde(default)]
+    pub capitals_taken: u32,
+    #[serde(default)]
+    pub battles_won: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -96,6 +102,12 @@ pub struct CountryPublic {
     pub war_weariness: f32,
     #[serde(default)]
     pub refugees: f64,
+    #[serde(default)]
+    pub medals: Vec<String>,
+    #[serde(default)]
+    pub capitals_taken: u32,
+    #[serde(default)]
+    pub battles_won: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -246,6 +258,24 @@ pub struct Pocket {
     /// Supply ring 0..100, shrinks while closed.
     pub ring: f32,
     pub closed: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Coalition {
+    pub id: u64,
+    pub hegemon: Cid,
+    pub members: Vec<Cid>,
+    pub formed_tick: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SeasonRecord {
+    pub season: u32,
+    pub ended_tick: u64,
+    pub winner_cid: Option<Cid>,
+    pub winner_name: String,
+    pub top_score: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -548,6 +578,10 @@ pub struct GameState {
     pub order_tick: HashMap<Cid, (u64, u32)>,
     #[serde(default)]
     pub invalid_tick: HashMap<Cid, (u64, u32)>,
+    #[serde(default)]
+    pub coalitions: Vec<Coalition>,
+    #[serde(default)]
+    pub season_history: Vec<SeasonRecord>,
 }
 
 fn default_oil_price() -> f64 { 60.0 }
@@ -611,6 +645,8 @@ pub struct PlayerView {
     pub chat: Vec<ChatMessage>,
     #[serde(default)]
     pub pending_orders: Vec<PendingOrder>,
+    #[serde(default)]
+    pub coalitions: Vec<Coalition>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -651,5 +687,6 @@ pub enum DeltaOp {
     SetWorldEvents { events: Vec<WorldEventActive> },
     SetChat { chat: Vec<ChatMessage> },
     SetPendingOrders { pending: Vec<PendingOrder> },
+    SetCoalitions { coalitions: Vec<Coalition> },
     SetFinished { finished: bool },
 }

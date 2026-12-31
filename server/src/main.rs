@@ -366,6 +366,33 @@ async fn world_audit(State(state): State<Arc<AppState>>) -> Json<Value> {
     }))
 }
 
+async fn world_profile(State(state): State<Arc<AppState>>, headers: HeaderMap) -> ApiResult {
+    let user = get_user(&state, &headers, None).ok_or_else(unauthorized)?;
+    let g = state.game.lock().unwrap();
+    let cid = country_of_user(&g.state, &user).ok_or_else(|| err(StatusCode::BAD_REQUEST, "pick_country_first"))?;
+    let c = &g.state.countries[cid as usize];
+    let ranking = g.state.ranking();
+    let rank = ranking.iter().position(|r| r.cid == cid).map(|i| i + 1).unwrap_or(0);
+    let cp = g.state.country_public(cid as usize);
+    let coalition = g.state.coalitions.iter().rev().find(|co| co.active && (co.hegemon == cid || co.members.contains(&cid))).cloned();
+    Ok(Json(json!({
+        "username": user.username,
+        "country": cid,
+        "score": (c.score * 100.0).round() / 100.0,
+        "rank": rank,
+        "provinces_owned": cp.provinces,
+        "provinces_controlled": cp.controlled,
+        "medals": c.medals,
+        "capitals_taken": c.capitals_taken,
+        "battles_won": c.battles_won,
+        "tech": [c.tech_industry, c.tech_arms, c.tech_logistics],
+        "war_weariness": (c.war_weariness * 10.0).round() / 10.0,
+        "refugees": (c.refugees * 10.0).round() / 10.0,
+        "season_history": g.state.season_history,
+        "coalition": coalition,
+    })))
+}
+
 async fn api_not_found() -> ApiError {
     err(StatusCode::NOT_FOUND, "not_found")
 }
@@ -587,6 +614,7 @@ async fn main() {
         .route("/api/world/ranking", get(world_ranking))
         .route("/api/world/share", get(world_share))
         .route("/api/world/audit", get(world_audit))
+        .route("/api/world/profile", get(world_profile))
         .route("/api/world/pick", post(pick_country))
         .route("/api/auth/register", post(register))
         .route("/api/auth/login", post(login))

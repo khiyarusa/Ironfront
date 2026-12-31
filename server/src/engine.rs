@@ -141,6 +141,7 @@ pub fn initialize_game(
             ai_personality: if is_picked { "player".to_string() } else { ai_personality_for(seed, cid) },
             tech_industry: 0, tech_arms: 0, tech_logistics: 0,
             war_weariness: 0.0, refugees: 0.0, last_active_tick: 0,
+            medals: Vec::new(), capitals_taken: 0, battles_won: 0,
         });
         let _ = c;
     }
@@ -188,6 +189,8 @@ pub fn initialize_game(
         next_anomaly_id: 1,
         order_tick: HashMap::new(),
         invalid_tick: HashMap::new(),
+        coalitions: Vec::new(),
+        season_history: Vec::new(),
     };
     // Starting defending units for every country (AI garrisons for the slice).
     for cid in 0..ncountry {
@@ -677,6 +680,7 @@ impl GameState {
         self.tick_world_events(world);
         self.tick_market();
         self.recompute_scores(world);
+        self.tick_coalition(world);
         self.update_trade_routes();
     }
 
@@ -1376,6 +1380,10 @@ impl GameState {
                         &format!("{cname_en} took {pname_en}."),
                         Some(pid), Some(b.attacker), if cap { 3 } else { 2 });
                     if cap {
+                        if let Some(ac) = self.countries.get_mut(b.attacker as usize) {
+                            ac.capitals_taken = ac.capitals_taken.saturating_add(1);
+                            if !ac.medals.iter().any(|m| m == "capital_taker") { ac.medals.push("capital_taker".into()); }
+                        }
                         self.push_event("capital_occupied",
                             &format!("پایتخت {pname_fa} اشغال شد."),
                             &format!("{pname_en} capital occupied."),
@@ -1477,6 +1485,10 @@ impl GameState {
                 b.defenders = 0;
                 let pname_fa = world.meta.provinces[pidx].fa.clone();
                 let pname_en = world.meta.provinces[pidx].name.clone();
+                if let Some(pc) = self.countries.get_mut(primary as usize) {
+                    pc.battles_won = pc.battles_won.saturating_add(1);
+                    if !pc.medals.iter().any(|m| m == "first_win") { pc.medals.push("first_win".into()); }
+                }
                 self.push_event("battle_won",
                     &format!("مدافعان {pname_fa} شکست خوردند."),
                     &format!("Defenders lost {pname_en}."),
@@ -1696,6 +1708,49 @@ impl GameState {
                 self.push_event("caretaker_defense", "وضعیت دفاعی خودکار.", "Auto defense stance.", None, Some(cid), 1);
             }
         }
+    }
+
+    fn tick_coalition(&mut self, world: &World) {
+        if self.tick % 8 != 0 || self.tick == 0 { return; }
+        let total_provs = self.provinces.len().max(1) as f64;
+        let total_score: f64 = self.countries.iter().filter(|c| c.alive).map(|c| c.score).sum::<f64>().max(1.0);
+        let mut controlled = vec![0u32; self.countries.len()];
+        for p in &self.provinces {
+            if (p.controller as usize) < controlled.len() { controlled[p.controller as usize] += 1; }
+        }
+        let hegemon = (0..self.countries.len())
+            .filter(|&c| self.countries[c].alive && controlled[c] as f64 > total_provs * 0.12 || (self.countries[c].alive && self.countries[c].score > total_score * 0.35))
+            .max_by(|&a, &b| controlled[a].cmp(&controlled[b]).then(self.countries[a].score.partial_cmp(&self.countries[b].score).unwrap_or(std::cmp::Ordering::Equal)))
+            .map(|c| c as Cid);
+        for c in &mut self.coalitions {
+            if !c.active { continue; }
+            if Some(c.hegemon) != hegemon { c.active = false; }
+        }
+        let Some(h) = hegemon else { return; };
+        if self.coalitions.iter().any(|c| c.active && c.hegemon == h) { return; }
+        let h_team = self.team(h);
+        let mut cands: Vec<(f64, Cid)> = (0..self.countries.len())
+            .filter(|&c| self.countries[c].alive && !h_team.contains(&(c as Cid)) && c as Cid != h)
+            .map(|c| (self.countries[c].score + controlled[c] as f64 * 5.0, c as Cid))
+            .collect();
+        cands.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal).then(a.1.cmp(&b.1)));
+        let members: Vec<Cid> = cands.into_iter().take(8).map(|(_, c)| c).collect();
+        if members.is_empty() { return; }
+        // Coalition members coordinate: mutual alliances + war on the hegemon.
+        for i in 0..members.len() {
+            for j in (i + 1)..members.len() {
+                self.alliances.insert(pair(members[i], members[j]));
+            }
+            self.wars.insert(pair(members[i], h));
+        }
+        let id = (self.tick << 16) ^ (h as u64);
+        self.coalitions.push(Coalition { id, hegemon: h, members: members.clone(), formed_tick: self.tick, active: true });
+        let hfa = world.meta.countries[h as usize].fa.clone();
+        let hen = world.meta.countries[h as usize].name.clone();
+        self.push_event("coalition_formed",
+            &format!("ائتلاف علیه {hfa} ساخته شد."),
+            &format!("Coalition formed against {hen}."),
+            None, Some(h), 3);
     }
 
     /// War weariness, refugees from occupied provinces, population/manpower pressure.
@@ -1927,6 +1982,9 @@ impl GameState {
 
     pub fn apply_peace(&mut self, world: &World, proposer: Cid, target: Cid, take: &[Pid]) {
         self.wars.remove(&pair(proposer, target));
+        if let Some(c) = self.countries.get_mut(proposer as usize) {
+            if !c.medals.iter().any(|m| m == "peacemaker") { c.medals.push("peacemaker".into()); }
+        }
         let prop_team = self.team(proposer);
         let target_team = self.team(target);
         for &pid in take {
@@ -2175,6 +2233,16 @@ impl GameState {
                 if self.are_allied(actor, target_country) { return Err("ally_target".into()); }
                 if self.countries[aidx].money < 120.0 { return Err("insufficient_money".into()); }
                 self.countries[aidx].money -= 120.0;
+                let actor_team = self.team(actor);
+                let target_team = self.team(target_country);
+                let mut joined: Vec<Cid> = Vec::new();
+                for &a in &actor_team {
+                    for &t in &target_team {
+                        if a == t { continue; }
+                        let pr = pair(a, t);
+                        if self.wars.insert(pr) { joined.push(t); }
+                    }
+                }
                 self.wars.insert(pair(actor, target_country));
                 self.peace_offers.retain(|o| !((o.from == actor && o.to == target_country) || (o.from == target_country && o.to == actor)));
                 self.update_trade_routes();
@@ -2186,6 +2254,15 @@ impl GameState {
                     &format!("{a_fa} به {t_fa} جنگ اعلام کرد."),
                     &format!("{a_en} declared war on {t_en}."),
                     None, Some(actor), 3);
+                let allies: Vec<Cid> = target_team.iter().copied().filter(|t| *t != target_country && *t != actor && joined.contains(t)).collect();
+                for ally in allies {
+                    let afa = world.meta.countries[ally as usize].fa.clone();
+                    let aen = world.meta.countries[ally as usize].name.clone();
+                    self.push_event("alliance_war_join",
+                        &format!("{afa} وارد جنگ شد."),
+                        &format!("{aen} joined the war."),
+                        None, Some(ally), 2);
+                }
                 Ok("war_declared".into())
             }
             Order::ProposePeace { target_country, mut take } => {
@@ -2600,6 +2677,15 @@ impl GameState {
 
     pub fn end_game(&mut self) {
         if !self.finished {
+            let ranking = self.ranking();
+            let top = ranking.first().cloned();
+            self.season_history.push(SeasonRecord {
+                season: self.season_history.len() as u32 + 1,
+                ended_tick: self.tick,
+                winner_cid: top.as_ref().map(|r| r.cid),
+                winner_name: top.as_ref().and_then(|r| r.username.clone()).unwrap_or_else(|| "AI".to_string()),
+                top_score: top.map(|r| r.score).unwrap_or(0.0),
+            });
             self.finished = true;
             self.push_event("season_ended", "دور تمام شد.", "The round ended.", None, None, 3);
             self.seq += 1;
@@ -2637,6 +2723,7 @@ impl GameState {
             "chat": self.chat, "next_chat_id": self.next_chat_id,
             "pending_orders": self.pending_orders, "next_pending_id": self.next_pending_id,
             "anomalies": self.anomalies, "next_anomaly_id": self.next_anomaly_id,
+            "coalitions": self.coalitions, "season_history": self.season_history,
         });
         let mut h = Sha256::new();
         h.update(canonical.to_string().as_bytes());
@@ -3649,6 +3736,74 @@ mod tests {
         assert_eq!(a.tier_wins.iter().sum::<u32>(), 2);
         assert_eq!(a.determinism_hash.len(), 64);
         assert!(a.avg_wars >= 0.0 && a.avg_top_score >= 0.0);
+    }
+
+    #[test]
+    fn alliance_war_brings_allies_and_coalition_forms_vs_hegemon() {
+        let w = world();
+        let mut st = initialize_game(&w, "season", 1.0, 1101, &test_picks());
+        let iran = w.country_by_code["IRN"] as Cid;
+        let usa = w.country_by_code["USA"] as Cid;
+        let uk = w.country_by_code["GBR"] as Cid;
+        st.alliances.insert(pair(usa, uk));
+        assert!(st.apply_order(w, iran, Order::DeclareWar { target_country: uk }).is_ok());
+        assert!(st.at_war(iran, uk), "direct war");
+        assert!(st.at_war(iran, usa), "defensive ally joins war");
+        assert!(st.events.iter().any(|e| e.kind == "alliance_war_join"));
+        // Hegemon coalition: a country controlling >12% of provinces triggers coalition.
+        let mut st2 = initialize_game(&w, "season", 1.0, 1102, &test_picks());
+        for pid in 0..((w.meta.provinces.len() as f64 * 0.16) as usize) {
+            st2.provinces[pid].controller = iran;
+        }
+        st2.tick = 8;
+        st2.recompute_scores(&w);
+        st2.tick_coalition(&w);
+        let co = st2.coalitions.iter().find(|c| c.active && c.hegemon == iran).expect("coalition formed against hegemon");
+        assert!(!co.members.is_empty());
+        for m in &co.members {
+            assert!(st2.at_war(iran, *m), "coalition member at war with hegemon");
+        }
+        if co.members.len() >= 2 {
+            assert!(st2.alliances.contains(&pair(co.members[0], co.members[1])), "coalition members allied");
+        }
+        assert!(st2.events.iter().any(|e| e.kind == "coalition_formed"));
+    }
+
+    #[test]
+    fn medals_season_history_and_end_game() {
+        let w = world();
+        let mut st = initialize_game(&w, "season", 1.0, 1103, &test_picks());
+        let iran = w.country_by_code["IRN"] as Cid;
+        let arm = w.country_by_code["ARM"] as Cid;
+        assert!(st.apply_order(w, iran, Order::DeclareWar { target_country: arm }).is_ok());
+        let cap = w.meta.countries[arm as usize].capital.unwrap();
+        st.units.retain(|_, u| !(u.owner == arm && u.location == cap as Pid));
+        for _ in 0..3 {
+            let uid = st.spawn_unit(iran, UnitKind::Armor, cap as Pid, 100.0);
+            if let Some(u) = st.units.get_mut(&uid) {
+                u.state = UnitState::Attacking;
+                u.target = Some(cap as Pid);
+                u.route = vec![cap as Pid];
+                u.route_idx = 0;
+            }
+        }
+        for _ in 0..8 { st.tick_battles(&w); }
+        assert_eq!(st.provinces[cap].controller, iran, "capital captured");
+        assert!(st.countries[iran as usize].capitals_taken >= 1);
+        assert!(st.countries[iran as usize].medals.iter().any(|m| m == "capital_taker"));
+        // Peace medal.
+        st.apply_peace(&w, iran, arm, &[]);
+        assert!(st.countries[iran as usize].medals.iter().any(|m| m == "peacemaker"));
+        // Season history recorded once on end_game.
+        st.tick = 77;
+        st.end_game();
+        st.end_game();
+        assert!(st.finished);
+        assert_eq!(st.season_history.len(), 1);
+        assert_eq!(st.season_history[0].season, 1);
+        assert_eq!(st.season_history[0].ended_tick, 77);
+        assert!(st.season_history[0].winner_cid.is_some());
+        assert!(st.season_history[0].top_score >= 0.0);
     }
 
         proptest! {
