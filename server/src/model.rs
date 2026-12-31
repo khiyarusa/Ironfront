@@ -124,18 +124,21 @@ pub struct CountryPublic {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
-pub enum UnitKind { Infantry, Armor, Artillery, Air, Navy, Missile }
+pub enum UnitKind { Infantry, Armor, Artillery, Air, Navy, Missile, Special }
 
 impl UnitKind {
     pub fn speed_km(&self) -> f64 {
         match self {
             UnitKind::Infantry => 230.0, UnitKind::Armor => 340.0, UnitKind::Artillery => 190.0,
             UnitKind::Air => 950.0, UnitKind::Navy => 520.0, UnitKind::Missile => 0.0,
+            UnitKind::Special => 280.0,
         }
     }
     pub fn is_air(&self) -> bool { matches!(self, UnitKind::Air) }
     pub fn is_naval(&self) -> bool { matches!(self, UnitKind::Navy) }
     pub fn is_missile(&self) -> bool { matches!(self, UnitKind::Missile) }
+    pub fn is_special(&self) -> bool { matches!(self, UnitKind::Special) }
+    pub fn is_ground(&self) -> bool { matches!(self, UnitKind::Infantry | UnitKind::Armor | UnitKind::Artillery | UnitKind::Special) }
     pub fn recruit_cost(&self) -> (f64, f64) {
         match self {
             UnitKind::Infantry => (220.0, 900.0),
@@ -144,13 +147,14 @@ impl UnitKind {
             UnitKind::Air => (900.0, 500.0),
             UnitKind::Navy => (1100.0, 600.0),
             UnitKind::Missile => (1400.0, 300.0),
+            UnitKind::Special => (520.0, 300.0),
         }
     }
     pub fn recruit_ticks(&self) -> u32 {
-        match self { UnitKind::Infantry => 5, UnitKind::Armor => 8, UnitKind::Artillery => 6, UnitKind::Air => 10, UnitKind::Navy => 12, UnitKind::Missile => 14 }
+        match self { UnitKind::Infantry => 5, UnitKind::Armor => 8, UnitKind::Artillery => 6, UnitKind::Air => 10, UnitKind::Navy => 12, UnitKind::Missile => 14, UnitKind::Special => 7 }
     }
     pub fn power(&self) -> f32 {
-        match self { UnitKind::Infantry => 10.0, UnitKind::Armor => 19.0, UnitKind::Artillery => 15.0, UnitKind::Air => 24.0, UnitKind::Navy => 22.0, UnitKind::Missile => 20.0 }
+        match self { UnitKind::Infantry => 10.0, UnitKind::Armor => 19.0, UnitKind::Artillery => 15.0, UnitKind::Air => 24.0, UnitKind::Navy => 22.0, UnitKind::Missile => 20.0, UnitKind::Special => 26.0 }
     }
 }
 
@@ -554,6 +558,10 @@ pub enum Order {
     SetWarEconomy { enabled: bool },
     /// Assign a general to an army.
     AssignGeneral { army_id: u64, name: String },
+    /// Special forces covert operation against a target province.
+    CovertOp { unit_id: u64, target: Pid, mission: String },
+    /// Amphibious landing by a ground unit from a coastal province onto an enemy coast.
+    AmphibiousAssault { unit_id: u64, target: Pid },
     /// Espionage mission: mission = recon | sabotage against target_country.
     Spy { target_country: Cid, mission: String },
     /// Nuclear programme: action = develop | launch (target pid for launch).

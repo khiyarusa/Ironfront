@@ -73,6 +73,7 @@ fn kind_from_queue(kind: &str) -> Option<UnitKind> {
         "recruit_air" => Some(UnitKind::Air),
         "recruit_navy" => Some(UnitKind::Navy),
         "recruit_missile" => Some(UnitKind::Missile),
+        "recruit_special" => Some(UnitKind::Special),
         _ => None,
     }
 }
@@ -228,6 +229,9 @@ pub fn initialize_game(
                 st.spawn_unit(cid as Cid, UnitKind::Air, ab as Pid, 98.0);
             }
             st.spawn_unit(cid as Cid, UnitKind::Missile, cap as Pid, 95.0);
+            if tier <= 1 {
+                st.spawn_unit(cid as Cid, UnitKind::Special, cap as Pid, 99.0);
+            }
         }
     }
     // Deterministic trade routes between major economies (capital <-> main port and peer ports).
@@ -392,9 +396,14 @@ impl GameState {
         ((p.airdefense as f32) * 0.16 + p.defense * 0.01).clamp(0.0, 0.85)
     }
 
-    fn intercept_roll(&self, pid: usize, salt: u64) -> bool {
+    fn intercept_roll_extra(&self, pid: usize, salt: u64, extra: f32) -> bool {
+        let chance = (self.intercept_chance(pid) + extra).clamp(0.0, 0.95);
         let roll = (stable_hash(self.seed ^ 0x5EA, self.tick, ((pid as u64) << 8) ^ salt) % 1000) as f32 / 1000.0;
-        roll < self.intercept_chance(pid)
+        roll < chance
+    }
+
+    fn intercept_roll(&self, pid: usize, salt: u64) -> bool {
+        self.intercept_roll_extra(pid, salt, 0.0)
     }
 
     /// Sea-zone path for navies: requires ports at both ends and skips zones blockaded by enemies.
@@ -506,7 +515,16 @@ impl GameState {
                 }
                 continue;
             }
-            let intercepted = self.intercept_roll(tpid, id);
+            let enemy_team = self.team(ctrl);
+            let enemy_air_at = self.units.values()
+                .filter(|e| e.kind.is_air() && e.location == target && enemy_team.contains(&e.owner) && e.owner != u.owner)
+                .count() as f32;
+            let extra_intercept = match mission.as_str() {
+                "strategic" => 0.10 + enemy_air_at * 0.12,
+                "bombing" | "sead" | "superiority" => enemy_air_at * 0.12,
+                _ => 0.0,
+            };
+            let intercepted = self.intercept_roll_extra(tpid, id, extra_intercept);
             let mut dmg = 0.0f32;
             if mission == "bombing" {
                 if !intercepted {
@@ -518,27 +536,57 @@ impl GameState {
                     if p.airdefense > 0 && (dmg > 9.0) { p.airdefense = p.airdefense.saturating_sub(1); }
                 } else {
                     dmg = 2.0;
-                    if let Some(um) = self.units.get_mut(&id) {
-                        um.strength = (um.strength - 6.0).max(5.0);
-                    }
+                    if let Some(um) = self.units.get_mut(&id) { um.strength = (um.strength - 6.0).max(5.0); }
                 }
                 self.add_strike(target, u.owner, "air", dmg, intercepted);
                 if self.tick % 3 == 0 {
                     let pname = world.meta.provinces[tpid].name.clone();
                     let pfa = world.meta.provinces[tpid].fa.clone();
-                    self.push_event("air_bombing",
-                        &format!("بمباران {pfa}."),
-                        &format!("Bombing {pname}."),
-                        Some(target), Some(u.owner), 2);
+                    self.push_event("air_bombing", &format!("بمباران {pfa}."), &format!("Bombing {pname}."), Some(target), Some(u.owner), 2);
+                }
+            } else if mission == "strategic" {
+                if !intercepted {
+                    dmg = 16.0 + u.kind.power() * 0.5;
+                    let p = &mut self.provinces[tpid];
+                    p.supply = (p.supply - dmg * 1.8).max(0.0);
+                    p.industry = (p.industry - dmg * 0.30).max(0.0);
+                    p.defense = (p.defense - dmg * 0.20).max(0.0);
+                    if p.factory > 0 && dmg > 20.0 { p.factory = p.factory.saturating_sub(1); }
+                    if p.refinery > 0 && dmg > 24.0 { p.refinery = p.refinery.saturating_sub(1); }
+                } else {
+                    dmg = 3.0;
+                    if let Some(um) = self.units.get_mut(&id) { um.strength = (um.strength - 9.0).max(5.0); }
+                }
+                self.add_strike(target, u.owner, "strategic", dmg, intercepted);
+                if self.tick % 3 == 0 {
+                    let pname = world.meta.provinces[tpid].name.clone();
+                    let pfa = world.meta.provinces[tpid].fa.clone();
+                    self.push_event("strategic_bombing", &format!("بمباران راهبردی {pfa}."), &format!("Strategic bombing of {pname}."), Some(target), Some(u.owner), 3);
+                }
+            } else if mission == "sead" {
+                if !intercepted {
+                    let p = &mut self.provinces[tpid];
+                    let before = p.airdefense;
+                    p.airdefense = p.airdefense.saturating_sub(2);
+                    if before > 0 { dmg = 12.0; }
+                    p.defense = (p.defense - 3.0).max(0.0);
+                    p.supply = (p.supply - 8.0).max(0.0);
+                } else {
+                    dmg = 2.0;
+                    if let Some(um) = self.units.get_mut(&id) { um.strength = (um.strength - 6.0).max(5.0); }
+                }
+                self.add_strike(target, u.owner, "sead", dmg, intercepted);
+                if self.tick % 3 == 0 {
+                    let pname = world.meta.provinces[tpid].name.clone();
+                    let pfa = world.meta.provinces[tpid].fa.clone();
+                    self.push_event("air_sead", &format!("سرکوب پدافند {pfa}."), &format!("SEAD over {pname}."), Some(target), Some(u.owner), 2);
                 }
             } else if mission == "superiority" {
-                let enemy_team = self.team(ctrl);
                 let mut targets: Vec<u64> = self.units.values()
                     .filter(|e| e.kind.is_air() && e.location == target && enemy_team.contains(&e.owner) && e.owner != u.owner)
                     .map(|e| e.id).collect();
                 targets.sort_unstable();
                 if targets.is_empty() {
-                    // Air superiority over empty sky still suppresses AA for the map.
                     if self.provinces[tpid].airdefense > 0 && !intercepted {
                         self.provinces[tpid].airdefense = self.provinces[tpid].airdefense.saturating_sub(1);
                         dmg = 2.0;
@@ -1317,7 +1365,7 @@ impl GameState {
         // Group attacking units by target province.
         let mut attack_groups: HashMap<Pid, Vec<u64>> = HashMap::new();
         for u in self.units.values() {
-            if u.state == UnitState::Attacking && matches!(u.kind, UnitKind::Infantry | UnitKind::Armor | UnitKind::Artillery) {
+            if u.state == UnitState::Attacking && matches!(u.kind, UnitKind::Infantry | UnitKind::Armor | UnitKind::Artillery | UnitKind::Special) {
                 if let Some(t) = u.target {
                     if u.location == t && u.route_idx + 1 >= u.route.len() {
                         attack_groups.entry(t).or_default().push(u.id);
@@ -1355,7 +1403,7 @@ impl GameState {
             let defender_team = self.team(controller);
             let mut defender_ids: Vec<u64> = self.units.values()
                 .filter(|u| u.location == pid && defender_team.contains(&u.owner) && u.state != UnitState::Attacking
-                    && matches!(u.kind, UnitKind::Infantry | UnitKind::Armor | UnitKind::Artillery))
+                    && matches!(u.kind, UnitKind::Infantry | UnitKind::Armor | UnitKind::Artillery | UnitKind::Special))
                 .map(|u| u.id).collect();
             defender_ids.sort_unstable();
             let attacker_power: f32 = attacker_ids.iter().filter_map(|id| self.units.get(id)).map(|u| {
@@ -1413,6 +1461,7 @@ impl GameState {
                             if let Some(u) = self.units.get_mut(id) {
                                 u.state = UnitState::Defending; u.target = None;
                                 u.route.clear(); u.route_idx = 0; u.progress = 0.0;
+                                u.mission = None;
                                 u.xp = (u.xp + 12.0).min(100.0);
                             }
                         }
@@ -2318,6 +2367,7 @@ impl GameState {
                     UnitKind::Infantry => "recruit_infantry", UnitKind::Armor => "recruit_armor",
                     UnitKind::Artillery => "recruit_artillery", UnitKind::Air => "recruit_air",
                     UnitKind::Navy => "recruit_navy", UnitKind::Missile => "recruit_missile",
+                    UnitKind::Special => "recruit_special",
                 };
                 let ticks = kind.recruit_ticks();
                 let id = self.next_queue_id; self.next_queue_id += 1;
@@ -2625,6 +2675,94 @@ impl GameState {
                     _ => Err("invalid_plan_action".into()),
                 }
             }
+            Order::CovertOp { unit_id, target, mission } => {
+                if target as usize >= nprov { return Err("no_such_province".into()); }
+                if !matches!(mission.as_str(), "recon" | "sabotage" | "unrest") { return Err("invalid_mission".into()); }
+                let (from, is_special, supply) = {
+                    let u = self.units.get(&unit_id).ok_or("no_such_unit")?;
+                    if u.owner != actor { return Err("not_your_unit".into()); }
+                    (u.location as usize, u.kind.is_special(), u.supply)
+                };
+                if !is_special { return Err("not_special".into()); }
+                if supply < 20.0 { return Err("unit_tired".into()); }
+                let ctrl = self.provinces[target as usize].controller;
+                if ctrl == actor { return Err("friendly_target".into()); }
+                if mission != "recon" && !self.at_war(actor, ctrl) { return Err("not_at_war".into()); }
+                let pa = &world.meta.provinces[from];
+                let pb = &world.meta.provinces[target as usize];
+                if haversine((pa.lon, pa.lat), (pb.lon, pb.lat)) > 2600.0 { return Err("out_of_range".into()); }
+                let cost = if mission == "recon" { 80.0 } else { 180.0 };
+                if self.countries[aidx].money < cost { return Err("insufficient_money".into()); }
+                self.countries[aidx].money = (self.countries[aidx].money - cost).max(0.0);
+                if let Some(u) = self.units.get_mut(&unit_id) {
+                    u.supply = (u.supply - 15.0).max(0.0);
+                    u.xp = (u.xp + 5.0).min(100.0);
+                }
+                let tpid = target as usize;
+                let tfa = world.meta.countries.get(ctrl as usize).map(|c| c.fa.clone()).unwrap_or_default();
+                let ten = world.meta.countries.get(ctrl as usize).map(|c| c.name.clone()).unwrap_or_default();
+                let id = self.next_intel_id.max(1); self.next_intel_id = id + 1;
+                let (fa, en) = match mission.as_str() {
+                    "recon" => {
+                        let nprov = world.country_provinces(ctrl as usize).iter().filter(|&&p| self.provinces[p].controller == ctrl).count();
+                        (format!("نیروی ویژه از {tfa}: {nprov} استان."), format!("Special recon on {ten}: {nprov} provinces."))
+                    }
+                    "sabotage" => {
+                        let p = &mut self.provinces[tpid];
+                        p.industry = (p.industry * 0.5).max(0.0);
+                        p.defense = (p.defense * 0.6).max(0.0);
+                        p.supply = (p.supply - 30.0).max(0.0);
+                        self.add_strike(target, actor, "sabotage", 15.0, false);
+                        let pfa = world.meta.provinces[tpid].fa.clone();
+                        (format!("خرابکاری ویژه در {pfa}."), format!("Special sabotage in {}", world.meta.provinces[tpid].name))
+                    }
+                    _ => {
+                        let p = &mut self.provinces[tpid];
+                        p.resistance = (p.resistance + 25.0).min(100.0);
+                        p.control = (p.control - 15.0).max(0.0);
+                        let pfa = world.meta.provinces[tpid].fa.clone();
+                        (format!("ناآرامی در {pfa}."), format!("Unrest fomented in {}", world.meta.provinces[tpid].name))
+                    }
+                };
+                self.intel_reports.push(IntelReport { id, tick: self.tick, owner: actor, target: ctrl, mission: format!("special_{mission}"), target_pid: Some(target), text_fa: fa.clone(), text_en: en.clone() });
+                if self.intel_reports.len() > 120 { let cut = self.intel_reports.len() - 120; self.intel_reports.drain(0..cut); }
+                self.push_event("covert_op", &fa, &en, Some(target), Some(actor), 2);
+                Ok(format!("covert:{mission}"))
+            }
+            Order::AmphibiousAssault { unit_id, target } => {
+                if target as usize >= nprov { return Err("no_such_province".into()); }
+                let (from, is_ground) = {
+                    let u = self.units.get(&unit_id).ok_or("no_such_unit")?;
+                    if u.owner != actor { return Err("not_your_unit".into()); }
+                    (u.location as usize, u.kind.is_ground())
+                };
+                if !is_ground { return Err("not_ground_unit".into()); }
+                let from_port = world.meta.provinces[from].port > 0 || !world.port_zones[from].is_empty();
+                let to_port = world.meta.provinces[target as usize].port > 0 || !world.port_zones[target as usize].is_empty();
+                if !from_port || !to_port { return Err("need_port".into()); }
+                let ctrl = self.provinces[target as usize].controller;
+                if self.team(actor).contains(&ctrl) { return Err("friendly_target".into()); }
+                if !self.at_war(actor, ctrl) { return Err("not_at_war".into()); }
+                let (path, km) = world.find_path(false, from, target as usize).ok_or("no_path")?;
+                if path.len() < 2 { return Err("no_path".into()); }
+                ensure(path.first() == Some(&from) && path.last() == Some(&(target as usize)), "path_invalid")?;
+                let u = self.units.get_mut(&unit_id).unwrap();
+                u.route = path.into_iter().map(|p| p as Pid).collect();
+                u.route_idx = 0; u.progress = 0.0;
+                u.state = UnitState::Attacking;
+                u.target = Some(target);
+                u.mission = Some("amphibious".to_string());
+                u.strength = (u.strength * 0.92).max(10.0);
+                u.morale = (u.morale * 0.90).max(10.0);
+                u.supply = (u.supply - 20.0).max(0.0);
+                let pfa = world.meta.provinces[target as usize].fa.clone();
+                let pname = world.meta.provinces[target as usize].name.clone();
+                self.push_event("amphibious_assault",
+                    &format!("پیاده‌سازی در {pfa}."),
+                    &format!("Amphibious landing at {pname}."),
+                    Some(target), Some(actor), 3);
+                Ok(format!("amphibious:{}km", km.round()))
+            }
             Order::SetWarEconomy { enabled } => {
                 let at_war = self.wars.iter().any(|&(a, b)| a == actor || b == actor);
                 if enabled && !at_war { return Err("not_at_war".into()); }
@@ -2858,7 +2996,7 @@ impl GameState {
                 Ok(format!("research:{branch}"))
             }
             Order::AirMission { unit_id, target, kind } => {
-                if !matches!(kind.as_str(), "superiority" | "bombing") { return Err("invalid_mission".into()); }
+                if !matches!(kind.as_str(), "superiority" | "bombing" | "sead" | "strategic") { return Err("invalid_mission".into()); }
                 if target as usize >= nprov { return Err("no_such_province".into()); }
                 let (from, is_air) = {
                     let u = self.units.get(&unit_id).ok_or("no_such_unit")?;
@@ -4283,9 +4421,109 @@ mod tests {
         assert!(vu.units.iter().all(|u| u.owner != iran || u.general.is_empty()), "enemy general hidden by fog");
     }
 
+    #[test]
+    fn special_forces_and_covert_operations() {
+        let w = world();
+        let mut st = initialize_game(&w, "season", 1.0, 1401, &test_picks());
+        let iran = w.country_by_code["IRN"] as Cid;
+        let irq = w.country_by_code["IRQ"] as Cid;
+        let sf = st.units.values().find(|u| u.owner == iran && u.kind.is_special()).expect("tier1 starts with special forces").id;
+        st.countries[iran as usize].money = 2000.0;
+        assert!(st.apply_order(w, iran, Order::DeclareWar { target_country: irq }).is_ok());
+        let target = w.country_provinces(irq as usize)[0] as Pid;
+        let xp0 = st.units[&sf].xp;
+        let r = st.apply_order(w, iran, Order::CovertOp { unit_id: sf, target, mission: "recon".into() });
+        assert!(r.is_ok(), "{r:?}");
+        assert!(st.intel_reports.iter().any(|r| r.owner == iran && r.mission == "special_recon"));
+        assert!(st.units[&sf].xp > xp0 && st.units[&sf].supply < 100.0);
+        let ind0 = st.provinces[target as usize].industry;
+        let def0 = st.provinces[target as usize].defense;
+        let r = st.apply_order(w, iran, Order::CovertOp { unit_id: sf, target, mission: "sabotage".into() });
+        assert!(r.is_ok(), "{r:?}");
+        assert!(st.provinces[target as usize].industry < ind0 && st.provinces[target as usize].defense < def0);
+        assert!(st.strikes.iter().any(|s| s.kind == "sabotage" && s.pid == target));
+        let res0 = st.provinces[target as usize].resistance;
+        let r = st.apply_order(w, iran, Order::CovertOp { unit_id: sf, target, mission: "unrest".into() });
+        assert!(r.is_ok(), "{r:?}");
+        assert!(st.provinces[target as usize].resistance > res0);
+        assert!(st.apply_order(w, iran, Order::CovertOp { unit_id: sf, target, mission: "nope".into() }).is_err());
+        let grunt = *st_units_ground(&st, iran).first().unwrap();
+        assert!(st.apply_order(w, iran, Order::CovertOp { unit_id: grunt, target, mission: "recon".into() }).is_err());
+        let usa = w.country_by_code["USA"] as Cid;
+        let far = w.meta.countries[usa as usize].capital.unwrap() as Pid;
+        assert!(st.apply_order(w, iran, Order::CovertOp { unit_id: sf, target: far, mission: "recon".into() }).is_err(), "range limit");
+        for c in &st.countries { assert!(c.money >= 0.0 && c.oil >= 0.0 && c.food >= 0.0 && c.manpower >= 0.0); }
+    }
+
+    #[test]
+    fn amphibious_landing_from_port_to_enemy_coast() {
+        let w = world();
+        let mut st = initialize_game(&w, "season", 1.0, 1402, &test_picks());
+        let iran = w.country_by_code["IRN"] as Cid;
+        let iran_coast = w.country_provinces(iran as usize).iter().copied()
+            .find(|&p| !w.port_zones[p].is_empty()).expect("Iranian port");
+        let kwt = w.country_by_code["KWT"] as Cid;
+        let target = w.country_provinces(kwt as usize).iter().copied()
+            .find(|&p| !w.port_zones[p].is_empty() && w.find_path(false, iran_coast, p).is_some()).expect("reachable enemy port");
+        let uid = st.spawn_unit(iran, UnitKind::Infantry, iran_coast as Pid, 100.0);
+        assert!(st.apply_order(w, iran, Order::DeclareWar { target_country: kwt }).is_ok());
+        let r = st.apply_order(w, iran, Order::AmphibiousAssault { unit_id: uid, target: target as Pid });
+        assert!(r.is_ok(), "{r:?}");
+        let u = &st.units[&uid];
+        assert_eq!(u.mission.as_deref(), Some("amphibious"));
+        assert_eq!(u.state, UnitState::Attacking);
+        assert_eq!(u.route.first().copied(), Some(iran_coast as Pid));
+        assert_eq!(u.route.last().copied(), Some(target as Pid));
+        assert!(u.strength <= 92.1 && u.morale <= 90.1 && u.supply <= 80.1, "landing penalty applied");
+        // Landlocked target rejected.
+        let land = (0..w.meta.provinces.len()).find(|&p| w.port_zones[p].is_empty() && w.meta.provinces[p].port == 0).unwrap();
+        assert!(st.apply_order(w, iran, Order::AmphibiousAssault { unit_id: uid, target: land as Pid }).is_err());
+        // Navy is not a landing ground unit.
+        let navy = st.spawn_unit(iran, UnitKind::Navy, iran_coast as Pid, 100.0);
+        assert!(st.apply_order(w, iran, Order::AmphibiousAssault { unit_id: navy, target: target as Pid }).is_err());
+        // Moves along the real graph, never teleporting.
+        let before = st.units[&uid].location;
+        st.tick_movement(&w);
+        let after = st.units[&uid].location;
+        if before != after {
+            let pa = &w.meta.provinces[before as usize]; let pb = &w.meta.provinces[after as usize];
+            assert!(haversine((pa.lon, pa.lat), (pb.lon, pb.lat)) <= 1600.0);
+        }
+    }
+
+    #[test]
+    fn deep_air_sead_and_strategic_bombing() {
+        let w = world();
+        let mut st = initialize_game(&w, "season", 1.0, 1403, &test_picks());
+        let iran = w.country_by_code["IRN"] as Cid;
+        let irq = w.country_by_code["IRQ"] as Cid;
+        assert!(st.apply_order(w, iran, Order::DeclareWar { target_country: irq }).is_ok());
+        let air = st.units.values().filter(|u| u.owner == iran && u.kind.is_air()).map(|u| u.id).min().unwrap();
+        let from = st.units[&air].location as usize;
+        let target = (0..w.meta.provinces.len()).find(|&p| st.provinces[p].controller == irq && w.find_path(true, from, p).is_some()).unwrap();
+        st.provinces[target].airdefense = 4; st.provinces[target].defense = 10.0; st.provinces[target].industry = 20.0;
+        st.provinces[target].factory = 2; st.provinces[target].refinery = 2; st.provinces[target].supply = 80.0;
+        let r = st.apply_order(w, iran, Order::AirMission { unit_id: air, target: target as Pid, kind: "sead".into() });
+        assert!(r.is_ok(), "{r:?}");
+        for _ in 0..80 { st.tick(&w); if st.units[&air].location == target as Pid { break; } }
+        assert_eq!(st.units[&air].location, target as Pid, "air wing reaches target");
+        for _ in 0..15 { st.tick(&w); }
+        assert!(st.provinces[target].airdefense < 4, "SEAD suppresses air defense");
+        assert!(st.strikes.iter().any(|s| s.kind == "sead" && s.pid == target as Pid));
+        st.provinces[target].airdefense = 0; st.provinces[target].defense = 0.0; st.provinces[target].industry = 20.0;
+        st.provinces[target].factory = 2; st.provinces[target].refinery = 2; st.provinces[target].supply = 80.0;
+        let r = st.apply_order(w, iran, Order::AirMission { unit_id: air, target: target as Pid, kind: "strategic".into() });
+        assert!(r.is_ok(), "{r:?}");
+        for _ in 0..6 { st.tick(&w); if st.strikes.iter().any(|s| s.kind == "strategic") { break; } }
+        assert!(st.provinces[target].industry < 20.0, "strategic bombing damages industry");
+        assert!(st.provinces[target].factory < 2 || st.provinces[target].refinery < 2, "strategic bombing hits buildings");
+        assert!(st.strikes.iter().any(|s| s.kind == "strategic" && s.pid == target as Pid));
+        assert!(st.apply_order(w, iran, Order::AirMission { unit_id: air, target: target as Pid, kind: "nope".into() }).is_err());
+    }
+
         proptest! {
         #[test]
-        fn random_orders_never_crash_or_negative(seed in any::<u64>(), ops in prop::collection::vec(0u8..43, 1..40)) {
+        fn random_orders_never_crash_or_negative(seed in any::<u64>(), ops in prop::collection::vec(0u8..48, 1..40)) {
             let w = world();
             let picks = test_picks();
             let mut st = initialize_game(w, "quick", 1.0, seed, &picks);
@@ -4296,7 +4534,7 @@ mod tests {
                 let unit_ids: Vec<u64> = st.units.values().filter(|u| u.owner == iran).map(|u| u.id).collect();
                 let uid = unit_ids.get(i % unit_ids.len().max(1)).copied().unwrap_or(1);
                 let seed_pid = ((seed.wrapping_add(i as u64 * 7919)) % nprov as u64) as u32;
-                let order = match op % 43 {
+                let order = match op % 48 {
                     0 => Order::Move { unit_id: uid, target: seed_pid },
                     1 => Order::Attack { unit_id: uid, target: seed_pid },
                     2 => Order::Defend { unit_id: uid },
@@ -4339,6 +4577,11 @@ mod tests {
                     40 => Order::AssignGeneral { army_id: 1, name: "Gen".into() },
                     41 => Order::AssignGeneral { army_id: 1, name: "".into() },
                     42 => Order::AssignGeneral { army_id: 9999, name: "Nobody".into() },
+                    43 => Order::CovertOp { unit_id: uid, target: seed_pid, mission: "recon".into() },
+                    44 => Order::CovertOp { unit_id: uid, target: seed_pid, mission: "sabotage".into() },
+                    45 => Order::AmphibiousAssault { unit_id: uid, target: seed_pid },
+                    46 => Order::AirMission { unit_id: uid, target: seed_pid, kind: "sead".into() },
+                    47 => Order::AirMission { unit_id: uid, target: seed_pid, kind: "strategic".into() },
                     _ => Order::DeclareWar { target_country: other },
                 };
                 let _ = st.apply_order(w, iran, order);
