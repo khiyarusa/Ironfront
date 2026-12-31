@@ -596,6 +596,33 @@ await page.click('[data-testid=layers-toggle]');
   await page.locator('.modal-close').click();
 }
 
+// ---- Stage 11: tutorial, profile/medals/history, coalitions ----
+{
+  const prof = await api('/api/world/profile', { token: gA.data.token });
+  ok('profile API returns stats/medals/history', prof.status === 200 && typeof prof.data.username === 'string' && Array.isArray(prof.data.medals) && Array.isArray(prof.data.season_history) && typeof prof.data.rank === 'number' && 'coalition' in prof.data);
+  ok('coalitions field on wire', Array.isArray((await api('/api/world/snapshot', { token: gA.data.token })).data.view.coalitions));
+  const tutVisible = await page.locator('[data-testid=tutorial-hint]').isVisible().catch(() => false);
+  const hadTut = await page.evaluate(() => localStorage.getItem('ironfront_tutorial_done'));
+  if (tutVisible) {
+    const t0 = await page.locator('[data-testid=tutorial-hint]').innerText();
+    await page.click('[data-testid=tutorial-next]');
+    await page.waitForTimeout(150);
+    const t1 = await page.locator('[data-testid=tutorial-hint]').innerText();
+    ok('tutorial advances step', t0 !== t1);
+    await page.click('[data-testid=tutorial-skip]');
+    await page.waitForTimeout(150);
+    ok('tutorial skips and hides', (await page.locator('[data-testid=tutorial-hint]').count()) === 0);
+  } else {
+    ok('tutorial was already dismissed in this context', hadTut === '1');
+    ok('tutorial dismiss stored', hadTut === '1');
+  }
+  await page.click('[data-testid=profile-toggle]');
+  await page.waitForSelector('[data-testid=profile-panel]', { timeout: 5000 });
+  await page.waitForFunction(() => !!document.querySelector('[data-testid=medals-list]'), null, { timeout: 5000 }).catch(() => {});
+  ok('profile panel shows stats/medals/history sections', (await page.locator('[data-testid=profile-panel] .profile-stats').count()) === 1 && (await page.locator('[data-testid=medals-list]').count()) === 1);
+  await page.click('[data-testid=profile-toggle]');
+}
+
 ok('no page errors', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));
 
 await browser.close();

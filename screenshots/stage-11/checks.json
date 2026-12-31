@@ -1,0 +1,36 @@
+{
+  "iran": 92,
+  "profile": {
+    "username": "Stage11_1w8mv",
+    "rank": 24,
+    "score": 271.01,
+    "medals": [],
+    "season_history": [],
+    "coalition": null
+  },
+  "seen-desktop-fa": {
+    "tutorial": true,
+    "tutorialText": "استانت را بزن، بعد «ساخت» را بزن.",
+    "profilePanel": true,
+    "medalsList": true
+  },
+  "seen-desktop-en": {
+    "tutorial": true,
+    "tutorialText": "Tap your province, then Build.",
+    "profilePanel": true,
+    "medalsList": true
+  },
+  "seen-mobile-fa": {
+    "tutorial": true,
+    "tutorialText": "استانت را بزن، بعد «ساخت» را بزن.",
+    "profilePanel": false,
+    "medalsList": false
+  },
+  "seen-mobile-en": {
+    "tutorial": true,
+    "tutorialText": "Tap your province, then Build.",
+    "profilePanel": false,
+    "medalsList": false
+  },
+  "errors": []
+}
