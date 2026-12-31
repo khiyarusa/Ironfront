@@ -501,3 +501,9 @@ body { overscroll-behavior: none; }
 .a11y-row .small-btn.active { color: #ffe8be; border-color: rgba(255,205,110,.5); background: rgba(255,205,110,.10); }
 .cb-mode { --gold: #ffd400; --danger: #ff6f61; }
 .reduce-motion *, .reduce-motion *::before, .reduce-motion *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
+
+/* ---------- v1.0.0 final polish ---------- */
+.brand-mark svg { filter: drop-shadow(0 2px 8px rgba(255, 206, 110, .28)); }
+.top-resources .res { transition: transform .14s ease, border-color .16s ease, background .16s ease; }
+.top-resources .res:hover { transform: translateY(-1px); border-color: rgba(255, 220, 150, .35); }
+.modal { box-shadow: 0 24px 70px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 220, 150, .08); }

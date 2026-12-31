@@ -1,6 +1,7 @@
 // End-to-end contracts for the single shared world: API, WS, fog, UI fa/en, mobile sheet.
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { chromium } from '../client/node_modules/playwright/index.mjs';
 
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:8080';
@@ -900,6 +901,29 @@ await page.click('[data-testid=layers-toggle]');
   const root18 = pathResolveRoot();
   ok('deployment files present (service, env example, logrotate, healthcheck, backup)', ['deploy/ironfront.service', 'deploy/ironfront.env.example', 'deploy/logrotate-ironfront', 'scripts/healthcheck.sh', 'scripts/backup.sh'].every((f) => fs.existsSync(root18 + '/' + f)));
   ok('beta runbook + provenance docs present', fs.existsSync(root18 + '/docs/18-beta-runbook.md') && fs.existsSync(root18 + '/data/PROVENANCE.md') && fs.existsSync(root18 + '/data/BORDERS.md'));
+}
+
+// ---- Stage 19: v1.0.0 release packaging, checksums, version, unsigned honesty ----
+{
+  const root19 = pathResolveRoot();
+  const reqFiles = ['release/VERSION', 'release/RELEASE-NOTES.md', 'release/UNSIGNED.md', 'release/SHA256SUMS', 'release/ironfront-server-v1.0.0-linux-x64', 'release/ironfront-client-v1.0.0.tar.gz', 'docs/19-beta-feedback.md'];
+  ok('release artifacts + beta feedback present', reqFiles.every((f) => fs.existsSync(root19 + '/' + f)));
+  ok('release version is 1.0.0', fs.readFileSync(root19 + '/release/VERSION', 'utf8').trim() === '1.0.0');
+  const sums = fs.readFileSync(root19 + '/release/SHA256SUMS', 'utf8').trim().split('\n').filter(Boolean);
+  const sumsOk = sums.length >= 4 && sums.every((line) => {
+    const m = line.match(/^([0-9a-f]{64})  (.+)$/);
+    if (!m) return false;
+    const f = root19 + '/' + m[2];
+    if (!fs.existsSync(f)) return false;
+    return crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex') === m[1];
+  });
+  ok('SHA256SUMS verify release artifacts', sumsOk, `lines=${sums.length}`);
+  const unsigned = fs.readFileSync(root19 + '/release/UNSIGNED.md', 'utf8');
+  ok('unsigned honesty documented', /not code-signed/i.test(unsigned) && /sha256/i.test(unsigned));
+  await page.click('.about-btn');
+  await page.waitForSelector('.about-stats', { timeout: 3000 });
+  ok('about modal shows v1.0.0', (await page.locator('.modal').innerText()).includes('v1.0.0'));
+  await page.locator('.modal-close').click();
 }
 
 ok('no page errors', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));

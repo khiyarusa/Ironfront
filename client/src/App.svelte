@@ -18,6 +18,7 @@
   let ready = false;
   let toast = '';
   let toastTimer: any = null;
+  const APP_VERSION = '1.0.0';
 
   // account
   let user: User | null = null;
@@ -1423,7 +1424,7 @@
         <button class="close-btn modal-close" on:click={() => (showAbout = false)} aria-label={tr('close')}>×</button>
         <h2>{tr('about')}</h2>
         <p>{tr('attribution')}</p>
-        <p class="small muted">{tr('creator')}</p>
+        <p class="small muted">{tr('creator')} · v{APP_VERSION}</p>
         <div class="a11y-row">
           <button class="small-btn" class:active={colorBlind} on:click={toggleColorBlind} data-testid="colorblind-toggle">{tr('colorBlind')}: {colorBlind ? tr('on') : tr('off')}</button>
           <button class="small-btn" class:active={reduceMotionUI} on:click={toggleReducedMotion} data-testid="reduced-motion-toggle">{tr('reducedMotion')}: {reduceMotionUI ? tr('on') : tr('off')}</button>

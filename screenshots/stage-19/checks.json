@@ -1,0 +1,67 @@
+{
+  "version": "1.0.0",
+  "release": {
+    "files": [
+      "BUILD-INFO.json",
+      "RELEASE-NOTES.md",
+      "SHA256SUMS",
+      "UNSIGNED.md",
+      "VERSION",
+      "ironfront-client-v1.0.0.tar.gz",
+      "ironfront-server-v1.0.0-linux-x64"
+    ],
+    "sumsOk": true,
+    "signed": false
+  },
+  "world": {
+    "frontlines": 1,
+    "plans": 1,
+    "chat": 1,
+    "countries": 258,
+    "provinces": 4596
+  },
+  "plan": [
+    {
+      "id": 1,
+      "kind": "offensive",
+      "state": "planning"
+    }
+  ],
+  "noTurnState": true,
+  "beta": {
+    "seasons": 4,
+    "ticks": 120,
+    "tier_wins": [
+      0,
+      4,
+      0,
+      0,
+      0,
+      0
+    ],
+    "avg_wars": 8,
+    "avg_top_score": 3633.06,
+    "determinism_hash": "fa91ccc77fff87c07de3ab2c4123739f4a305f57e13e1c5c0b056b375e41c80e"
+  },
+  "seen-desktop-fa": {
+    "fronts": 1,
+    "plans": 1,
+    "versionMarker": "1.0.0"
+  },
+  "seen-desktop-en": {
+    "fronts": 1,
+    "plans": 1,
+    "versionMarker": "1.0.0"
+  },
+  "seen-mobile-fa": {
+    "fronts": 1,
+    "plans": 0,
+    "versionMarker": "1.0.0"
+  },
+  "seen-mobile-en": {
+    "fronts": 1,
+    "plans": 0,
+    "versionMarker": "1.0.0"
+  },
+  "errors": []
+}
