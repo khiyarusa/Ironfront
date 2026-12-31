@@ -72,7 +72,7 @@ jobs:
 
       - name: Start authoritative server on MySQL
         run: |
-          mysql -h127.0.0.1 -P3306 -uroot -proot -e "DROP DATABASE IF EXISTS ironfront_e2e; CREATE DATABASE ironfront_e2e CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+          mysql --skip-ssl -h127.0.0.1 -P3306 -uroot -proot -e "DROP DATABASE IF EXISTS ironfront_e2e; CREATE DATABASE ironfront_e2e CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
           IRONFRONT_DB_URL="mysql://root:root@127.0.0.1:3306/ironfront_e2e" PORT=8080 BIND=127.0.0.1 IRONFRONT_TICK_MS=2400 \
             IRONFRONT_BACKUP_FIRST_SECS=3600 IRONFRONT_GUEST_RELEASE_HOURS=0 \
             nohup server/target/release/ironfront-server > /tmp/ironfront-ci-server.log 2>&1 &

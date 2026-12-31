@@ -32,7 +32,7 @@ const dst = parseUrl(TRANSFER_URL);
 const mysqlEnv = (cfg) => ({ ...process.env, MYSQL_PWD: cfg.pass });
 function mysql(cfg, args, input) {
   const res = spawnSync('mysql', [
-    `--host=${cfg.host}`, `--port=${cfg.port}`, `--user=${cfg.user}`,
+    '--skip-ssl', `--host=${cfg.host}`, `--port=${cfg.port}`, `--user=${cfg.user}`,
     '--default-character-set=utf8mb4', ...args,
   ], { env: mysqlEnv(cfg), input, encoding: 'utf8' });
   if (res.status !== 0) throw new Error(`mysql failed: ${res.stderr}`);
@@ -180,7 +180,7 @@ try {
 
   // Transfer the database to a second instance with standard mysqldump/mysql clients.
   const dumpRes = spawnSync('mysqldump', [
-    `--host=${src.host}`, `--port=${src.port}`, `--user=${src.user}`,
+    '--skip-ssl', `--host=${src.host}`, `--port=${src.port}`, `--user=${src.user}`,
     '--single-transaction', '--skip-lock-tables', '--no-tablespaces',
     '--default-character-set=utf8mb4', src.db,
   ], { env: mysqlEnv(src), encoding: 'utf8', maxBuffer: 128 * 1024 * 1024 });
