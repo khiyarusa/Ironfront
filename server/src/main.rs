@@ -594,6 +594,40 @@ async fn admin_moderate(State(state): State<Arc<AppState>>, headers: HeaderMap, 
         "ban" => { if name.is_empty() { return Err(err(StatusCode::BAD_REQUEST, "username_required")); } state.moderation.lock().unwrap().banned.insert(name.clone()); state.moderation.lock().unwrap().muted.remove(&name); }
         "unban" => { state.moderation.lock().unwrap().banned.remove(&name); }
         "clear_anomalies" => { let mut g = state.game.lock().unwrap(); g.state.anomalies.clear(); }
+        "release_country" => {
+            if name.is_empty() { return Err(err(StatusCode::BAD_REQUEST, "username_required")); }
+            let (cids, snap) = {
+                let mut g = state.game.lock().unwrap();
+                let cids: Vec<usize> = g.state.countries.iter().enumerate()
+                    .filter(|(_, c)| c.username.as_deref() == Some(name.as_str()) || c.user_id.as_deref() == Some(name.as_str()))
+                    .map(|(i, _)| i).collect();
+                for &ci in &cids {
+                    let c = &mut g.state.countries[ci];
+                    c.user_id = None;
+                    c.username = None;
+                    c.is_ai = true;
+                    c.ai_personality = "defensive".to_string();
+                }
+                if !cids.is_empty() {
+                    g.state.push_event(
+                        "admin_release",
+                        &format!("{name} آزاد شد."),
+                        &format!("{name} released."),
+                        None,
+                        cids.first().copied().map(|i| i as Cid),
+                        1,
+                    );
+                    g.last_persist = Instant::now();
+                }
+                (cids, g.state.clone())
+            };
+            if cids.is_empty() { return Err(err(StatusCode::NOT_FOUND, "no_country")); }
+            {
+                let db = state.db.lock().unwrap();
+                persist_world(&db, &snap);
+            }
+            return Ok(Json(json!({"ok": true, "action": "release_country", "countries": cids})));
+        }
         "end_season" => { let mut g = state.game.lock().unwrap(); g.state.end_game(); g.last_persist = Instant::now(); }
         "broadcast" => {
             let text = b.text.unwrap_or_default().trim().to_string();
