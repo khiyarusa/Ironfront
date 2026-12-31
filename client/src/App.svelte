@@ -4,7 +4,7 @@
   import { loadWorldBase, loadWorldDetail } from './lib/world';
   import { t, fmtNum, countryName, flagEmoji, errorText } from './lib/i18n';
   import {
-    getToken, setToken, apiMe, apiRegister, apiLogin, apiPickCountry,
+    getToken, setToken, apiMe, apiRegister, apiLogin, apiGuest, apiPickCountry,
     GameSocket, applyDelta, searchWorld, apiProfile, apiReplay, type SearchEntry,
   } from './lib/api';
   import type { Lang, WorldData, PlayerView, User, Order, UnitView } from './lib/types';
@@ -23,9 +23,10 @@
   // account
   let user: User | null = null;
   let showAuth = false;
-  let authMode: 'login' | 'register' = 'login';
+  let authMode: 'login' | 'register' | 'guest' = 'login';
   let authName = '';
   let authPass = '';
+  let authGuestName = '';
   let authError = '';
   let authBusy = false;
 
@@ -250,9 +251,13 @@
       }).catch(() => {});
     }
     if (getToken()) {
-      apiMe().then((u) => { user = u; reconnectSocket(); }).catch(() => { setToken(null); });
+      apiMe()
+        .then((u) => { user = u; })
+        .catch(() => { setToken(null); user = null; })
+        .finally(() => { connectSocket(); });
+    } else {
+      connectSocket();
     }
-    connectSocket();
     (async () => {
       try {
         progress = 0; progressKey = 'loadingWorld';
@@ -520,15 +525,17 @@
   }
 
   // ---- auth ----
-  function openAuth(mode: 'login' | 'register' = 'login') {
+  function openAuth(mode: 'login' | 'register' | 'guest' = 'login') {
     authMode = mode; authError = ''; showAuth = true;
   }
   async function submitAuth() {
     authError = ''; authBusy = true;
     try {
-      const res = authMode === 'register'
-        ? await apiRegister(authName.trim(), authPass)
-        : await apiLogin(authName.trim(), authPass);
+      const res = authMode === 'guest'
+        ? await apiGuest(authGuestName.trim())
+        : authMode === 'register'
+          ? await apiRegister(authName.trim(), authPass)
+          : await apiLogin(authName.trim(), authPass);
       setToken(res.token);
       user = res.user;
       showAuth = false;
@@ -806,6 +813,7 @@
         </button>
       {:else}
         <button class="login-btn" on:click={() => openAuth('login')} data-testid="auth-open">{tr('login')}</button>
+        <button class="login-btn guest-btn" on:click={() => openAuth('guest')} data-testid="guest-open">{tr('guest')}</button>
       {/if}
       <button class="icon-btn about-btn" on:click={() => (showAbout = true)} aria-label={tr('about')} title={tr('about')}>
         <svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 9v5M10 6.2v.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
@@ -1407,12 +1415,17 @@
         <div class="auth-tabs">
           <button class:active={authMode === 'login'} on:click={() => { authMode = 'login'; authError = ''; }}>{tr('login')}</button>
           <button class:active={authMode === 'register'} on:click={() => { authMode = 'register'; authError = ''; }}>{tr('register')}</button>
+          <button class:active={authMode === 'guest'} on:click={() => { authMode = 'guest'; authError = ''; }} data-testid="auth-tab-guest">{tr('guest')}</button>
         </div>
         {#if authError}<div class="form-error">{authError}</div>{/if}
-        <input type="text" placeholder={tr('namePh')} bind:value={authName} data-testid="auth-name" autocomplete="username" />
-        <input type="password" placeholder={tr('passPh')} bind:value={authPass} data-testid="auth-pass" autocomplete="current-password" on:keydown={(e) => { if (e.key === 'Enter') submitAuth(); }} />
+        {#if authMode === 'guest'}
+          <input type="text" placeholder={tr('guestNamePlaceholder')} bind:value={authGuestName} data-testid="guest-name" autocomplete="off" on:keydown={(e) => { if (e.key === 'Enter') submitAuth(); }} />
+        {:else}
+          <input type="text" placeholder={tr('namePh')} bind:value={authName} data-testid="auth-name" autocomplete="username" />
+          <input type="password" placeholder={tr('passPh')} bind:value={authPass} data-testid="auth-pass" autocomplete="current-password" on:keydown={(e) => { if (e.key === 'Enter') submitAuth(); }} />
+        {/if}
         <button class="primary big-btn" on:click={submitAuth} disabled={authBusy} data-testid="auth-submit">
-          {authMode === 'register' ? tr('register') : tr('login')}
+          {authMode === 'guest' ? tr('enterAsGuest') : authMode === 'register' ? tr('register') : tr('login')}
         </button>
       </div>
     </div>
