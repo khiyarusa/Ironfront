@@ -88,7 +88,7 @@ export interface CountryPublic {
   medals?: string[]; capitals_taken?: number; battles_won?: number; nukes?: number; war_economy?: boolean;
 }
 export interface UnitView {
-  id: number; owner: number; kind: 'infantry' | 'armor' | 'artillery' | 'air' | 'navy' | 'missile';
+  id: number; owner: number; kind: 'infantry' | 'armor' | 'artillery' | 'air' | 'navy' | 'missile' | 'special';
   strength: number; morale: number; supply: number; location: number; route: number[];
   route_idx: number; progress: number; state: string; target: number | null;
   stance: string; mission?: string | null; xp?: number; general?: string;
@@ -201,4 +201,6 @@ export type Order =
   | { type: 'nuclear'; action: string; target?: number | null }
   | { type: 'propose_treaty'; target_country: number; take: number[]; reparations?: number; demilitarized?: number[]; guarantees?: number[] }
   | { type: 'set_war_economy'; enabled: boolean }
-  | { type: 'assign_general'; army_id: number; name: string };
+  | { type: 'assign_general'; army_id: number; name: string }
+  | { type: 'covert_op'; unit_id: number; target: number; mission: string }
+  | { type: 'amphibious_assault'; unit_id: number; target: number };

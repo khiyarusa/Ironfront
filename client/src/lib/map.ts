@@ -1540,6 +1540,10 @@ export class MapRenderer {
       } else if (u.kind === 'missile') {
         ctx.beginPath();
         ctx.moveTo(x, y - 4.8); ctx.lineTo(x + 2.7, y - 0.6); ctx.lineTo(x + 1.7, y + 3.6); ctx.lineTo(x - 1.7, y + 3.6); ctx.lineTo(x - 2.7, y - 0.6); ctx.closePath(); ctx.fill();
+      } else if (u.kind === 'special') {
+        ctx.beginPath();
+        ctx.moveTo(x, y - 4.8); ctx.lineTo(x + 2.2, y - 0.4); ctx.lineTo(x + 0.9, y + 3.8); ctx.lineTo(x - 0.9, y + 3.8); ctx.lineTo(x - 2.2, y - 0.4); ctx.closePath(); ctx.fill();
+        ctx.fillRect(x - 4.2, y + 0.2, 2.2, 1.3);
       } else {
         ctx.beginPath(); ctx.moveTo(x, y - 4); ctx.lineTo(x + 3.8, y + 3); ctx.lineTo(x, y + 1.2); ctx.lineTo(x - 3.8, y + 3); ctx.closePath(); ctx.fill();
       }
@@ -1561,7 +1565,8 @@ export class MapRenderer {
         ctx.fillRect(x - 7, y + r + 5.2, 14 * Math.max(0, Math.min(1, u.supply / 100)), 1.7);
       }
       if (u.mission) {
-        const mc = u.mission === 'blockade' ? '#ff7a62' : u.mission === 'bombing' ? '#ffb054' : u.mission === 'superiority' ? '#7fe4ff' : '#6fe3c2';
+        const mc = u.mission === 'blockade' ? '#ff7a62' : u.mission === 'bombing' ? '#ffb054' : u.mission === 'superiority' ? '#7fe4ff'
+          : u.mission === 'amphibious' ? '#ffd166' : u.mission === 'sead' ? '#7cecda' : u.mission === 'strategic' ? '#ff6a58' : '#6fe3c2';
         ctx.strokeStyle = mc;
         ctx.lineWidth = 1.4;
         const mr = r + 4.6 + (this.reducedMotion ? 0 : 0.7 * Math.sin(tSec * 4 + u.id));
@@ -1890,8 +1895,10 @@ export class MapRenderer {
       if (!this.pointNearView(x, y)) continue;
       const k = Math.min(1, age / 10);
       const alpha = 0.85 * (1 - k);
-      const rgb = s.kind === 'nuclear' ? '255,236,150' : s.intercepted ? '255,214,120' : s.kind === 'missile' ? '255,104,72' : s.kind === 'naval' ? '102,190,255' : s.kind === 'sabotage' ? '198,132,255' : '255,164,84';
-      const r = s.kind === 'nuclear' ? 24 + 86 * k : 6 + 34 * k;
+      const rgb = s.kind === 'nuclear' ? '255,236,150' : s.intercepted ? '255,214,120' : s.kind === 'missile' ? '255,104,72'
+        : s.kind === 'naval' ? '102,190,255' : s.kind === 'sabotage' ? '198,132,255'
+        : s.kind === 'sead' ? '124,236,220' : s.kind === 'strategic' ? '255,96,72' : '255,164,84';
+      const r = s.kind === 'nuclear' ? 24 + 86 * k : s.kind === 'strategic' ? 10 + 48 * k : 6 + 34 * k;
       ctx.strokeStyle = `rgba(${rgb},${alpha})`;
       ctx.lineWidth = 2.2 * (1 - k * 0.5);
       ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();

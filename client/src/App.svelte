@@ -558,9 +558,9 @@
       selectedUnitId = null;
     }
   }
-  function airSuperiority() {
+  function airMission(kind: string) {
     if (!selectedUnit || !pendingProposal) return;
-    if (sendOrder({ type: 'air_mission', unit_id: selectedUnit.id, target: pendingProposal.to, kind: 'superiority' })) {
+    if (sendOrder({ type: 'air_mission', unit_id: selectedUnit.id, target: pendingProposal.to, kind })) {
       selectedUnitId = null;
     }
   }
@@ -1094,7 +1094,9 @@
                 {pendingProposal.kind === 'move' ? tr('moveHere') : selectedUnit.kind === 'missile' ? tr('missileStrike') : selectedUnit.kind === 'air' ? tr('bombing') : selectedUnit.kind === 'navy' ? tr('blockade') : tr('attackHere')}
               </button>
               {#if selectedUnit.kind === 'air' && pendingProposal.kind === 'attack'}
-                <button class="small-btn" on:click={airSuperiority} data-testid="superiority-btn">{tr('superiority')}</button>
+                <button class="small-btn" on:click={() => airMission('superiority')} data-testid="superiority-btn">{tr('superiority')}</button>
+                <button class="small-btn" on:click={() => airMission('sead')} data-testid="sead-btn">{tr('sead')}</button>
+                <button class="small-btn" on:click={() => airMission('strategic')} data-testid="strategic-btn">{tr('strategic')}</button>
               {/if}
               <button class="small-btn" on:click={schedulePending} data-testid="schedule-order">{tr('schedule')}</button>
               <button class="small-btn" on:click={() => (selectedUnitId = null)}>{tr('cancel')}</button>
