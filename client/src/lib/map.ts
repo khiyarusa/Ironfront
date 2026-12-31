@@ -89,6 +89,7 @@ export class MapRenderer {
   layers: Layers = { ...defaultLayers };
   showLabels = true;
   reducedMotion = false;
+  colorBlindMode = false;
 
   centerLon = 10;
   centerLat = 20;
@@ -171,8 +172,9 @@ export class MapRenderer {
     this.colorFill = new Array(n);
     this.colorLow = new Array(n);
     this.colorLine = new Array(n);
+    const CB = ['#0072B2', '#E69F00', '#009E73', '#CC79A7', '#56B4E9', '#D55E00', '#F0E442', '#8C8C8C'];
     for (let i = 0; i < n; i++) {
-      const c = w.meta.countries[i].color || '#3f7fbf';
+      const c = this.colorBlindMode ? CB[i % CB.length] : (w.meta.countries[i].color || '#3f7fbf');
       this.colorHex[i] = c;
       this.colorFill[i] = hexToRgba(c, 0.82);
       this.colorLow[i] = hexToRgba(c, 0.30);
@@ -183,6 +185,8 @@ export class MapRenderer {
   setLang(lang: Lang) { if (this.lang !== lang) { this.lang = lang; this.dirtyStatic(); } }
   setLayers(layers: Layers) { this.layers = layers; this.dirtyStatic(); }
   setShowLabels(v: boolean) { this.showLabels = v; this.dirtyStatic(); }
+  setColorBlind(v: boolean) { if (this.colorBlindMode !== v) { this.colorBlindMode = v; this.buildColors(); this.dirtyStatic(); } }
+  setReducedMotion(v: boolean) { this.reducedMotion = v; }
   setSelection(pid: number | null, unitId: number | null, pending: { from: number; to: number; kind: 'move' | 'attack' } | null) {
     if (this.selectedPid !== pid || this.selectedUnitId !== unitId || JSON.stringify(this.pendingOrder) !== JSON.stringify(pending)) {
       this.selectedPid = pid;

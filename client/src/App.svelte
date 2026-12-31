@@ -51,6 +51,9 @@
   let chatText = '';
   let chatChannel: 'world' | 'alliance' = 'world';
   let soundOn = false;
+  let colorBlind = false;
+  let reduceMotionUI = false;
+  let keyHandler: ((e: KeyboardEvent) => void) | null = null;
   let showProfile = false;
   let showReplay = false;
   let replayData: any = null;
@@ -207,6 +210,25 @@
     (window as any).__ironfrontMap = map;
     map.start();
     try { soundOn = localStorage.getItem('ironfront_sound') === '1'; } catch { /* ignore */ }
+    try { colorBlind = localStorage.getItem('ironfront_cb') === '1'; reduceMotionUI = localStorage.getItem('ironfront_rm') === '1'; } catch { /* ignore */ }
+    map.setColorBlind(colorBlind);
+    map.setReducedMotion(reduceMotionUI);
+    keyHandler = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName || '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (!map) return;
+      let handled = true;
+      if (e.key === 'ArrowLeft') map.panBy(60, 0);
+      else if (e.key === 'ArrowRight') map.panBy(-60, 0);
+      else if (e.key === 'ArrowUp') map.panBy(0, 60);
+      else if (e.key === 'ArrowDown') map.panBy(0, -60);
+      else if (e.key === '+' || e.key === '=') map.zoomBy(1.25);
+      else if (e.key === '-' || e.key === '_') map.zoomBy(0.8);
+      else if (e.key === '0') map.fitWorld(true);
+      else handled = false;
+      if (handled) e.preventDefault();
+    };
+    window.addEventListener('keydown', keyHandler);
     window.addEventListener('beforeinstallprompt', (e: any) => { e.preventDefault(); deferredPrompt = e; canInstall = true; });
     window.addEventListener('appinstalled', () => { canInstall = false; deferredPrompt = null; showToast(tr('installDone')); });
     if ('serviceWorker' in navigator) {
@@ -247,7 +269,7 @@
         console.error('world load failed', e);
       }
     })();
-    return () => { socket?.close(); map?.dispose(); };
+    return () => { socket?.close(); map?.dispose(); if (keyHandler) window.removeEventListener('keydown', keyHandler); };
   });
   onDestroy(() => {
     socket?.close();
@@ -378,6 +400,16 @@
     const text = chatText.trim();
     if (!text) return;
     if (sendOrder({ type: 'chat', channel: chatChannel, text })) chatText = '';
+  }
+  function toggleColorBlind() {
+    colorBlind = !colorBlind;
+    try { localStorage.setItem('ironfront_cb', colorBlind ? '1' : '0'); } catch { /* ignore */ }
+    map?.setColorBlind(colorBlind);
+  }
+  function toggleReducedMotion() {
+    reduceMotionUI = !reduceMotionUI;
+    try { localStorage.setItem('ironfront_rm', reduceMotionUI ? '1' : '0'); } catch { /* ignore */ }
+    map?.setReducedMotion(reduceMotionUI);
   }
   function toggleSound() {
     soundOn = !soundOn;
@@ -667,7 +699,7 @@
   }
 </script>
 
-<div class="map-root" class:sheet-open={sheetOpen}>
+<div class="map-root" class:sheet-open={sheetOpen} class:cb-mode={colorBlind} class:reduce-motion={reduceMotionUI}>
   <div class="map-canvas-wrap">
     <canvas bind:this={canvas} aria-label={tr('appTitle')}></canvas>
     <div class="map-vignette"></div>
@@ -1392,6 +1424,11 @@
         <h2>{tr('about')}</h2>
         <p>{tr('attribution')}</p>
         <p class="small muted">{tr('creator')}</p>
+        <div class="a11y-row">
+          <button class="small-btn" class:active={colorBlind} on:click={toggleColorBlind} data-testid="colorblind-toggle">{tr('colorBlind')}: {colorBlind ? tr('on') : tr('off')}</button>
+          <button class="small-btn" class:active={reduceMotionUI} on:click={toggleReducedMotion} data-testid="reduced-motion-toggle">{tr('reducedMotion')}: {reduceMotionUI ? tr('on') : tr('off')}</button>
+        </div>
+        <p class="small muted">{tr('shortcutsHelp')}</p>
         <button class="small-btn install-btn" on:click={installApp} data-testid="install-app">{tr('installApp')}</button>
         <button class="primary big-btn" on:click={shareMap} data-testid="share-map">{tr('shareMap')}</button>
         {#if world}

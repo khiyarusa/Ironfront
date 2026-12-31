@@ -495,3 +495,9 @@ body { overscroll-behavior: none; }
 @media (max-width: 720px) {
   .replay-panel { top: calc(var(--top-h) + 6px); inset-inline-start: 6px; width: 224px; max-height: 38vh; padding: 6px; }
 }
+
+.a11y-row { display: flex; gap: 5px; margin-top: 8px; }
+.a11y-row .small-btn { flex: 1; padding: 6px 6px; border-radius: 9px; font-size: 10px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.10); color: var(--text); }
+.a11y-row .small-btn.active { color: #ffe8be; border-color: rgba(255,205,110,.5); background: rgba(255,205,110,.10); }
+.cb-mode { --gold: #ffd400; --danger: #ff6f61; }
+.reduce-motion *, .reduce-motion *::before, .reduce-motion *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
