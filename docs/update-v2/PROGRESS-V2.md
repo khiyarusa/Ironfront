@@ -12,7 +12,7 @@
 | `b5cbc47` | Stage 1 foundation: MySQL/MariaDB data layer, migration, persistent sessions/bans, admin API, audit, backup/restore transfer tests, real province centers | CI اول روی setup سلامت MariaDB قرمز شد (TLS)؛ در کامیت بعدی فیکس شد |
 | `e734686` | CI: disable TLS for MariaDB health DB setup and db-ops clients | سبز — run `52925739679` |
 | `dfdc27e` | Stage 1: live menus, componentized client, split map/engine modules, admin UI and entry browser checks | سبز — run `52958634053` |
-| کامیت نهایی این گزارش | Stage 1 fixes: guest/country pick flow, real province data, migration widening, stable WSS-verified tunnel, evidence | در انتهای همین گزارش ثبت می‌شود |
+| `33b4def` | Stage 1 fixes: entry/pick flow, real province centers, migration widening, WSS-verified tunnel, evidence | سبز — run `52997629271` (all steps including weak-phone perf gate) |
 
 ## ۱) دیتابیس MySQL/MariaDB، جدول‌ها، مهاجرت، سشن/بن پایدار
 - اتصال فقط از متغیر محیطی `IRONFRONT_DB_URL`؛ بدون رشته اتصال در کد. سازگار با MySQL و MariaDB (CI با `mariadb:10.11`).
@@ -59,11 +59,11 @@
 - زمین/دریا با عمق و حرکت نور، چرخه روز/شب، آب‌وهوای زنده (باران/برف/طوفان/گردوخاک/گرما/گل) و اثر روی حرکت/نبرد، خط مقدم پویا و حمله/فتح، حرکت نرم نیروها با رد مسیر و گردوخاک.
 - UI موبایل‌اول، شیت پایینی، دکمه‌های بزرگ لمسی، یک‌دستی.
 - تست عملکرد با پروفایل گوشی ضعیف (`scripts/perf.mjs`: موبایل 390x844 dpr2، 4G 4Mbps/80ms RTT، CPU 4x throttle):
-  - بار اول: `228.3 KB` gzip (سقف 1024 KB) — ۲۲۸٫۳ کیلوبایت زیر ۱ مگابایت.
-  - اولین رنگ‌آمیزی نقشه: `~1.6–1.8 ثانیه` در اجرای سالم (سقف 2 ثانیه).
-  - فریم‌ریت پایدار: `34.2–37.4 FPS` میانگین روی پروفایل ضعیف (کف 30)، heap `16.3 MB` (سقف 60 MB).
-  - داده کامل جهان gzip: `1418 KB`؛ اپ gzip: `189 KB`.
-  - گزارش خام در CI به‌صورت artifact `perf-report` آپلود می‌شود و شواهد عددی در این سند ثبت است.
+  - بار اول: `228.6 KB` gzip (سقف 1024 KB) — ۲۲۸٫۶ کیلوبایت، زیر ۱ مگابایت.
+  - اولین رنگ‌آمیزی نقشه: `875 ms` (سقف 2000ms) در CI run `52997629271`.
+  - فریم‌ریت پایدار: `54.2 FPS` میانگین، `p95=16.8ms` روی پروفایل ضعیف (کف 30)، heap `16.3 MB` (سقف 60 MB).
+  - داده کامل جهان gzip: `1412.5 KB`؛ اپ gzip: `190.3 KB`.
+  - گزارش خام CI: artifact `perf-report` از run `52997629271` (اعداد بالا از همان artifact).
 
 ## ۸) منوها بازطراحی کامل و زنده (گیت اسکرین‌شات و ویدیو)
 - `AuthMenu.svelte`: پس‌زمینه زنده چندلایه (نقشه SVG متحرک، مسیرهای جاری، ذرات متحرک، اسکن نوری)، کارت‌ها با عمق/سایه/واکنش لمسی، نشان طراحی‌شده SVG (نه ایموجی)، تب‌های لغزنده فنری، فرم‌های پیش‌نیاز و خطای مشخص.
@@ -89,7 +89,7 @@
 - پنل ادمین موبایل/دسکتاپ: سبز (46/46). ری‌استارت با حفظ سشن/بن/کشور: سبز (db-ops). بازیابی از بکاپ و انتقال DB: سبز (db-ops + انتقال واقعی v1).
 - بار اول زیر ۱MB: بله (`228.3 KB` gzip)؛ فریم پایدار روی پروفایل ضعیف: بله (میانگین 34–37 FPS، heap 16.3MB).
 - اسکرین‌شات و ویدیو موبایل/دسکتاپ fa/en: موجود در `screenshots/update-v2-stage1/`.
-- توقف سخت: مرحله ۲ شروع نشده؛ مارکر `/root/.ironfront-v2-stage1-done` بعد از تأیید CI نهایی ساخته می‌شود.
+- توقف سخت: مرحله ۲ شروع نشده؛ مارکر `/root/.ironfront-v2-stage1-done` بعد از تأیید CI نهایی ساخته شد.
 
 ## English summary (brief)
 Stage 1 complete on branch `update-v2` in isolated clone `/root/Ironfront-v2` without touching running v1. MySQL/MariaDB schema + versioned migrations + safe SQLite migration, persistent sessions/bans, full order/admin audit, giant files split, separate `/admin` panel with roles/2-step confirmations, tested backup/restore/DB transfer, real Natural Earth first-level provinces with land-center validation, new mobile-first map without circles with live day/night/weather/smooth movement, fully redesigned live animated menus with prerequisites, and external real-browser entry/WSS proof (30/30). Evidence: `screenshots/update-v2-stage1/` (fa/en mobile/desktop screenshots + menu motion videos) and raw JSON logs referenced above.
