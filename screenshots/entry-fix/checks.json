@@ -1,0 +1,705 @@
+{
+  "startedAt": "2026-12-31T07:58:03.852Z",
+  "baseUrl": "https://tracking-mounts-generator-equation.trycloudflare.com",
+  "checks": [
+    {
+      "name": "external health endpoint",
+      "ok": true,
+      "detail": "{\"countries\":258,\"db\":\"ok\",\"players\":0,\"provinces\":4596,\"status\":\"ok\",\"tick\":2596,\"uptime_sec\":468,\"world\":\"shared\"}"
+    },
+    {
+      "name": "external home page HTML",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "world-data: every province has polygon + real name and center inside its own land",
+      "ok": true,
+      "detail": "{\"countries\":258,\"provinces\":4596,\"emptyPolygons\":0,\"centersOutsideLand\":0,\"missingNames\":0,\"landEdges\":10747}"
+    },
+    {
+      "name": "menus-desktop: page opens with world loaded",
+      "ok": true,
+      "detail": "آیرون‌فرانت"
+    },
+    {
+      "name": "menus-desktop: map canvas fits viewport",
+      "ok": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":1280,\"height\":800}"
+    },
+    {
+      "name": "menus-desktop: live auth menu motion + designed emblem (no emoji)",
+      "ok": true,
+      "detail": "{\"modal\":\"authIn\",\"orbit\":\"orbitSpin\",\"emblem\":true}"
+    },
+    {
+      "name": "menus-mobile: page opens with world loaded",
+      "ok": true,
+      "detail": "آیرون‌فرانت"
+    },
+    {
+      "name": "menus-mobile: map canvas fits viewport",
+      "ok": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":390,\"height\":844}"
+    },
+    {
+      "name": "menus-mobile: auth menu fits mobile viewport",
+      "ok": true,
+      "detail": "{\"x\":16,\"y\":218.6875,\"width\":358,\"height\":406.625}"
+    },
+    {
+      "name": "guest-mobile: page opens with world loaded",
+      "ok": true,
+      "detail": "آیرون‌فرانت"
+    },
+    {
+      "name": "guest-mobile: map canvas fits viewport",
+      "ok": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":390,\"height\":844}"
+    },
+    {
+      "name": "guest-mobile: guest session token stored",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "guest-mobile: /api/me returns guest account",
+      "ok": true,
+      "detail": "{\"user\":{\"guest\":true,\"id\":\"g_f0cb7add5b5d9d18\",\"username\":\"entry_guest_mlrmqa\"}}"
+    },
+    {
+      "name": "guest-mobile: search finds Iran",
+      "ok": true,
+      "detail": "results=7"
+    },
+    {
+      "name": "guest-mobile: picked country sheet opens on land (Iran)",
+      "ok": true,
+      "detail": "🇮🇷 | ایران | استان ۳۱ · ارتش ۱۰۰ | × | استان | ۳۱ | ارتش | ۱۰۰ | انتخاب کشور"
+    },
+    {
+      "name": "guest-mobile: enters map with resources and user chip",
+      "ok": true,
+      "detail": "🇮🇷 entry_guest_mlrmqa"
+    },
+    {
+      "name": "guest-mobile: authoritative view assigned country and map state",
+      "ok": true,
+      "detail": "{\"your_country\":92,\"spectator\":false,\"provinces\":4596,\"units\":530,\"tick\":2607,\"mapView\":true}"
+    },
+    {
+      "name": "guest-mobile: picked free Iran (not blocked by stale test claim)",
+      "ok": true,
+      "detail": "cid=92"
+    },
+    {
+      "name": "guest-mobile: own unit and friendly target available for move",
+      "ok": true,
+      "detail": "{\"me\":92,\"unitId\":618,\"from\":4283,\"target\":2756,\"fp\":{\"lon\":51.7749,\"lat\":35.5517},\"tp\":{\"lon\":52.3429,\"lat\":36.3696}}"
+    },
+    {
+      "name": "guest-mobile: simple move acknowledged over WebSocket",
+      "ok": true,
+      "detail": "{\"ok\":true,\"result\":\"move:104km\",\"type\":\"ack\"}"
+    },
+    {
+      "name": "guest-mobile: English LTR toggle works",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "guest-mobile: reload keeps session and country",
+      "ok": true,
+      "detail": "cid=92"
+    },
+    {
+      "name": "guest-mobile: WebSocket open + hello with picked country",
+      "ok": true,
+      "detail": "open=3 hellos={\"your_country\":null,\"spectator\":true,\"tick\":2604},{\"your_country\":92,\"spectator\":false,\"tick\":2607},{\"your_country\":92,\"spectator\":false,\"tick\":2612}"
+    },
+    {
+      "name": "register-desktop: page opens with world loaded",
+      "ok": true,
+      "detail": "آیرون‌فرانت"
+    },
+    {
+      "name": "register-desktop: map canvas fits viewport",
+      "ok": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":1280,\"height\":800}"
+    },
+    {
+      "name": "register-desktop: registered account session",
+      "ok": true,
+      "detail": "{\"user\":{\"guest\":false,\"id\":\"u_b853dea2f460e547\",\"username\":\"entry_reg_mlrmqa\"}}"
+    },
+    {
+      "name": "register-desktop: search finds Bhutan",
+      "ok": true,
+      "detail": "results=1"
+    },
+    {
+      "name": "register-desktop: picked country sheet opens on land (Bhutan)",
+      "ok": true,
+      "detail": "🇧🇹 | بوتان | استان ۲۰ · ارتش ۷ | × | استان | ۲۰ | ارتش | ۷ | انتخاب کشور"
+    },
+    {
+      "name": "register-desktop: enters map with resources and user chip",
+      "ok": true,
+      "detail": "🇧🇹 entry_reg_mlrmqa"
+    },
+    {
+      "name": "register-desktop: authoritative view assigned country and map state",
+      "ok": true,
+      "detail": "{\"your_country\":32,\"spectator\":false,\"provinces\":4596,\"units\":776,\"tick\":2617,\"mapView\":true}"
+    },
+    {
+      "name": "register-desktop: picks free Bhutan and reaches map",
+      "ok": true,
+      "detail": "cid=32"
+    },
+    {
+      "name": "register-desktop: own unit and friendly target available for move",
+      "ok": true,
+      "detail": "{\"me\":32,\"unitId\":214,\"from\":1635,\"target\":538,\"fp\":{\"lon\":89.4642,\"lat\":27.5971},\"tp\":{\"lon\":89.508,\"lat\":26.9996}}"
+    },
+    {
+      "name": "register-desktop: simple move acknowledged over WebSocket",
+      "ok": true,
+      "detail": "{\"ok\":true,\"result\":\"move:67km\",\"type\":\"ack\"}"
+    },
+    {
+      "name": "login-desktop: login returns directly into the map with saved country",
+      "ok": true,
+      "detail": "{\"cid\":32,\"resources\":44}"
+    },
+    {
+      "name": "taken-hint: page opens with world loaded",
+      "ok": true,
+      "detail": "آیرون‌فرانت"
+    },
+    {
+      "name": "taken-hint: map canvas fits viewport",
+      "ok": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":390,\"height\":844}"
+    },
+    {
+      "name": "taken-hint: search finds Iran",
+      "ok": true,
+      "detail": "results=7"
+    },
+    {
+      "name": "taken-hint: picked country sheet opens on land (Iran)",
+      "ok": true,
+      "detail": "🇮🇷 | ایران | استان ۳۱ · ارتش ۱۰۰ | × | استان | ۳۱ | ارتش | ۱۰۰ | این کشور قبلاً برداشته شده: entry_guest_mlrmqa | یک ک"
+    },
+    {
+      "name": "taken-hint: claimed country shows real owner + solution",
+      "ok": true,
+      "detail": "این کشور قبلاً برداشته شده: entry_guest_mlrmqa | یک کشور آزاد دیگر روی نقشه انتخاب کن."
+    },
+    {
+      "name": "taken-hint: no vague \"خطا. دوباره بزن.\" copy exists",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no unexpected browser console errors",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "no page errors",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "no failed network requests",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "no unexpected HTTP errors",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "screenshots written (mobile+desktop fa/en)",
+      "ok": true,
+      "detail": "count=11"
+    }
+  ],
+  "screenshots": [
+    {
+      "file": "screenshots/entry-fix/menu-auth-desktop-fa.png",
+      "bytes": 339190
+    },
+    {
+      "file": "screenshots/entry-fix/menu-layers-desktop-fa.png",
+      "bytes": 832882
+    },
+    {
+      "file": "screenshots/entry-fix/menu-auth-desktop-en.png",
+      "bytes": 342477
+    },
+    {
+      "file": "screenshots/entry-fix/menu-auth-mobile-fa.png",
+      "bytes": 452741
+    },
+    {
+      "file": "screenshots/entry-fix/menu-layers-mobile-fa.png",
+      "bytes": 977516
+    },
+    {
+      "file": "screenshots/entry-fix/menu-auth-mobile-en.png",
+      "bytes": 459171
+    },
+    {
+      "file": "screenshots/entry-fix/entry-success-mobile-fa.png",
+      "bytes": 1413531
+    },
+    {
+      "file": "screenshots/entry-fix/entry-success-mobile-en.png",
+      "bytes": 1260074
+    },
+    {
+      "file": "screenshots/entry-fix/entry-success-desktop-fa.png",
+      "bytes": 1224840
+    },
+    {
+      "file": "screenshots/entry-fix/entry-success-desktop-en.png",
+      "bytes": 1215011
+    },
+    {
+      "file": "screenshots/entry-fix/entry-taken-hint-mobile-fa.png",
+      "bytes": 1301980
+    }
+  ],
+  "consoleErrors": [],
+  "pageErrors": [],
+  "requestFailures": [],
+  "httpErrors": [],
+  "websockets": [
+    {
+      "label": "menus-desktop",
+      "url": "wss://tracking-mounts-generator-equation.trycloudflare.com/ws",
+      "opened": false,
+      "closed": false,
+      "frames": [
+        {
+          "type": "hello",
+          "payload": "{\"type\":\"hello\",\"view\":{\"alliance_offers\":[{\"from\":5,\"id\":1050,\"to\":44},{\"from\":23,\"id\":1051,\"to\":44},{\"from\":69,\"id\":1053,\"to\":92},{\"from\":159,\"id\":1063,\"to\":44},{\"from\":4,\"id\":1066,\"to\":44},{\"from\":138,\"id\":1104,\"to\":44},{\"from\":142,\"id\":1116,\"to\":92},{\"from"
+        },
+        {
+          "type": "delta",
+          "payload": "{\"delta\":{\"ops\":[{\"op\":\"set_province\",\"pid\":20,\"province\":{\"airbase\":0,\"airdefense\":0,\"bridge\":0,\"canal\":0,\"collaboration\":0.0,\"control\":100.0,\"controller\":10,\"defense\":1.0,\"demilitarized\":false,\"devastated\":false,\"factory\":4,\"farm\":40,\"fort\":0,\"highway\":0,\"in"
+        },
+        {
+          "type": "delta",
+          "payload": "{\"delta\":{\"ops\":[{\"op\":\"set_province\",\"pid\":35,\"province\":{\"airbase\":2,\"airdefense\":2,\"bridge\":0,\"canal\":0,\"collaboration\":0.0,\"control\":100.0,\"controller\":16,\"defense\":3.0,\"demilitarized\":false,\"devastated\":false,\"factory\":5,\"farm\":0,\"fort\":0,\"highway\":0,\"ind"
+        },
+        {
+          "type": "delta",
+          "payload": "{\"delta\":{\"ops\":[{\"op\":\"set_province\",\"pid\":2,\"province\":{\"airbase\":0,\"airdefense\":0,\"bridge\":0,\"canal\":0,\"collaboration\":0.0,\"control\":100.0,\"controller\":0,\"defense\":4.0,\"demilitarized\":false,\"devastated\":false,\"factory\":0,\"farm\":4,\"fort\":0,\"highway\":0,\"indus"
+        }
+      ],
+      "helloCount": 1,
+      "lastHello": {
+        "your_country": null,
+        "spectator": true,
+        "tick": 2597
+      },
+      "deltaCount": 3
+    },
+    {
+      "label": "menus-mobile",
+      "url": "wss://tracking-mounts-generator-equation.trycloudflare.com/ws",
+      "opened": false,
+      "closed": false,
+      "frames": [
+        {
+          "type": "hello",
+          "payload": "{\"type\":\"hello\",\"view\":{\"alliance_offers\":[{\"from\":5,\"id\":1050,\"to\":44},{\"from\":23,\"id\":1051,\"to\":44},{\"from\":69,\"id\":1053,\"to\":92},{\"from\":159,\"id\":1063,\"to\":44},{\"from\":4,\"id\":1066,\"to\":44},{\"from\":138,\"id\":1104,\"to\":44},{\"from\":142,\"id\":1116,\"to\":92},{\"from"
+        },
+        {
+          "type": "delta",
+          "payload": "{\"delta\":{\"ops\":[{\"op\":\"set_province\",\"pid\":123,\"province\":{\"airbase\":0,\"airdefense\":0,\"bridge\":0,\"canal\":0,\"collaboration\":0.0,\"control\":100.0,\"controller\":50,\"defense\":1.0,\"demilitarized\":false,\"devastated\":false,\"factory\":5,\"farm\":0,\"fort\":0,\"highway\":0,\"in"
+        },
+        {
+          "type": "delta",
+          "payload": "{\"delta\":{\"ops\":[{\"op\":\"set_province\",\"pid\":118,\"province\":{\"airbase\":0,\"airdefense\":0,\"bridge\":0,\"canal\":0,\"collaboration\":0.0,\"control\":100.0,\"controller\":48,\"defense\":7.0,\"demilitarized\":false,\"devastated\":false,\"factory\":17,\"farm\":7,\"fort\":4,\"highway\":0,\"i"
+        },
+        {
+          "type": "delta",
+          "payload": "{\"delta\":{\"ops\":[{\"op\":\"set_province\",\"pid\":67,\"province\":{\"airbase\":0,\"airdefense\":0,\"bridge\":0,\"canal\":0,\"collaboration\":0.0,\"control\":100.0,\"controller\":31,\"defense\":7.0,\"demilitarized\":false,\"devastated\":false,\"factory\":23,\"farm\":0,\"fort\":4,\"highway\":0,\"in"
+        },
+        {
+          "type": "delta",
+          "payload": "{\"delta\":{\"ops\":[{\"op\":\"set_province\",\"pid\":23,\"province\":{\"airbase\":2,\"airdefense\":2,\"bridge\":0,\"canal\":0,\"collaboration\":0.0,\"control\":100.0,\"controller\":10,\"defense\":1.0,\"demilitarized\":false,\"devastated\":false,\"factory\":4,\"farm\":51,\"fort\":0,\"highway\":0,\"in"
+        }
+      ],
+      "helloCount": 1,
+      "lastHello": {
+        "your_country": null,
+        "spectator": true,
+        "tick": 2600
+      },
+      "deltaCount": 4
+    },
+    {
+      "label": "guest-mobile",
+      "url": "wss://tracking-mounts-generator-equation.trycloudflare.com/ws",
+      "opened": false,
+      "closed": true,
+      "frames": [
+        {
+          "type": "hello",
+          "payload": "{\"type\":\"hello\",\"view\":{\"alliance_offers\":[{\"from\":5,\"id\":1050,\"to\":44},{\"from\":23,\"id\":1051,\"to\":44},{\"from\":69,\"id\":1053,\"to\":92},{\"from\":159,\"id\":1063,\"to\":44},{\"from\":4,\"id\":1066,\"to\":44},{\"from\":138,\"id\":1104,\"to\":44},{\"from\":142,\"id\":1116,\"to\":92},{\"from"
+        },
+        {
+          "type": "delta",
+          "payload": "{\"delta\":{\"ops\":[{\"op\":\"set_province\",\"pid\":283,\"province\":{\"airbase\":0,\"airdefense\":0,\"bridge\":0,\"canal\":0,\"collaboration\":0.0,\"control\":100.0,\"controller\":69,\"defense\":3.0,\"demilitarized\":false,\"devastated\":false,\"factory\":4,\"farm\":32,\"fort\":0,\"highway\":0,\"i"
+        }
+      ],
+      "helloCount": 1,
+      "lastHello": {
+        "your_country": null,
+        "spectator": true,
+        "tick": 2604
+      },
+      "deltaCount": 1
+    },
+    {
+      "label": "guest-mobile",
+      "url": "wss://tracking-mounts-generator-equation.trycloudflare.com/ws?token=67d525d7c99eb07e54c98c4d676929958a1882944b15e597",
+      "opened": false,
+      "closed": true,
+      "frames": [
+        {
+          "type": "hello",
+          "payload": "{\"type\":\"hello\",\"view\":{\"alliance_offers\":[{\"from\":5,\"id\":1050,\"to\":44},{\"from\":23,\"id\":1051,\"to\":44},{\"from\":69,\"id\":1053,\"to\":92},{\"from\":159,\"id\":1063,\"to\":44},{\"from\":4,\"id\":1066,\"to\":44},{\"from\":138,\"id\":1104,\"to\":44},{\"from\":142,\"id\":1116,\"to\":92},{\"from"
+        },
+        {
+          "type": "delta",
+          "payload": "{\"delta\":{\"ops\":[{\"op\":\"set_province\",\"pid\":247,\"province\":{\"airbase\":2,\"airdefense\":2,\"bridge\":0,\"canal\":0,\"collaboration\":0.0,\"control\":100.0,\"controller\":26,\"defense\":3.0,\"demilitarized\":false,\"devastated\":false,\"factory\":4,\"farm\":27,\"fort\":0,\"highway\":0,\"i"
+        },
+        {
+          "type": "hello",
+          "payload": "{\"type\":\"hello\",\"view\":{\"alliance_offers\":[{\"from\":5,\"id\":1050,\"to\":44},{\"from\":23,\"id\":1051,\"to\":44},{\"from\":69,\"id\":1053,\"to\":92},{\"from\":159,\"id\":1063,\"to\":44},{\"from\":4,\"id\":1066,\"to\":44},{\"from\":138,\"id\":1104,\"to\":44},{\"from\":142,\"id\":1116,\"to\":92},{\"from"
+        },
+        {
+          "type": "delta",
+          "payload": "{\"delta\":{\"ops\":[{\"country\":92,\"op\":\"set_resources\",\"resources\":{\"food\":10781.52,\"manpower\":8071.41,\"money\":285936.61,\"oil\":3376.34}},{\"op\":\"set_province\",\"pid\":0,\"province\":{\"airbase\":0,\"airdefense\":0,\"bridge\":0,\"canal\":0,\"collaboration\":0.0,\"control\":100.0,\""
+        },
+        {
+          "type": "delta",
+          "payload": "{\"delta\":{\"ops\":[{\"op\":\"set_province\",\"pid\":60,\"province\":{\"airbase\":0,\"airdefense\":0,\"bridge\":0,\"canal\":0,\"collaboration\":0.0,\"control\":100.0,\"controller\":31,\"defense\":1.5,\"demilitarized\":false,\"devastated\":false,\"factory\":23,\"farm\":0,\"fort\":4,\"highway\":0,\"in"
+        },
+        {
+          "type": "delta",
+          "payload": "{\"delta\":{\"ops\":[{\"op\":\"set_province\",\"pid\":13,\"province\":{\"airbase\":2,\"airdefense\":2,\"bridge\":0,\"canal\":0,\"collaboration\":0.0,\"control\":100.0,\"controller\":6,\"defense\":10.0,\"demilitarized\":false,\"devastated\":false,\"factory\":15,\"farm\":0,\"fort\":4,\"highway\":0,\"in"
+        },
+        {
+          "type": "ack",
+          "payload": "{\"ok\":true,\"result\":\"move:104km\",\"type\":\"ack\"}"
+        },
+        {
+          "type": "delta",
+          "payload": "{\"delta\":{\"ops\":[{\"op\":\"upsert_unit\",\"unit\":{\"general\":\"\",\"id\":618,\"kind\":\"infantry\",\"location\":4283,\"mission\":null,\"morale\":100.0,\"owner\":92,\"progress\":0.0,\"route\":[4283,2756],\"route_idx\":0,\"stance\":\"hold\",\"state\":\"moving\",\"strength\":100.0,\"supply\":100.0,\"tar"
+        },
+        {
+          "type": "delta",
+          "payload": "{\"delta\":{\"ops\":[{\"op\":\"set_province\",\"pid\":201,\"province\":{\"airbase\":2,\"airdefense\":2,\"bridge\":0,\"canal\":0,\"collaboration\":0.0,\"control\":100.0,\"controller\":59,\"defense\":7.0,\"demilitarized\":false,\"devastated\":false,\"factory\":41,\"farm\":0,\"fort\":4,\"highway\":0,\"i"
+        },
+        {
+          "type": "delta",
+          "payload": "{\"delta\":{\"ops\":[{\"op\":\"set_province\",\"pid\":6,\"province\":{\"airbase\":0,\"airdefense\":0,\"bridge\":0,\"canal\":0,\"collaboration\":0.0,\"control\":100.0,\"controller\":3,\"defense\":3.0,\"demilitarized\":false,\"devastated\":false,\"factory\":5,\"farm\":0,\"fort\":0,\"highway\":0,\"indus"
+        }
+      ],
+      "helloCount": 2,
+      "lastHello": {
+        "your_country": 92,
+        "spectator": false,
+        "tick": 2607
+      },
+      "deltaCount": 7,
+      "lastAck": {
+        "ok": true,
+        "result": "move:104km",
+        "type": "ack"
+      }
+    },
+    {
+      "label": "guest-mobile",
+      "url": "wss://tracking-mounts-generator-equation.trycloudflare.com/ws?token=67d525d7c99eb07e54c98c4d676929958a1882944b15e597",
+      "opened": false,
+      "closed": false,
+      "frames": [
+        {
+          "type": "hello",
+          "payload": "{\"type\":\"hello\",\"view\":{\"alliance_offers\":[{\"from\":5,\"id\":1050,\"to\":44},{\"from\":23,\"id\":1051,\"to\":44},{\"from\":69,\"id\":1053,\"to\":92},{\"from\":159,\"id\":1063,\"to\":44},{\"from\":4,\"id\":1066,\"to\":44},{\"from\":138,\"id\":1104,\"to\":44},{\"from\":142,\"id\":1116,\"to\":92},{\"from"
+        }
+      ],
+      "helloCount": 1,
+      "lastHello": {
+        "your_country": 92,
+        "spectator": false,
+        "tick": 2612
+      }
+    },
+    {
+      "label": "register-desktop",
+      "url": "wss://tracking-mounts-generator-equation.trycloudflare.com/ws",
+      "opened": false,
+      "closed": true,
+      "frames": [
+        {
+          "type": "hello",
+          "payload": "{\"type\":\"hello\",\"view\":{\"alliance_offers\":[{\"from\":5,\"id\":1050,\"to\":44},{\"from\":23,\"id\":1051,\"to\":44},{\"from\":69,\"id\":1053,\"to\":92},{\"from\":159,\"id\":1063,\"to\":44},{\"from\":4,\"id\":1066,\"to\":44},{\"from\":138,\"id\":1104,\"to\":44},{\"from\":142,\"id\":1116,\"to\":92},{\"from"
+        },
+        {
+          "type": "delta",
+          "payload": "{\"delta\":{\"ops\":[{\"op\":\"set_province\",\"pid\":9,\"province\":{\"airbase\":2,\"airdefense\":2,\"bridge\":0,\"canal\":0,\"collaboration\":0.0,\"control\":100.0,\"controller\":2,\"defense\":9.0,\"demilitarized\":false,\"devastated\":false,\"factory\":21,\"farm\":0,\"fort\":4,\"highway\":0,\"indu"
+        }
+      ],
+      "helloCount": 1,
+      "lastHello": {
+        "your_country": null,
+        "spectator": true,
+        "tick": 2613
+      },
+      "deltaCount": 1
+    },
+    {
+      "label": "register-desktop",
+      "url": "wss://tracking-mounts-generator-equation.trycloudflare.com/ws?token=9bc9a60ac1232078deac91634f6be95b52aa9b28508f8f05",
+      "opened": false,
+      "closed": true,
+      "frames": [
+        {
+          "type": "hello",
+          "payload": "{\"type\":\"hello\",\"view\":{\"alliance_offers\":[{\"from\":5,\"id\":1050,\"to\":44},{\"from\":23,\"id\":1051,\"to\":44},{\"from\":69,\"id\":1053,\"to\":92},{\"from\":159,\"id\":1063,\"to\":44},{\"from\":4,\"id\":1066,\"to\":44},{\"from\":138,\"id\":1104,\"to\":44},{\"from\":142,\"id\":1116,\"to\":92},{\"from"
+        },
+        {
+          "type": "delta",
+          "payload": "{\"delta\":{\"ops\":[{\"op\":\"set_province\",\"pid\":83,\"province\":{\"airbase\":0,\"airdefense\":0,\"bridge\":0,\"canal\":0,\"collaboration\":0.0,\"control\":100.0,\"controller\":12,\"defense\":3.0,\"demilitarized\":false,\"devastated\":false,\"factory\":5,\"farm\":0,\"fort\":0,\"highway\":0,\"ind"
+        },
+        {
+          "type": "delta",
+          "payload": "{\"delta\":{\"ops\":[{\"op\":\"set_province\",\"pid\":0,\"province\":{\"airbase\":0,\"airdefense\":0,\"bridge\":0,\"canal\":0,\"collaboration\":0.0,\"control\":100.0,\"controller\":5,\"defense\":7.0,\"demilitarized\":false,\"devastated\":false,\"factory\":7,\"farm\":0,\"fort\":4,\"highway\":0,\"indus"
+        },
+        {
+          "type": "hello",
+          "payload": "{\"type\":\"hello\",\"view\":{\"alliance_offers\":[{\"from\":5,\"id\":1050,\"to\":44},{\"from\":23,\"id\":1051,\"to\":44},{\"from\":69,\"id\":1053,\"to\":92},{\"from\":159,\"id\":1063,\"to\":44},{\"from\":4,\"id\":1066,\"to\":44},{\"from\":138,\"id\":1104,\"to\":44},{\"from\":142,\"id\":1116,\"to\":92},{\"from"
+        },
+        {
+          "type": "delta",
+          "payload": "{\"delta\":{\"ops\":[{\"op\":\"set_province\",\"pid\":0,\"province\":{\"airbase\":0,\"airdefense\":0,\"bridge\":0,\"canal\":0,\"collaboration\":0.0,\"control\":100.0,\"controller\":5,\"defense\":7.0,\"demilitarized\":false,\"devastated\":false,\"factory\":8,\"farm\":0,\"fort\":4,\"highway\":0,\"indus"
+        },
+        {
+          "type": "delta",
+          "payload": "{\"delta\":{\"ops\":[{\"op\":\"set_province\",\"pid\":98,\"province\":{\"airbase\":0,\"airdefense\":0,\"bridge\":0,\"canal\":0,\"collaboration\":0.0,\"control\":100.0,\"controller\":34,\"defense\":7.0,\"demilitarized\":false,\"devastated\":false,\"factory\":41,\"farm\":0,\"fort\":4,\"highway\":0,\"in"
+        },
+        {
+          "type": "delta",
+          "payload": "{\"delta\":{\"ops\":[{\"op\":\"set_province\",\"pid\":126,\"province\":{\"airbase\":0,\"airdefense\":0,\"bridge\":0,\"canal\":0,\"collaboration\":0.0,\"control\":100.0,\"controller\":50,\"defense\":1.0,\"demilitarized\":false,\"devastated\":false,\"factory\":5,\"farm\":0,\"fort\":0,\"highway\":0,\"in"
+        },
+        {
+          "type": "delta",
+          "payload": "{\"delta\":{\"ops\":[{\"op\":\"set_province\",\"pid\":50,\"province\":{\"airbase\":0,\"airdefense\":0,\"bridge\":0,\"canal\":0,\"collaboration\":0.0,\"control\":100.0,\"controller\":25,\"defense\":1.0,\"demilitarized\":false,\"devastated\":false,\"factory\":5,\"farm\":0,\"fort\":0,\"highway\":0,\"ind"
+        },
+        {
+          "type": "ack",
+          "payload": "{\"ok\":true,\"result\":\"move:67km\",\"type\":\"ack\"}"
+        },
+        {
+          "type": "delta",
+          "payload": "{\"delta\":{\"ops\":[{\"op\":\"upsert_unit\",\"unit\":{\"general\":\"\",\"id\":214,\"kind\":\"infantry\",\"location\":1635,\"mission\":null,\"morale\":5.0,\"owner\":32,\"progress\":0.0,\"route\":[1635,538],\"route_idx\":0,\"stance\":\"hold\",\"state\":\"moving\",\"strength\":100.0,\"supply\":100.0,\"target"
+        },
+        {
+          "type": "delta",
+          "payload": "{\"delta\":{\"ops\":[{\"op\":\"set_province\",\"pid\":330,\"province\":{\"airbase\":2,\"airdefense\":2,\"bridge\":0,\"canal\":0,\"collaboration\":0.0,\"control\":100.0,\"controller\":42,\"defense\":4.0,\"demilitarized\":false,\"devastated\":false,\"factory\":5,\"farm\":0,\"fort\":0,\"highway\":0,\"in"
+        }
+      ],
+      "helloCount": 2,
+      "lastHello": {
+        "your_country": 32,
+        "spectator": false,
+        "tick": 2616
+      },
+      "deltaCount": 8,
+      "lastAck": {
+        "ok": true,
+        "result": "move:67km",
+        "type": "ack"
+      }
+    },
+    {
+      "label": "register-desktop",
+      "url": "wss://tracking-mounts-generator-equation.trycloudflare.com/ws",
+      "opened": false,
+      "closed": true,
+      "frames": [
+        {
+          "type": "hello",
+          "payload": "{\"type\":\"hello\",\"view\":{\"alliance_offers\":[{\"from\":5,\"id\":1050,\"to\":44},{\"from\":23,\"id\":1051,\"to\":44},{\"from\":69,\"id\":1053,\"to\":92},{\"from\":159,\"id\":1063,\"to\":44},{\"from\":4,\"id\":1066,\"to\":44},{\"from\":138,\"id\":1104,\"to\":44},{\"from\":142,\"id\":1116,\"to\":92},{\"from"
+        },
+        {
+          "type": "delta",
+          "payload": "{\"delta\":{\"ops\":[{\"op\":\"set_province\",\"pid\":23,\"province\":{\"airbase\":2,\"airdefense\":2,\"bridge\":0,\"canal\":0,\"collaboration\":0.0,\"control\":100.0,\"controller\":10,\"defense\":1.0,\"demilitarized\":false,\"devastated\":false,\"factory\":4,\"farm\":52,\"fort\":0,\"highway\":0,\"in"
+        }
+      ],
+      "helloCount": 1,
+      "lastHello": {
+        "your_country": null,
+        "spectator": true,
+        "tick": 2621
+      },
+      "deltaCount": 1
+    },
+    {
+      "label": "register-desktop",
+      "url": "wss://tracking-mounts-generator-equation.trycloudflare.com/ws?token=3c818ef8a6155d3243b79946b8f0b938b66a63c96129f596",
+      "opened": false,
+      "closed": false,
+      "frames": [
+        {
+          "type": "hello",
+          "payload": "{\"type\":\"hello\",\"view\":{\"alliance_offers\":[{\"from\":5,\"id\":1050,\"to\":44},{\"from\":23,\"id\":1051,\"to\":44},{\"from\":69,\"id\":1053,\"to\":92},{\"from\":159,\"id\":1063,\"to\":44},{\"from\":4,\"id\":1066,\"to\":44},{\"from\":138,\"id\":1104,\"to\":44},{\"from\":142,\"id\":1116,\"to\":92},{\"from"
+        },
+        {
+          "type": "delta",
+          "payload": "{\"delta\":{\"ops\":[{\"op\":\"set_province\",\"pid\":11,\"province\":{\"airbase\":2,\"airdefense\":2,\"bridge\":0,\"canal\":0,\"collaboration\":0.0,\"control\":100.0,\"controller\":5,\"defense\":9.0,\"demilitarized\":false,\"devastated\":false,\"factory\":7,\"farm\":0,\"fort\":4,\"highway\":0,\"indu"
+        }
+      ],
+      "helloCount": 1,
+      "lastHello": {
+        "your_country": 32,
+        "spectator": false,
+        "tick": 2622
+      },
+      "deltaCount": 1
+    },
+    {
+      "label": "taken-hint",
+      "url": "wss://tracking-mounts-generator-equation.trycloudflare.com/ws",
+      "opened": false,
+      "closed": true,
+      "frames": [
+        {
+          "type": "hello",
+          "payload": "{\"type\":\"hello\",\"view\":{\"alliance_offers\":[{\"from\":5,\"id\":1050,\"to\":44},{\"from\":23,\"id\":1051,\"to\":44},{\"from\":69,\"id\":1053,\"to\":92},{\"from\":159,\"id\":1063,\"to\":44},{\"from\":4,\"id\":1066,\"to\":44},{\"from\":138,\"id\":1104,\"to\":44},{\"from\":142,\"id\":1116,\"to\":92},{\"from"
+        },
+        {
+          "type": "delta",
+          "payload": "{\"delta\":{\"ops\":[{\"op\":\"set_province\",\"pid\":0,\"province\":{\"airbase\":0,\"airdefense\":0,\"bridge\":0,\"canal\":0,\"collaboration\":0.0,\"control\":100.0,\"controller\":5,\"defense\":7.0,\"demilitarized\":false,\"devastated\":false,\"factory\":8,\"farm\":0,\"fort\":4,\"highway\":0,\"indus"
+        }
+      ],
+      "helloCount": 1,
+      "lastHello": {
+        "your_country": null,
+        "spectator": true,
+        "tick": 2623
+      },
+      "deltaCount": 1
+    },
+    {
+      "label": "taken-hint",
+      "url": "wss://tracking-mounts-generator-equation.trycloudflare.com/ws?token=d3b6629b6270e9bf21c86500c7f4470f87bec35934a64799",
+      "opened": false,
+      "closed": false,
+      "frames": [
+        {
+          "type": "hello",
+          "payload": "{\"type\":\"hello\",\"view\":{\"alliance_offers\":[{\"from\":5,\"id\":1050,\"to\":44},{\"from\":23,\"id\":1051,\"to\":44},{\"from\":69,\"id\":1053,\"to\":92},{\"from\":159,\"id\":1063,\"to\":44},{\"from\":4,\"id\":1066,\"to\":44},{\"from\":138,\"id\":1104,\"to\":44},{\"from\":142,\"id\":1116,\"to\":92},{\"from"
+        },
+        {
+          "type": "delta",
+          "payload": "{\"delta\":{\"ops\":[{\"op\":\"set_province\",\"pid\":26,\"province\":{\"airbase\":0,\"airdefense\":0,\"bridge\":0,\"canal\":0,\"collaboration\":0.0,\"control\":100.0,\"controller\":13,\"defense\":4.0,\"demilitarized\":false,\"devastated\":false,\"factory\":4,\"farm\":40,\"fort\":0,\"highway\":0,\"in"
+        }
+      ],
+      "helloCount": 1,
+      "lastHello": {
+        "your_country": null,
+        "spectator": true,
+        "tick": 2624
+      },
+      "deltaCount": 1
+    }
+  ],
+  "flows": {
+    "guest": {
+      "username": "entry_guest_mlrmqa",
+      "token": "67d525d7…",
+      "country": 92,
+      "move": {
+        "from": 4283,
+        "target": 2756,
+        "ack": {
+          "ok": true,
+          "result": "move:104km",
+          "type": "ack"
+        }
+      },
+      "moveAck": {
+        "ok": true,
+        "result": "move:104km",
+        "type": "ack"
+      },
+      "reloadCountry": 92
+    },
+    "guest-mobile": {
+      "move": {
+        "from": 4283,
+        "target": 2756,
+        "ack": {
+          "ok": true,
+          "result": "move:104km",
+          "type": "ack"
+        }
+      }
+    },
+    "register": {
+      "username": "entry_reg_mlrmqa",
+      "country": 32,
+      "move": {
+        "from": 1635,
+        "target": 538,
+        "ack": {
+          "ok": true,
+          "result": "move:67km",
+          "type": "ack"
+        }
+      },
+      "moveAck": {
+        "ok": true,
+        "result": "move:67km",
+        "type": "ack"
+      },
+      "loginCountry": 32
+    },
+    "register-desktop": {
+      "move": {
+        "from": 1635,
+        "target": 538,
+        "ack": {
+          "ok": true,
+          "result": "move:67km",
+          "type": "ack"
+        }
+      }
+    }
+  },
+  "worldData": {
+    "countries": 258,
+    "provinces": 4596,
+    "emptyPolygons": 0,
+    "centersOutsideLand": 0,
+    "missingNames": 0,
+    "landEdges": 10747
+  },
+  "finishedAt": "2026-12-31T07:59:16.734Z",
+  "summary": {
+    "passed": 45,
+    "total": 45
+  }
+}
