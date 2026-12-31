@@ -1548,6 +1548,12 @@ export class MapRenderer {
       ctx.fillRect(x - 7, y + r + 2.2, 14, 2.3);
       ctx.fillStyle = u.strength > 60 ? '#7ee08a' : u.strength > 30 ? '#ffd166' : '#ff6b6b';
       ctx.fillRect(x - 7, y + r + 2.2, 14 * Math.max(0, Math.min(1, u.strength / 100)), 2.3);
+      if ((u.xp || 0) >= 8) {
+        ctx.fillStyle = (u.xp || 0) >= 30 ? '#fff1a8' : '#ffd166';
+        ctx.font = '700 9px Vazirmatn, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText((u.xp || 0) >= 30 ? '★★' : '★', x, y - r - 4);
+      }
       if (this.layers.supply) {
         ctx.fillStyle = 'rgba(4,10,18,0.62)';
         ctx.fillRect(x - 7, y + r + 5.2, 14, 1.7);
@@ -1587,7 +1593,9 @@ export class MapRenderer {
       if (ev.pid === null || ev.pid === undefined) continue;
       const [x, y] = this.provincePos(ev.pid);
       if (!this.pointNearView(x, y)) continue;
-      const col = ev.kind === 'oil_shock' ? '255,190,90' : ev.kind === 'disaster' ? '255,110,84' : ev.kind === 'chokepoint_closure' ? '255,150,70' : '210,150,255';
+      const col = ev.kind === 'oil_shock' ? '255,190,90' : ev.kind === 'disaster' || ev.kind === 'climate_quake' ? '255,110,84'
+        : ev.kind === 'climate_flood' ? '90,170,255' : ev.kind === 'climate_drought' ? '214,164,96' : ev.kind === 'climate_heat' ? '255,146,74'
+        : ev.kind === 'chokepoint_closure' ? '255,150,70' : '210,150,255';
       const pulse = this.reducedMotion ? 1 : 1 + 0.2 * Math.sin(tSec * 4.2 + ev.id);
       ctx.strokeStyle = `rgba(${col},0.9)`;
       ctx.fillStyle = `rgba(${col},0.22)`;

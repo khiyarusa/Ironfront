@@ -85,17 +85,17 @@ export interface CountryPublic {
   provinces: number; controlled: number; at_war: boolean; ai_personality?: string;
   tech_industry?: number; tech_arms?: number; tech_logistics?: number;
   war_weariness?: number; refugees?: number;
-  medals?: string[]; capitals_taken?: number; battles_won?: number; nukes?: number;
+  medals?: string[]; capitals_taken?: number; battles_won?: number; nukes?: number; war_economy?: boolean;
 }
 export interface UnitView {
   id: number; owner: number; kind: 'infantry' | 'armor' | 'artillery' | 'air' | 'navy' | 'missile';
   strength: number; morale: number; supply: number; location: number; route: number[];
   route_idx: number; progress: number; state: string; target: number | null;
-  stance: string; mission?: string | null;
+  stance: string; mission?: string | null; xp?: number; general?: string;
 }
 export interface Army {
   id: number; owner: number; name: string; unit_ids: number[]; stance: string;
-  front_country: number | null; plan_id: number | null;
+  front_country: number | null; plan_id: number | null; general?: string;
 }
 export interface BattlePlan {
   id: number; owner: number; army_id: number | null; target_country: number;
@@ -166,6 +166,7 @@ export interface PlayerView {
   pending_orders: PendingOrder[];
   coalitions: Coalition[];
   intel_reports: IntelReport[];
+  food_price: number; goods_price: number;
 }
 export interface DeltaOp { op: string; [k: string]: any }
 export interface StateDelta { seq: number; tick: number; ops: DeltaOp[] }
@@ -198,4 +199,6 @@ export type Order =
   | { type: 'schedule'; delay_ticks: number; order: Order }
   | { type: 'spy'; target_country: number; mission: string }
   | { type: 'nuclear'; action: string; target?: number | null }
-  | { type: 'propose_treaty'; target_country: number; take: number[]; reparations?: number; demilitarized?: number[]; guarantees?: number[] };
+  | { type: 'propose_treaty'; target_country: number; take: number[]; reparations?: number; demilitarized?: number[]; guarantees?: number[] }
+  | { type: 'set_war_economy'; enabled: boolean }
+  | { type: 'assign_general'; army_id: number; name: string };

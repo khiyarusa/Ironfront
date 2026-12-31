@@ -339,6 +339,19 @@
     if (!selectedState) return;
     sendOrder({ type: 'spy', target_country: selectedState.controller, mission });
   }
+  function toggleWarEconomy() {
+    sendOrder({ type: 'set_war_economy', enabled: !myCountryPub?.war_economy });
+  }
+  function assignGeneral() {
+    if (selectedArmyId === null) return;
+    sendOrder({ type: 'assign_general', army_id: selectedArmyId, name: 'General' });
+  }
+  function unitRank(xp: number | undefined, l: Lang): string {
+    const v = xp || 0;
+    if (v >= 30) return t(l, 'elite');
+    if (v >= 8) return t(l, 'veteran');
+    return '';
+  }
   function developNuke() {
     sendOrder({ type: 'nuclear', action: 'develop' });
   }
@@ -884,6 +897,15 @@
           </button>
         {/each}
       </div>
+      <div class="market-box">
+        <div class="mini-title">{tr('market')}</div>
+        <div class="market-row">
+          <span>{tr('oilPrice')} <b>{fmtNum(view.oil_price || 0, lang)}$</b></span>
+          <span>{tr('foodPrice')} <b>{fmtNum(view.food_price || 0, lang)}$</b></span>
+          <span>{tr('goodsPrice')} <b>{fmtNum(view.goods_price || 0, lang)}$</b></span>
+        </div>
+        <button class="war-btn" class:active={myCountryPub?.war_economy} on:click={toggleWarEconomy} data-testid="war-economy-btn">{tr('warEconomy')}: {myCountryPub?.war_economy ? '●' : '○'}</button>
+      </div>
       <div class="nuclear-box">
         <div class="mini-title">{tr('nuclear')} · {tr('nukes')}: {fmtNum(myCountryPub?.nukes || 0, lang)}</div>
         <div class="govern-row">
@@ -905,10 +927,13 @@
         <div class="army-row">
           {#each myArmies.slice(0, 4) as a}
             <button class="army-chip" class:active={selectedArmyId === a.id} on:click={() => (selectedArmyId = a.id)} data-testid="army-chip">
-              <b>{a.name}</b><small>{fmtNum(a.unit_ids.length, lang)}</small>
+              <b>{a.name}</b><small>{a.general ? '★ ' + a.general : fmtNum(a.unit_ids.length, lang)}</small>
             </button>
           {/each}
         </div>
+        {#if selectedArmyId !== null}
+          <button class="front-btn" on:click={assignGeneral} data-testid="assign-general">{tr('assignGeneral')}{selectedArmy?.general ? ' · ' + selectedArmy.general : ''}</button>
+        {/if}
         <div class="stance-row">
           {#each stanceOptions as st}
             <button class="stance-btn" class:active={selectedArmy?.stance === st} on:click={() => setStance(st)} data-testid={'stance-' + st}>{tr('stance_' + st)}</button>
@@ -1132,7 +1157,7 @@
                     <span class="unit-badge">{@html iconSvg(u.kind)}</span>
                     <span class="grow">
                       <b>{tr('unit_' + u.kind)}</b>
-                      <small>{fmtNum(u.strength, lang)}% · {tr('supply')} {fmtNum(u.supply, lang)}% · {u.mission ? tr(u.mission) : u.state === 'moving' ? '↗' : u.state === 'attacking' ? '⚔' : '●'}</small>
+                      <small>{fmtNum(u.strength, lang)}% · {tr('supply')} {fmtNum(u.supply, lang)}% · {u.mission ? tr(u.mission) : u.state === 'moving' ? '↗' : u.state === 'attacking' ? '⚔' : '●'}{#if (u.xp || 0) > 0} · ⭐ {fmtNum(u.xp || 0, lang)} {unitRank(u.xp, lang)}{/if}{#if u.general} · {u.general}{/if}</small>
                     </span>
                   </button>
                 {/each}

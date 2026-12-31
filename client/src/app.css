@@ -469,3 +469,10 @@ body { overscroll-behavior: none; }
 .intel-row { padding: 4px 6px; border-radius: 8px; background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.06); font-size: 9.5px; color: var(--muted); }
 .intel-row b { display: block; color: #b9d8f5; font-size: 9px; margin-bottom: 1px; }
 .diplo-row { grid-template-columns: repeat(3, 1fr) !important; }
+
+.market-box { margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,.07); }
+.market-row { display: flex; gap: 4px; flex-wrap: wrap; font-size: 9px; color: var(--muted); margin-bottom: 5px; }
+.market-row span { padding: 2px 5px; border-radius: 7px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.06); }
+.market-row b { color: #ffe1a8; }
+.war-btn { width: 100%; padding: 5px 7px; border-radius: 9px; font-size: 10px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.10); color: var(--text); }
+.war-btn.active { background: rgba(255,120,80,.14); border-color: rgba(255,120,80,.5); color: #ffd0bd; }
