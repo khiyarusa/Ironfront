@@ -3,6 +3,7 @@
 // web tiles/graphs into client/static/world. See data/PROVENANCE.md and data/BORDERS.md.
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
@@ -115,26 +116,83 @@ fn dp_simplify(pts: &[Pt], tol: f64) -> Vec<Pt> {
     pts.iter().enumerate().filter_map(|(i, p)| if keep[i] { Some(*p) } else { None }).collect()
 }
 
-fn simplify_ring(ring: &[Pt], tol: f64) -> Option<Vec<Pt>> {
+fn simplify_closed_ring(pts: &[Pt], tol: f64) -> Vec<Pt> {
+    let mut open: &[Pt] = pts;
+    if pts.len() > 3 {
+        let (a, b) = (pts[0], pts[pts.len() - 1]);
+        if (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9 {
+            open = &pts[..pts.len() - 1];
+        }
+    }
+    if open.len() <= 3 { return open.to_vec(); }
+    // A closed ring has identical endpoints; split it into two open arcs at the farthest vertex
+    // before Douglas-Peucker so the whole outline is preserved instead of collapsing to one chord.
+    let mut k = 1usize;
+    let mut maxd = -1.0f64;
+    for (i, p) in open.iter().enumerate().skip(1) {
+        let d = (p.0 - open[0].0).powi(2) + (p.1 - open[0].1).powi(2);
+        if d > maxd { maxd = d; k = i; }
+    }
+    if k == 0 || k + 1 >= open.len() { return open.to_vec(); }
+    let a = dp_simplify(&open[..=k], tol);
+    let b = dp_simplify(&open[k..], tol);
+    let mut out = a;
+    if b.len() > 1 { out.extend_from_slice(&b[1..]); }
+    if let Some(first) = out.first().copied() { out.push(first); }
+    out
+}
+
+fn quantize_ring(ring: &[Pt], decimals: i32) -> Option<Vec<Pt>> {
+    if ring.len() < 4 { return None; }
+    let k = 10f64.powi(decimals);
+    let mut out: Vec<Pt> = ring.iter().map(|(x, y)| {
+        ((x * k).round() / k, (y * k).round() / k)
+    }).collect();
+    out.dedup_by(|a, b| (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9);
+    if out.len() < 4 { return None; }
+    if let (Some(a), Some(b)) = (out.first(), out.last()) {
+        if (a.0 - b.0).abs() > 1e-9 || (a.1 - b.1).abs() > 1e-9 { out.push(*a); }
+    }
+    if out.len() < 4 || ring_area(&out) <= 1e-9 { None } else { Some(out) }
+}
+
+fn simplify_ring_prec(ring: &[Pt], tol: f64, decimals: i32) -> Option<Vec<Pt>> {
     if ring.len() < 4 { return None; }
     let mut r = ring.to_vec();
     // ensure closed
     if let (Some(a), Some(b)) = (r.first(), r.last()) {
         if (a.0 - b.0).abs() > 1e-9 || (a.1 - b.1).abs() > 1e-9 { r.push(*a); }
     }
-    let s = dp_simplify(&r, tol);
+    let s = simplify_closed_ring(&r, tol);
     if s.len() < 4 { return None; }
-    // quantise to 2 decimals and build flat closed ring
-    let mut out: Vec<Pt> = s.iter().map(|(x, y)| {
-        ((x * 100.0).round() / 100.0, (y * 100.0).round() / 100.0)
-    }).collect();
-    // dedupe consecutive equal points
-    out.dedup_by(|a, b| (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9);
-    if out.len() < 4 { return None; }
-    if let (Some(a), Some(b)) = (out.first(), out.last()) {
-        if (a.0 - b.0).abs() > 1e-9 || (a.1 - b.1).abs() > 1e-9 { out.push(*a); }
+    quantize_ring(&s, decimals)
+}
+
+fn simplify_ring(ring: &[Pt], tol: f64) -> Option<Vec<Pt>> {
+    // Standard tiles stay at 2-decimal precision to keep the weak-phone payload small.
+    simplify_ring_prec(ring, tol, 2)
+}
+
+fn simplify_ring_tiered(ring: &[Pt], tol: f64) -> Option<Vec<Pt>> {
+    // Tiny provinces can collapse at 2 decimals or when the tolerance exceeds their size;
+    // retry with extra precision and tighter tolerance so every land polygon keeps its real shape.
+    let raw_area = ring_area(ring).abs();
+    let mut best: Option<(f64, Vec<Pt>)> = None;
+    for (factor, decimals) in [(1.0, 2), (0.5, 2), (0.25, 3), (0.1, 3), (0.05, 4), (0.02, 4)] {
+        if let Some(s) = simplify_ring_prec(ring, tol * factor, decimals) {
+            if s.len() < 4 { continue; }
+            let a = ring_area(&s).abs();
+            if raw_area <= 1e-9 || a >= raw_area * 0.22 {
+                return Some(s);
+            }
+            let err = (a - raw_area).abs();
+            if best.as_ref().map(|(be, _)| err < *be).unwrap_or(true) {
+                best = Some((err, s));
+            }
+        }
     }
-    if out.len() < 4 { None } else { Some(out) }
+    if let Some((_, s)) = best { return Some(s); }
+    quantize_ring(ring, 4)
 }
 
 fn flat_ring(ring: &[Pt]) -> Vec<Value> {
@@ -202,6 +260,84 @@ fn point_in_rings(x: f64, y: f64, rings: &[Vec<Pt>]) -> bool {
     rings.iter().any(|r| point_in_ring(x, y, r))
 }
 
+/// Returns a label/center point guaranteed to lie inside the province's largest rendered land ring.
+/// Natural Earth's published label latitude/longitude is often offshore; this recomputes an interior
+/// point from the actual land polygon instead.
+fn interior_point_checked(rings: &[Vec<Pt>], also: Option<&[Vec<Pt>]>) -> Option<(f64, f64)> {
+    let r = rings.iter().max_by(|a, b| {
+        ring_area(a).partial_cmp(&ring_area(b)).unwrap_or(Ordering::Equal)
+    })?;
+    let ok = |x: f64, y: f64| point_in_ring(x, y, r) && also.map(|rs| point_in_rings(x, y, rs)).unwrap_or(true);
+    let (cx, cy) = centroid_of(&[r.clone()]);
+    if r.len() >= 3 && ok(cx, cy) {
+        return Some((cx, cy));
+    }
+    let (mut minx, mut miny, mut maxx, mut maxy) = (f64::INFINITY, f64::INFINITY, -f64::INFINITY, -f64::INFINITY);
+    for (x, y) in r {
+        minx = minx.min(*x); maxx = maxx.max(*x);
+        miny = miny.min(*y); maxy = maxy.max(*y);
+    }
+    if !(minx.is_finite() && miny.is_finite() && maxx.is_finite() && maxy.is_finite()) {
+        return r.first().copied();
+    }
+    let tx = cx.clamp(minx, maxx);
+    let ty = cy.clamp(miny, maxy);
+    let mut best: Option<(f64, (f64, f64))> = None;
+    for step in 1..=64 {
+        let y = miny + (maxy - miny) * (step as f64) / 65.0;
+        let mut xs: Vec<f64> = Vec::new();
+        let n = r.len();
+        for i in 0..n {
+            let (x1, y1) = r[i];
+            let (x2, y2) = r[(i + 1) % n];
+            if (y1 > y) != (y2 > y) {
+                xs.push(x1 + (y - y1) * (x2 - x1) / (y2 - y1));
+            }
+        }
+        xs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
+        let mut i = 0;
+        while i + 1 < xs.len() {
+            if xs[i + 1] > xs[i] {
+                for f in [0.5, 0.25, 0.75, 0.1, 0.9] {
+                    let x = xs[i] + (xs[i + 1] - xs[i]) * f;
+                    if ok(x, y) {
+                        let d = (x - tx).powi(2) + (y - ty).powi(2);
+                        if best.map(|(bd, _)| d < bd).unwrap_or(true) { best = Some((d, (x, y))); }
+                        break;
+                    }
+                }
+            }
+            i += 2;
+        }
+    }
+    if let Some((_, p)) = best { return Some(p); }
+    for gy in 0..=80 {
+        let y = miny + (maxy - miny) * (gy as f64) / 80.0;
+        for gx in 0..=80 {
+            let x = minx + (maxx - minx) * (gx as f64) / 80.0;
+            if ok(x, y) { return Some((x, y)); }
+        }
+    }
+    None
+}
+
+fn interior_point(rings: &[Vec<Pt>], also: Option<&[Vec<Pt>]>) -> Option<(f64, f64)> {
+    if let Some(a) = also {
+        return interior_point_checked(rings, Some(a))
+            .or_else(|| interior_point_checked(a, Some(rings)));
+    }
+    interior_point_checked(rings, None).or_else(|| {
+        let r = rings.iter().max_by(|a, b| {
+            ring_area(a).partial_cmp(&ring_area(b)).unwrap_or(Ordering::Equal)
+        })?;
+        let (cx, cy) = centroid_of(&[r.clone()]);
+        if point_in_ring(cx, cy, r) { Some((cx, cy)) }
+        else {
+            let n = r.len().max(1) as f64;
+            Some((r.iter().map(|p| p.0).sum::<f64>() / n, r.iter().map(|p| p.1).sum::<f64>() / n))
+        }
+    })
+}
 fn bbox(rings: &[Vec<Pt>]) -> (f64, f64, f64, f64) {
     let mut b = (180.0, 90.0, -180.0, -90.0);
     for r in rings {
@@ -293,12 +429,12 @@ fn main() {
         for r in &rings_full {
             let a = ring_area(r);
             if a < 8.0 && rings_full.len() > 1 { continue; }
-            if let Some(s) = simplify_ring(r, 0.28) { lod0.push(s); }
+            if let Some(s) = simplify_ring_tiered(r, 1.00) { lod0.push(s); }
         }
         if lod0.is_empty() {
             // keep at least the largest ring even if tiny (small island states)
             if let Some(r) = rings_full.iter().max_by(|a, b| ring_area(a).partial_cmp(&ring_area(b)).unwrap()) {
-                if let Some(s) = simplify_ring(r, 0.01) { lod0.push(s); }
+                if let Some(s) = simplify_ring_tiered(r, 0.01) { lod0.push(s); }
             }
         }
         let cid = countries.len();
@@ -365,24 +501,41 @@ fn main() {
         for r in &rings_full {
             let a = ring_area(r);
             if a < 0.02 && rings_full.len() > 1 { continue; }
-            if let Some(s) = simplify_ring(r, 0.16) { lod1.push(s); }
-            if let Some(s) = simplify_ring(r, 0.085) { lod2.push(s); }
+            if let Some(s) = simplify_ring_tiered(r, 0.44) { lod1.push(s); }
+            if let Some(s) = simplify_ring_tiered(r, 0.23) { lod2.push(s); }
         }
         if lod1.is_empty() {
             if let Some(r) = rings_full.iter().max_by(|a, b| ring_area(a).partial_cmp(&ring_area(b)).unwrap()) {
-                if let Some(s) = simplify_ring(r, 0.005) { lod1.push(s.clone()); lod2.push(s); }
+                // Tiny island/microstate polygons collapse at 2 decimals; keep a 4-decimal land ring.
+                if let Some(s) = quantize_ring(r, 4) { lod1.push(s.clone()); lod2.push(s); }
             }
         }
         if lod2.is_empty() { lod2 = lod1.clone(); }
-        let name = prop_str(p, "name_en").or_else(|| prop_str(p, "name")).unwrap_or_default();
-        let fa = prop_str(p, "name_fa").unwrap_or_else(|| name.clone());
+        let mut name = prop_str(p, "name_en").or_else(|| prop_str(p, "name")).unwrap_or_default();
+        let mut fa = prop_str(p, "name_fa").unwrap_or_default();
+        if name.is_empty() {
+            let note = prop_str(p, "note").unwrap_or_default();
+            if note.to_lowercase().contains("minor island") {
+                name = format!("{} Minor Islands", countries[cid].name);
+                fa = format!("جزایر کوچک {}", countries[cid].fa);
+            } else if let Some(g) = prop_str(p, "gn_name").or_else(|| prop_str(p, "woe_name")) {
+                name = g;
+            } else {
+                name = format!("{} Province", countries[cid].name);
+                fa = format!("استان {}", countries[cid].fa);
+            }
+        }
+        if fa.is_empty() { fa = name.clone(); }
         let disputed = countries[cid].disputed || {
             let l = name.to_lowercase();
             l.contains("crimea") || l.contains("kashmir") || l.contains("nagorno") || l.contains("abkhaz") || l.contains("south ossetia") || l.contains("transnistria") || l.contains("somaliland")
         };
         let pid = provs.len();
-        let lat = prop_f64(p, "latitude").unwrap_or(0.0);
-        let lon = prop_f64(p, "longitude").unwrap_or(0.0);
+        let (lon, lat) = interior_point(&lod2, Some(&lod1))
+            .or_else(|| interior_point(&lod1, Some(&lod2)))
+            .unwrap_or_else(|| {
+                (prop_f64(p, "longitude").unwrap_or(0.0), prop_f64(p, "latitude").unwrap_or(0.0))
+            });
         let area: f64 = rings_full.iter().map(|r| ring_area(r)).sum();
         provs_by_c[cid].push(pid);
         provs.push(Prov {
@@ -1062,9 +1215,13 @@ fn main() {
     }
     let mut provinces_json: Vec<Value> = Vec::new();
     for p in &provs {
+        let (mut out_lon, mut out_lat) = (round4(p.lon), round4(p.lat));
+        if !point_in_rings(out_lon, out_lat, &p.lod2) || !point_in_rings(out_lon, out_lat, &p.lod1) {
+            out_lon = p.lon; out_lat = p.lat;
+        }
         provinces_json.push(json!({
             "c": p.cid, "name": p.name, "fa": p.fa,
-            "lat": round2(p.lat), "lon": round2(p.lon), "area": p.area.round(),
+            "lat": out_lat, "lon": out_lon, "area": p.area.round(),
             "pop": p.pop.round(), "gdp": p.gdp.round(), "industry": p.industry.round(),
             "terrain": p.terrain, "port": p.port, "air": p.air, "cap": p.cap,
             "disputed": p.disputed,

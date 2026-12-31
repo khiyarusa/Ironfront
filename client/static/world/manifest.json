@@ -1,70 +1,70 @@
 {
   "files": [
     {
+      "bytes": 80135,
       "file": "meta-base.json",
-      "bytes": 76482,
-      "gzip": 16120,
-      "sha256": "d146c4afe2e2973d237844d6a511f955815e688f17918c07e6c6beceee180ab7"
+      "gzip": 16299,
+      "sha256": "7c2dc3a6be4318eab5ccb86ef7ee1bafc975dd04b81059cc58f348998baa153e"
     },
     {
+      "bytes": 1415978,
       "file": "meta.json",
-      "bytes": 1397933,
-      "gzip": 205089,
-      "sha256": "e4d3e4c91e70cc68142681a396cb239e432c87797c15a05fcc2de7c7c0b2058f"
+      "gzip": 219170,
+      "sha256": "1f405c944aee6a55595c72b52aff43516f5553c01f7f2ae1a0e4ac4c69a638a0"
     },
     {
+      "bytes": 320432,
       "file": "lod0.json",
-      "bytes": 121322,
-      "gzip": 44384,
-      "sha256": "ddfb5b5963787caf8c49a87436874bef9c708fed3249d30e5258f320c5a6bfc7"
+      "gzip": 117088,
+      "sha256": "324df151d309f77338ab28373b8949b74e14fa93484973665f670b2583c1d4e3"
     },
     {
+      "bytes": 695536,
       "file": "lod1.json",
-      "bytes": 723044,
-      "gzip": 235323,
-      "sha256": "d0c3fe64bb62f4545ec92ca9d168d77901c76be77b49425d5605c790b01668fd"
+      "gzip": 240092,
+      "sha256": "8a2f32b6b1d9a5e8386eb708a973f8a609efd17cfccbf20cab77b0c5da637be3"
     },
     {
+      "bytes": 789188,
       "file": "lod2.json",
-      "bytes": 1124329,
-      "gzip": 363563,
-      "sha256": "48236fd0849661ed185c51b7f4a12ff78567b7d4e726314c4aca6e1c0c5ae64c"
+      "gzip": 269287,
+      "sha256": "bb89fe4baa620f070c185e38180fe2f6f019be618ae1ac80b3d5111d957a8633"
     },
     {
+      "bytes": 455687,
       "file": "graph.json",
-      "bytes": 455721,
-      "gzip": 135941,
-      "sha256": "b941dfe10002de41e26847c3b9cf8a47ca9c564d14fadfd3b4a8ce3803ade288"
+      "gzip": 136559,
+      "sha256": "fd4cbee6eefb81a1710e23627d07f5199e68d3f2ba845e993f3d8b8afc627921"
     },
     {
+      "bytes": 97724,
       "file": "seas.json",
-      "bytes": 95008,
-      "gzip": 34228,
-      "sha256": "141425383fd56b86571ee90d5a082432c88a11ff9e0ec4dad7dca0a6dbb66f4b"
+      "gzip": 35299,
+      "sha256": "c04582b9ac8ce04ee0c7becc0acd39aa00556807a2f061e1e28b73891e2027cf"
     },
     {
-      "file": "roadslines.json",
       "bytes": 507003,
-      "gzip": 95225,
+      "file": "roadslines.json",
+      "gzip": 95444,
       "sha256": "22b329a18b99dfd394e83a9c5ee38131315af493716fe11e0114c435d13d4719"
     },
     {
-      "file": "raillines.json",
       "bytes": 111708,
-      "gzip": 21490,
+      "file": "raillines.json",
+      "gzip": 21482,
       "sha256": "9ec05a1ecc91b7a5206509284a2eecfdfbc625ed687a25a07460e38f94f0197f"
     },
     {
-      "file": "rivers.json",
       "bytes": 2,
+      "file": "rivers.json",
       "gzip": 22,
       "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     },
     {
+      "bytes": 896281,
       "file": "points.json",
-      "bytes": 896282,
-      "gzip": 239375,
-      "sha256": "f0225dbd564f844840300d11d6b61e8006d90b676fc3265fbbe564ba26231bdf"
+      "gzip": 239817,
+      "sha256": "ba574d761957689429de7ddd51b6ef9f7c3177a72a9d9c45a5480a18076da88f"
     }
   ],
   "generated": "2026-12-30",
