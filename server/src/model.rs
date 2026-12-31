@@ -84,6 +84,8 @@ pub struct CountryState {
     pub battles_won: u32,
     #[serde(default)]
     pub nukes: u32,
+    #[serde(default)]
+    pub war_economy: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -116,6 +118,8 @@ pub struct CountryPublic {
     pub battles_won: u32,
     #[serde(default)]
     pub nukes: u32,
+    #[serde(default)]
+    pub war_economy: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -177,6 +181,10 @@ pub struct Unit {
     /// Naval/air mission: bombing, superiority, patrol, blockade.
     #[serde(default)]
     pub mission: Option<String>,
+    #[serde(default)]
+    pub xp: f32,
+    #[serde(default)]
+    pub general: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -197,6 +205,10 @@ pub struct UnitView {
     pub stance: String,
     #[serde(default)]
     pub mission: Option<String>,
+    #[serde(default)]
+    pub xp: f32,
+    #[serde(default)]
+    pub general: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -210,6 +222,8 @@ pub struct Army {
     pub front_country: Option<Cid>,
     #[serde(default)]
     pub plan_id: Option<u64>,
+    #[serde(default)]
+    pub general: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -536,6 +550,10 @@ pub enum Order {
         #[serde(default)]
         execute_tick: Option<u64>,
     },
+    /// Toggle war economy (conversion) while at war.
+    SetWarEconomy { enabled: bool },
+    /// Assign a general to an army.
+    AssignGeneral { army_id: u64, name: String },
     /// Espionage mission: mission = recon | sabotage against target_country.
     Spy { target_country: Cid, mission: String },
     /// Nuclear programme: action = develop | launch (target pid for launch).
@@ -642,9 +660,15 @@ pub struct GameState {
     pub intel_reports: Vec<IntelReport>,
     #[serde(default)]
     pub next_intel_id: u64,
+    #[serde(default = "default_food_price")]
+    pub food_price: f64,
+    #[serde(default = "default_goods_price")]
+    pub goods_price: f64,
 }
 
 fn default_oil_price() -> f64 { 60.0 }
+fn default_food_price() -> f64 { 20.0 }
+fn default_goods_price() -> f64 { 30.0 }
 fn default_tension() -> f32 { 15.0 }
 
 /// Last-known enemy contact kept for a viewer after the unit leaves sensor range.
@@ -709,6 +733,10 @@ pub struct PlayerView {
     pub coalitions: Vec<Coalition>,
     #[serde(default)]
     pub intel_reports: Vec<IntelReport>,
+    #[serde(default)]
+    pub food_price: f64,
+    #[serde(default)]
+    pub goods_price: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -745,7 +773,7 @@ pub enum DeltaOp {
     SetPockets { pockets: Vec<Pocket> },
     SetStrikes { strikes: Vec<Strike> },
     SetStraits { straits: Vec<StraitStatus> },
-    SetMarket { oil_price: f64, world_tension: f32 },
+    SetMarket { oil_price: f64, world_tension: f32, #[serde(default)] food_price: f64, #[serde(default)] goods_price: f64 },
     SetWorldEvents { events: Vec<WorldEventActive> },
     SetChat { chat: Vec<ChatMessage> },
     SetPendingOrders { pending: Vec<PendingOrder> },

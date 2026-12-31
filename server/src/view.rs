@@ -79,6 +79,7 @@ impl GameState {
             capitals_taken: c.capitals_taken,
             battles_won: c.battles_won,
             nukes: c.nukes,
+            war_economy: c.war_economy,
         }
     }
 
@@ -207,6 +208,8 @@ impl GameState {
             pending_orders,
             coalitions: self.coalitions.clone(),
             intel_reports,
+            food_price: (self.food_price * 100.0).round() / 100.0,
+            goods_price: (self.goods_price * 100.0).round() / 100.0,
         }
     }
 }
@@ -228,6 +231,8 @@ impl Unit {
             target: if friendly { self.target } else { None },
             stance: self.stance.clone(),
             mission: if friendly { self.mission.clone() } else { None },
+            xp: (self.xp * 10.0).round() / 10.0,
+            general: if friendly { self.general.clone() } else { String::new() },
         }
     }
 }
@@ -290,8 +295,12 @@ pub fn diff_views(old: &PlayerView, new: &PlayerView) -> Vec<DeltaOp> {
     if old.pockets != new.pockets { ops.push(DeltaOp::SetPockets { pockets: new.pockets.clone() }); }
     if old.strikes != new.strikes { ops.push(DeltaOp::SetStrikes { strikes: new.strikes.clone() }); }
     if old.straits != new.straits { ops.push(DeltaOp::SetStraits { straits: new.straits.clone() }); }
-    if old.oil_price != new.oil_price || old.world_tension != new.world_tension {
-        ops.push(DeltaOp::SetMarket { oil_price: new.oil_price, world_tension: new.world_tension });
+    if old.oil_price != new.oil_price || old.world_tension != new.world_tension
+        || old.food_price != new.food_price || old.goods_price != new.goods_price {
+        ops.push(DeltaOp::SetMarket {
+            oil_price: new.oil_price, world_tension: new.world_tension,
+            food_price: new.food_price, goods_price: new.goods_price,
+        });
     }
     if old.world_events != new.world_events { ops.push(DeltaOp::SetWorldEvents { events: new.world_events.clone() }); }
     if old.chat != new.chat { ops.push(DeltaOp::SetChat { chat: new.chat.clone() }); }
@@ -349,7 +358,10 @@ pub fn apply_delta(view: &mut PlayerView, delta: &StateDelta) {
             DeltaOp::SetPockets { pockets } => view.pockets = pockets.clone(),
             DeltaOp::SetStrikes { strikes } => view.strikes = strikes.clone(),
             DeltaOp::SetStraits { straits } => view.straits = straits.clone(),
-            DeltaOp::SetMarket { oil_price, world_tension } => { view.oil_price = *oil_price; view.world_tension = *world_tension; }
+            DeltaOp::SetMarket { oil_price, world_tension, food_price, goods_price } => {
+                view.oil_price = *oil_price; view.world_tension = *world_tension;
+                view.food_price = *food_price; view.goods_price = *goods_price;
+            }
             DeltaOp::SetWorldEvents { events } => view.world_events = events.clone(),
             DeltaOp::SetChat { chat } => view.chat = chat.clone(),
             DeltaOp::SetPendingOrders { pending } => view.pending_orders = pending.clone(),

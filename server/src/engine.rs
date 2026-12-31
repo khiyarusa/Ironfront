@@ -143,7 +143,7 @@ pub fn initialize_game(
             ai_personality: if is_picked { "player".to_string() } else { ai_personality_for(seed, cid) },
             tech_industry: 0, tech_arms: 0, tech_logistics: 0,
             war_weariness: 0.0, refugees: 0.0, last_active_tick: 0,
-            medals: Vec::new(), capitals_taken: 0, battles_won: 0, nukes: 0,
+            medals: Vec::new(), capitals_taken: 0, battles_won: 0, nukes: 0, war_economy: false,
         });
         let _ = c;
     }
@@ -196,6 +196,8 @@ pub fn initialize_game(
         guarantees: Vec::new(),
         intel_reports: Vec::new(),
         next_intel_id: 1,
+        food_price: 20.0,
+        goods_price: 30.0,
     };
     // Starting defending units for every country (AI garrisons for the slice).
     for cid in 0..ncountry {
@@ -280,7 +282,7 @@ impl GameState {
             id, owner, kind, strength: 100.0, morale, supply: 100.0,
             location, route: Vec::new(), route_idx: 0, progress: 0.0,
             state: UnitState::Defending, target: None, created_tick: self.tick,
-            stance: "hold".to_string(), mission: None,
+            stance: "hold".to_string(), mission: None, xp: 0.0, general: String::new(),
         });
         // New units join the country's first army; create one if none exists yet.
         let existing = self.armies.values().find(|a| a.owner == owner).map(|a| a.id);
@@ -292,7 +294,7 @@ impl GameState {
             let name = format!("Army {}", self.armies.values().filter(|a| a.owner == owner).count() + 1);
             self.armies.insert(aid, Army {
                 id: aid, owner, name, unit_ids: vec![id], stance: "hold".to_string(),
-                front_country: None, plan_id: None,
+                front_country: None, plan_id: None, general: String::new(),
             });
         }
         id
@@ -312,7 +314,7 @@ impl GameState {
                 self.next_army_id = aid + 1;
                 self.armies.insert(aid, Army {
                     id: aid, owner, name: "Army 1".to_string(), unit_ids: vec![uid],
-                    stance: "hold".to_string(), front_country: None, plan_id: None,
+                    stance: "hold".to_string(), front_country: None, plan_id: None, general: String::new(),
                 });
             }
         }
@@ -683,6 +685,7 @@ impl GameState {
         self.tick_ai_diplomacy(world);
         if self.tick % 8 == 0 { self.refresh_weather(world); }
         self.tick_world_events(world);
+        self.tick_climate();
         self.tick_market();
         self.recompute_scores(world);
         self.tick_coalition(world);
@@ -1357,9 +1360,11 @@ impl GameState {
             defender_ids.sort_unstable();
             let attacker_power: f32 = attacker_ids.iter().filter_map(|id| self.units.get(id)).map(|u| {
                 let stance_mult = match u.stance.as_str() { "push" => 1.25, "advance" => 1.10, "hold" => 0.92, _ => 1.0 };
+                let xp_mult = 1.0 + (u.xp.min(100.0) / 100.0) * 0.25;
+                let gen_mult = if u.general.is_empty() { 1.0 } else { 1.08 };
                 (u.strength / 100.0).max(0.05) * (u.morale / 100.0).max(0.15) * u.kind.power()
                     * (0.5 + 0.5 * (u.supply / 100.0).clamp(0.2, 1.0)) * stance_mult * self.plan_bonus_for(u.owner, pid)
-                    * self.country_combat_factor(u.owner)
+                    * self.country_combat_factor(u.owner) * xp_mult * gen_mult
                     * weather_attack_mult(&self.provinces[pidx].weather)
             }).sum();
             let jitter = self.deterministic_jitter(pid);
@@ -1408,6 +1413,7 @@ impl GameState {
                             if let Some(u) = self.units.get_mut(id) {
                                 u.state = UnitState::Defending; u.target = None;
                                 u.route.clear(); u.route_idx = 0; u.progress = 0.0;
+                                u.xp = (u.xp + 12.0).min(100.0);
                             }
                         }
                     }
@@ -1423,9 +1429,11 @@ impl GameState {
                 * (1.0 + p.defense / 28.0 + p.fort as f32 * 0.09 + p.airdefense as f32 * 0.07 + p.control / 260.0);
             let defender_power: f32 = defender_ids.iter().filter_map(|id| self.units.get(id)).map(|u| {
                 let stance_mult = match u.stance.as_str() { "hold" => 1.20, "push" => 1.10, "fallback" => 0.9, "reserve" => 0.8, _ => 1.0 };
+                let xp_mult = 1.0 + (u.xp.min(100.0) / 100.0) * 0.25;
+                let gen_mult = if u.general.is_empty() { 1.0 } else { 1.08 };
                 (u.strength / 100.0).max(0.05) * (u.morale / 100.0).max(0.15) * u.kind.power()
                     * (0.5 + 0.5 * (u.supply / 100.0).clamp(0.2, 1.0)) * stance_mult
-                    * self.country_combat_factor(u.owner)
+                    * self.country_combat_factor(u.owner) * xp_mult * gen_mult
             }).sum::<f32>() * defense_mult * weather_defense_mult(&self.provinces[pidx].weather);
             let att_eff = attacker_power * jitter;
             let def_eff = defender_power / jitter.max(0.5);
@@ -1461,6 +1469,12 @@ impl GameState {
                     if u.strength <= 5.0 { destroy_units.push(*id); }
                 }
             }
+            for id in &attacker_ids {
+                if let Some(u) = self.units.get_mut(id) { u.xp = (u.xp + 0.5).min(100.0); }
+            }
+            for id in &defender_ids {
+                if let Some(u) = self.units.get_mut(id) { u.xp = (u.xp + 0.5).min(100.0); }
+            }
             b.attacker_casualties += att_cas;
             b.defender_casualties += def_cas;
             b.attackers = attacker_ids.len() as u32;
@@ -1470,6 +1484,9 @@ impl GameState {
             let remaining_defenders: Vec<u64> = defender_ids.iter().copied().filter(|id| !destroy_units.contains(id)).collect();
             let remaining_attackers: Vec<u64> = attacker_ids.iter().copied().filter(|id| !destroy_units.contains(id)).collect();
             if remaining_defenders.is_empty() || b.control >= 100.0 {
+                for id in &remaining_attackers {
+                    if let Some(u) = self.units.get_mut(id) { u.xp = (u.xp + 15.0).min(100.0); }
+                }
                 // Defenders routed: retreat to an adjacent friendly province if possible, else destroyed.
                 for id in remaining_defenders {
                     let dest = self.units.get(&id).and_then(|u| {
@@ -1605,7 +1622,8 @@ impl GameState {
                 self.world_tension = (self.world_tension + 2.0).min(100.0);
                 let pfa = world.meta.provinces[pid].fa.clone();
                 let pen = world.meta.provinces[pid].name.clone();
-                (Some(pid as Pid), format!("بلای طبیعی در {pfa}"), format!("Disaster in {pen}"))
+                let ckind = ["climate_drought", "climate_flood", "climate_quake", "climate_heat"][((h >> 3) % 4) as usize];
+                (Some(pid as Pid), format!("بلای اقلیمی در {pfa}"), format!("Climate disaster in {pen}"))
             }
             "chokepoint_closure" => {
                 if let Some(s) = world.graph.straits.get((h as usize) % world.graph.straits.len().max(1)) {
@@ -1640,8 +1658,11 @@ impl GameState {
         let id = self.next_event_id;
         self.next_event_id += 1;
         let until = tick + 18;
+        let stored_kind = if kind == "disaster" {
+            ["climate_drought", "climate_flood", "climate_quake", "climate_heat"][((h >> 3) % 4) as usize].to_string()
+        } else { kind.to_string() };
         self.world_events.push(WorldEventActive {
-            id, kind: kind.to_string(), title_fa: fa.clone(), title_en: en.clone(), pid, until_tick: until,
+            id, kind: stored_kind, title_fa: fa.clone(), title_en: en.clone(), pid, until_tick: until,
         });
         if self.world_events.len() > 12 { let cut = self.world_events.len() - 12; self.world_events.drain(0..cut); }
         self.push_event("world_event", &fa, &en, pid, None, 2);
@@ -1651,6 +1672,46 @@ impl GameState {
         if self.tick % 4 != 0 { return; }
         let target = 55.0 + self.world_tension as f64 * 0.75 + self.world_events.len() as f64 * 4.0;
         self.oil_price = (self.oil_price * 0.72 + target * 0.28).clamp(20.0, 220.0);
+        let food_target = 18.0 + self.world_tension as f64 * 0.35 + self.oil_price * 0.06;
+        self.food_price = (self.food_price * 0.72 + food_target * 0.28).clamp(8.0, 120.0);
+        let goods_target = 26.0 + self.world_tension as f64 * 0.5 + self.oil_price * 0.10;
+        self.goods_price = (self.goods_price * 0.72 + goods_target * 0.28).clamp(12.0, 180.0);
+    }
+
+    fn tick_climate(&mut self) {
+        let active: Vec<WorldEventActive> = self.world_events.iter().filter(|e| e.kind.starts_with("climate_")).cloned().collect();
+        for ev in active {
+            let Some(pid) = ev.pid else { continue };
+            let pidx = pid as usize;
+            if pidx >= self.provinces.len() { continue; }
+            match ev.kind.as_str() {
+                "climate_drought" => {
+                    let p = &mut self.provinces[pidx];
+                    p.supply = (p.supply - 0.8).max(0.0);
+                    let owner = p.owner as usize;
+                    if owner < self.countries.len() { self.countries[owner].food = (self.countries[owner].food - 0.3).max(0.0); }
+                }
+                "climate_flood" => {
+                    let p = &mut self.provinces[pidx];
+                    p.supply = (p.supply - 1.4).max(0.0);
+                    p.infra = (p.infra - 0.01).max(0.0);
+                    let owner = p.owner as usize;
+                    if owner < self.countries.len() { self.countries[owner].food = (self.countries[owner].food - 0.15).max(0.0); }
+                }
+                "climate_quake" => {
+                    let p = &mut self.provinces[pidx];
+                    p.supply = (p.supply - 1.0).max(0.0);
+                    p.industry = (p.industry - 0.05).max(0.0);
+                }
+                "climate_heat" => {
+                    let p = &mut self.provinces[pidx];
+                    p.supply = (p.supply - 1.1).max(0.0);
+                    let owner = p.owner as usize;
+                    if owner < self.countries.len() { self.countries[owner].war_weariness = (self.countries[owner].war_weariness + 0.03).min(100.0); }
+                }
+                _ => {}
+            }
+        }
     }
 
     fn record_anomaly(&mut self, cid: Option<Cid>, kind: &str, detail: &str) {
@@ -1851,24 +1912,29 @@ impl GameState {
             let at_war = self.wars.iter().any(|&(a, b)| a as usize == cid || b as usize == cid);
             let weariness = self.countries[cid].war_weariness as f64;
             let tech_ind = 1.0 + self.countries[cid].tech_industry as f64 * 0.06;
+            let war_eco = self.countries[cid].war_economy;
             let oil_rev = res_oil[cid] * 0.02 * (self.oil_price / 60.0) * trade_factor;
+            let goods_mult = (self.goods_price / 30.0).clamp(0.5, 4.0) * if war_eco { 1.2 } else { 1.0 };
             let tax = (pop[cid] / 1_000_000.0) * 0.42 * trade_factor
-                + industry[cid] * 0.11 * trade_factor * tech_ind
+                + industry[cid] * 0.11 * trade_factor * tech_ind * goods_mult
                 + oil_rev
                 + if at_war { 0.0 } else { 2.5 };
             let upkeep = unit_counts[cid] as f64 * 0.65 + occupied[cid] as f64 * 0.8
                 + fuel_units[cid] as f64 * 0.05 * (self.oil_price / 60.0);
             let oil_gain = res_oil[cid] * 0.045 + 0.4 + refineries[cid] as f64 * 0.55 - fuel_units[cid] as f64 * 0.28;
-            let food_gain = res_food[cid] * 0.05 + 0.5 + farms[cid] as f64 * 0.42 - (unit_counts[cid] as f64 * 0.05);
+            let food_gain = (res_food[cid] * 0.05 + 0.5 + farms[cid] as f64 * 0.42 - (unit_counts[cid] as f64 * 0.05))
+                * (self.food_price / 20.0).clamp(0.5, 3.0) * if war_eco { 0.8 } else { 1.0 };
             let mp_gain = (pop[cid] / 1_000_000.0) * if at_war { 0.22 } else { 0.34 }
                 * (1.0 - self.countries[cid].sanctioned_by.len() as f64 * 0.05).max(0.5)
                 * (1.0 - weariness / 220.0).max(0.35)
-                * (1.0 + recruiting[cid] as f64 * 0.035 + airbases[cid] as f64 * 0.01);
+                * (1.0 + recruiting[cid] as f64 * 0.035 + airbases[cid] as f64 * 0.01)
+                * if war_eco { 1.2 } else { 1.0 };
             let c = &mut self.countries[cid];
             c.money = (c.money + tax - upkeep).max(0.0);
             c.oil = (c.oil + oil_gain).max(0.0);
             c.food = (c.food + food_gain).max(0.0);
             c.manpower = (c.manpower + mp_gain).max(0.0);
+            if war_eco { c.war_weariness = (c.war_weariness + 0.05).min(100.0); }
         }
     }
 
@@ -2559,6 +2625,31 @@ impl GameState {
                     _ => Err("invalid_plan_action".into()),
                 }
             }
+            Order::SetWarEconomy { enabled } => {
+                let at_war = self.wars.iter().any(|&(a, b)| a == actor || b == actor);
+                if enabled && !at_war { return Err("not_at_war".into()); }
+                self.countries[aidx].war_economy = enabled;
+                let a_fa = world.meta.countries[aidx].fa.clone();
+                let a_en = world.meta.countries[aidx].name.clone();
+                if enabled {
+                    self.push_event("war_economy_on", &format!("اقتصاد جنگی {a_fa} روشن شد."), &format!("{a_en} switched to war economy."), None, Some(actor), 2);
+                } else {
+                    self.push_event("war_economy_off", &format!("اقتصاد جنگی {a_fa} خاموش شد."), &format!("{a_en} switched to normal economy."), None, Some(actor), 1);
+                }
+                Ok(format!("war_economy:{enabled}"))
+            }
+            Order::AssignGeneral { army_id, name } => {
+                let army_owner = self.armies.get(&army_id).map(|a| a.owner).ok_or("no_such_army")?;
+                if army_owner != actor { return Err("not_your_army".into()); }
+                let name = name.trim().to_string();
+                if name.is_empty() || name.chars().count() > 24 { return Err("invalid_general".into()); }
+                let unit_ids = self.armies.get(&army_id).map(|a| a.unit_ids.clone()).unwrap_or_default();
+                if let Some(a) = self.armies.get_mut(&army_id) { a.general = name.clone(); }
+                for uid in unit_ids {
+                    if let Some(u) = self.units.get_mut(&uid) { u.general = name.clone(); }
+                }
+                Ok(format!("general:{name}"))
+            }
             Order::Spy { target_country, mission } => {
                 let tidx = target_country as usize;
                 if tidx >= self.countries.len() || target_country == actor || !self.countries[tidx].alive { return Err("invalid_target".into()); }
@@ -2921,6 +3012,7 @@ impl GameState {
             "anomalies": self.anomalies, "next_anomaly_id": self.next_anomaly_id,
             "coalitions": self.coalitions, "season_history": self.season_history,
             "guarantees": self.guarantees, "intel_reports": self.intel_reports, "next_intel_id": self.next_intel_id,
+            "food_price": self.food_price, "goods_price": self.goods_price,
         });
         let mut h = Sha256::new();
         h.update(canonical.to_string().as_bytes());
@@ -4108,9 +4200,92 @@ mod tests {
         for c in &st.countries { assert!(c.money >= 0.0 && c.oil >= 0.0 && c.food >= 0.0 && c.manpower >= 0.0); }
     }
 
+    #[test]
+    fn climate_disasters_ongoing_effects_and_resources_safe() {
+        let w = world();
+        let mut st = initialize_game(&w, "season", 1.0, 1301, &test_picks());
+        let iran = w.country_by_code["IRN"] as Cid;
+        let pid = w.country_provinces(iran as usize)[0];
+        st.provinces[pid].supply = 60.0; st.countries[iran as usize].food = 100.0;
+        st.world_events.push(WorldEventActive { id: 1, kind: "climate_drought".into(), title_fa: "خشکسالی".into(), title_en: "Drought".into(), pid: Some(pid as Pid), until_tick: 999 });
+        let f0 = st.countries[iran as usize].food; let s0 = st.provinces[pid].supply;
+        st.tick_climate();
+        assert!(st.provinces[pid].supply < s0 && st.countries[iran as usize].food < f0);
+        st.provinces[pid].supply = 60.0; st.provinces[pid].infra = 10.0;
+        st.world_events = vec![WorldEventActive { id: 2, kind: "climate_flood".into(), title_fa: "سیل".into(), title_en: "Flood".into(), pid: Some(pid as Pid), until_tick: 999 }];
+        st.tick_climate();
+        assert!(st.provinces[pid].supply < 60.0 && st.provinces[pid].infra <= 10.0);
+        st.provinces[pid].industry = 20.0; st.provinces[pid].supply = 60.0;
+        st.world_events = vec![WorldEventActive { id: 3, kind: "climate_quake".into(), title_fa: "زلزله".into(), title_en: "Quake".into(), pid: Some(pid as Pid), until_tick: 999 }];
+        st.tick_climate();
+        assert!(st.provinces[pid].industry < 20.0 && st.provinces[pid].supply < 60.0);
+        let w0 = st.countries[iran as usize].war_weariness;
+        st.world_events = vec![WorldEventActive { id: 4, kind: "climate_heat".into(), title_fa: "گرما".into(), title_en: "Heat".into(), pid: Some(pid as Pid), until_tick: 999 }];
+        st.tick_climate();
+        assert!(st.countries[iran as usize].war_weariness > w0);
+        st.provinces[pid].supply = 0.0; st.countries[iran as usize].food = 0.0;
+        st.tick_climate();
+        for c in &st.countries { assert!(c.money >= 0.0 && c.oil >= 0.0 && c.food >= 0.0 && c.manpower >= 0.0); }
+        assert!(st.provinces[pid].supply >= 0.0 && st.provinces[pid].industry >= 0.0);
+    }
+
+    #[test]
+    fn market_prices_and_war_economy_conversion() {
+        let w = world();
+        let mut st = initialize_game(&w, "season", 1.0, 1302, &test_picks());
+        let iran = w.country_by_code["IRN"] as Cid;
+        let iraq = w.country_by_code["IRQ"] as Cid;
+        let fp0 = st.food_price; let gp0 = st.goods_price;
+        st.tick = 4; st.world_tension = 60.0; st.tick_market();
+        assert!(st.food_price >= 8.0 && st.food_price <= 120.0 && st.goods_price >= 12.0 && st.goods_price <= 180.0);
+        assert!((st.food_price - fp0).abs() > 0.01 && (st.goods_price - gp0).abs() > 0.01, "prices move with tension");
+        assert!(st.apply_order(w, iran, Order::SetWarEconomy { enabled: true }).is_err(), "war economy needs war");
+        assert!(st.apply_order(w, iran, Order::DeclareWar { target_country: iraq }).is_ok());
+        assert!(st.apply_order(w, iran, Order::SetWarEconomy { enabled: true }).is_ok());
+        assert!(st.countries[iran as usize].war_economy);
+        let wear0 = st.countries[iran as usize].war_weariness;
+        for _ in 0..10 { st.tick(&w); }
+        assert!(st.countries[iran as usize].war_weariness > wear0, "war economy adds weariness");
+        assert!(st.apply_order(w, iran, Order::SetWarEconomy { enabled: false }).is_ok());
+        assert!(!st.countries[iran as usize].war_economy);
+        for c in &st.countries { assert!(c.money >= 0.0 && c.oil >= 0.0 && c.food >= 0.0 && c.manpower >= 0.0); }
+    }
+
+    #[test]
+    fn generals_and_unit_veterancy() {
+        let w = world();
+        let mut st = initialize_game(&w, "season", 1.0, 1303, &test_picks());
+        let iran = w.country_by_code["IRN"] as Cid;
+        let usa = w.country_by_code["USA"] as Cid;
+        assert!(st.apply_order(w, iran, Order::DeclareWar { target_country: usa }).is_ok());
+        let target = w.country_provinces(usa as usize).iter().copied().find(|&p| st.units.values().all(|u| u.location != p as Pid)).unwrap();
+        st.provinces[target].controller = usa;
+        st.units.retain(|_, u| !(u.owner == usa && u.location == target as Pid));
+        let mut aids = Vec::new();
+        for _ in 0..3 {
+            let uid = st.spawn_unit(iran, UnitKind::Armor, target as Pid, 100.0);
+            if let Some(u) = st.units.get_mut(&uid) {
+                u.state = UnitState::Attacking; u.target = Some(target as Pid); u.route = vec![target as Pid]; u.route_idx = 0;
+            }
+            aids.push(uid);
+        }
+        for _ in 0..8 { st.tick_battles(&w); }
+        assert_eq!(st.provinces[target].controller, iran);
+        assert!(aids.iter().any(|id| st.units.get(id).map(|u| u.xp >= 12.0).unwrap_or(false)), "capture grants veterancy xp");
+        let army_id = *st.armies.values().filter(|a| a.owner == iran).map(|a| &a.id).min().unwrap();
+        assert!(st.apply_order(w, iran, Order::AssignGeneral { army_id, name: "  Gen. Azar  ".into() }).is_ok());
+        assert_eq!(st.armies[&army_id].general, "Gen. Azar");
+        assert!(st.units.values().filter(|u| u.owner == iran).all(|u| u.general == "Gen. Azar"));
+        assert!(st.apply_order(w, iran, Order::AssignGeneral { army_id, name: "".into() }).is_err());
+        let vi = st.snapshot(&w, Some(iran), false);
+        let vu = st.snapshot(&w, Some(usa), false);
+        assert!(vi.units.iter().any(|u| u.owner == iran && !u.general.is_empty() && u.xp >= 12.0));
+        assert!(vu.units.iter().all(|u| u.owner != iran || u.general.is_empty()), "enemy general hidden by fog");
+    }
+
         proptest! {
         #[test]
-        fn random_orders_never_crash_or_negative(seed in any::<u64>(), ops in prop::collection::vec(0u8..39, 1..40)) {
+        fn random_orders_never_crash_or_negative(seed in any::<u64>(), ops in prop::collection::vec(0u8..43, 1..40)) {
             let w = world();
             let picks = test_picks();
             let mut st = initialize_game(w, "quick", 1.0, seed, &picks);
@@ -4121,7 +4296,7 @@ mod tests {
                 let unit_ids: Vec<u64> = st.units.values().filter(|u| u.owner == iran).map(|u| u.id).collect();
                 let uid = unit_ids.get(i % unit_ids.len().max(1)).copied().unwrap_or(1);
                 let seed_pid = ((seed.wrapping_add(i as u64 * 7919)) % nprov as u64) as u32;
-                let order = match op % 39 {
+                let order = match op % 43 {
                     0 => Order::Move { unit_id: uid, target: seed_pid },
                     1 => Order::Attack { unit_id: uid, target: seed_pid },
                     2 => Order::Defend { unit_id: uid },
@@ -4159,6 +4334,11 @@ mod tests {
                     35 => Order::Spy { target_country: other, mission: "sabotage".into() },
                     36 => Order::Nuclear { action: "develop".into(), target: None },
                     37 => Order::Nuclear { action: "launch".into(), target: Some(seed_pid) },
+                    38 => Order::SetWarEconomy { enabled: true },
+                    39 => Order::SetWarEconomy { enabled: false },
+                    40 => Order::AssignGeneral { army_id: 1, name: "Gen".into() },
+                    41 => Order::AssignGeneral { army_id: 1, name: "".into() },
+                    42 => Order::AssignGeneral { army_id: 9999, name: "Nobody".into() },
                     _ => Order::DeclareWar { target_country: other },
                 };
                 let _ = st.apply_order(w, iran, order);
@@ -4172,6 +4352,12 @@ mod tests {
                     prop_assert!(p.collaboration >= 0.0 && p.collaboration <= 100.0);
                     prop_assert!(!p.weather.is_empty());
                     prop_assert!(p.defense >= 0.0 && p.industry >= 0.0 && p.supply >= 0.0);
+                }
+                for u in st.units.values() {
+                    prop_assert!(u.xp >= 0.0 && u.xp <= 100.0);
+                }
+                for c in &st.countries {
+                    prop_assert!(c.war_weariness >= 0.0 && c.war_weariness <= 100.0);
                 }
             }
         }
