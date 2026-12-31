@@ -4735,6 +4735,18 @@ mod tests {
         assert!(st.order_log.len() >= 5);
     }
 
+    #[test]
+    fn tick_scaling_load_smoke() {
+        let w = world();
+        let mut st = initialize_game(&w, "world", 1.0, 1701, &test_picks());
+        let start = std::time::Instant::now();
+        for _ in 0..30 { st.tick(&w); }
+        let elapsed = start.elapsed();
+        assert!(st.tick >= 30);
+        assert!(elapsed.as_millis() < 8000, "30 full-world ticks should stay fast, took {:?}", elapsed);
+        for c in &st.countries { assert!(c.money >= 0.0 && c.oil >= 0.0 && c.food >= 0.0 && c.manpower >= 0.0); }
+    }
+
         proptest! {
         #[test]
         fn random_orders_never_crash_or_negative(seed in any::<u64>(), ops in prop::collection::vec(0u8..49, 1..40)) {
@@ -4818,6 +4830,17 @@ mod tests {
                     prop_assert!(c.war_weariness >= 0.0 && c.war_weariness <= 100.0);
                 }
             }
+        }
+        #[test]
+        fn protocol_json_fuzz_never_panics(bytes in prop::collection::vec(any::<u8>(), 0..120)) {
+            if let Ok(text) = std::str::from_utf8(&bytes) {
+                let _ = serde_json::from_str::<Order>(text);
+                let _ = serde_json::from_str::<serde_json::Value>(text);
+            }
+            if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+                let _ = serde_json::from_value::<Order>(v);
+            }
+            let _ = serde_json::from_value::<Order>(serde_json::json!({"type":"move","unit_id":"bad","target":null}));
         }
     }
 }

@@ -2,8 +2,9 @@
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::Argon2;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Query, State};
+use axum::extract::{Query, Request, State};
 use axum::http::{HeaderMap, StatusCode};
+use axum::middleware::{self, Next};
 use axum::response::Response;
 use axum::routing::{any, get, post};
 use axum::{Json, Router};
@@ -50,6 +51,21 @@ struct Moderation {
     banned: HashSet<String>,
 }
 
+#[derive(Default)]
+struct AuthLimiter {
+    hits: HashMap<String, (Instant, u32)>,
+}
+
+fn allow_auth(state: &AppState, headers: &HeaderMap) -> bool {
+    let ip = client_ip(headers);
+    let mut lim = state.auth_limiter.lock().unwrap();
+    let now = Instant::now();
+    let entry = lim.hits.entry(ip).or_insert((now, 0));
+    if now.duration_since(entry.0) > Duration::from_secs(60) { *entry = (now, 0); }
+    entry.1 += 1;
+    entry.1 <= 30
+}
+
 struct AppState {
     world: Arc<World>,
     db: Mutex<Connection>,
@@ -59,6 +75,7 @@ struct AppState {
     ip_users: Mutex<HashMap<String, Vec<String>>>,
     admin_token: String,
     moderation: Mutex<Moderation>,
+    auth_limiter: Mutex<AuthLimiter>,
 }
 
 fn is_admin(state: &AppState, headers: &HeaderMap) -> bool {
@@ -178,6 +195,7 @@ struct RegisterBody {
 }
 
 async fn register(State(state): State<Arc<AppState>>, headers: HeaderMap, Json(b): Json<RegisterBody>) -> ApiResult {
+    if !allow_auth(&state, &headers) { return Err(err(StatusCode::TOO_MANY_REQUESTS, "too_many_requests")); }
     let username = b.username.trim().to_string();
     if username.len() < 2 || username.len() > 24 {
         return Err(err(StatusCode::BAD_REQUEST, "invalid_username"));
@@ -212,6 +230,7 @@ async fn register(State(state): State<Arc<AppState>>, headers: HeaderMap, Json(b
 }
 
 async fn login(State(state): State<Arc<AppState>>, headers: HeaderMap, Json(b): Json<RegisterBody>) -> ApiResult {
+    if !allow_auth(&state, &headers) { return Err(err(StatusCode::TOO_MANY_REQUESTS, "too_many_requests")); }
     let username = b.username.trim().to_string();
     let db = state.db.lock().unwrap();
     let row: Result<(String, String), _> = db.query_row(
@@ -240,6 +259,7 @@ struct GuestBody {
 }
 
 async fn guest(State(state): State<Arc<AppState>>, headers: HeaderMap, Json(b): Json<GuestBody>) -> ApiResult {
+    if !allow_auth(&state, &headers) { return Err(err(StatusCode::TOO_MANY_REQUESTS, "too_many_requests")); }
     let name = b.name.unwrap_or_default().trim().to_string();
     let username = if name.len() >= 2 { name } else { format!("مهمان {}", rand_hex(2)) };
     let user = User { id: format!("g_{}", rand_hex(8)), username, guest: true };
@@ -713,6 +733,17 @@ fn resolve_client_static() -> PathBuf {
     PathBuf::from("client/static")
 }
 
+async fn security_headers(req: Request, next: Next) -> Response {
+    let mut res = next.run(req).await;
+    let h = res.headers_mut();
+    h.insert("x-content-type-options", axum::http::HeaderValue::from_static("nosniff"));
+    h.insert("x-frame-options", axum::http::HeaderValue::from_static("DENY"));
+    h.insert("referrer-policy", axum::http::HeaderValue::from_static("strict-origin-when-cross-origin"));
+    h.insert("permissions-policy", axum::http::HeaderValue::from_static("geolocation=(), microphone=(), camera=()"));
+    h.insert("x-ironfront-world", axum::http::HeaderValue::from_static("shared"));
+    res
+}
+
 #[tokio::main]
 async fn main() {
     let world_dir = resolve_world_dir();
@@ -750,6 +781,7 @@ async fn main() {
         ip_users: Mutex::new(HashMap::new()),
         admin_token: std::env::var("IRONFRONT_ADMIN_TOKEN").unwrap_or_default(),
         moderation: Mutex::new(Moderation::default()),
+        auth_limiter: Mutex::new(AuthLimiter::default()),
     });
     let tick_state = state.clone();
     tokio::spawn(async move { tick_loop(tick_state).await; });
@@ -789,6 +821,7 @@ async fn main() {
         .route_service("/sw.js", sw_file)
         .fallback_service(static_service)
         .layer(CompressionLayer::new())
+        .layer(middleware::from_fn(security_headers))
         .with_state(state);
 
     let port: u16 = std::env::var("PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8080);
