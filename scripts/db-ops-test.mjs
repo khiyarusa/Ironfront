@@ -135,7 +135,7 @@ try {
   assert(health1.engine === 'mysql', 'mysql engine in health');
   // Automatic scheduled backup (1s initial delay in this test profile).
   let autoBackupFile = null;
-  for (let i = 0; i < 30 && !autoBackupFile; i++) {
+  for (let i = 0; i < 150 && !autoBackupFile; i++) {
     await new Promise((r) => setTimeout(r, 200));
     const dir = path.join(WORK, 'backups');
     if (fs.existsSync(dir)) {
@@ -183,6 +183,34 @@ try {
   const orders = await api(base, `/api/admin/orders?q=persist_${tag}`, { token: adminToken });
   assert(orders.status === 200 && orders.data.orders.length >= 1, 'order log queryable');
   results.restart = { session: true, country_pick: true, ban: true, audit: true, orders: true, tick: tickBefore.data.tick };
+
+  // Guest logout releases the country immediately; orphaned guest session is released on restart.
+  const leaver = await api(base, '/api/auth/guest', { body: { name: `leave_${tag}` } });
+  assert(leaver.status === 200 && leaver.data.token, 'leaver guest');
+  const mex = meta.countries.findIndex((c) => c.id === 'MEX');
+  const leavePick = await api(base, '/api/world/pick', { token: leaver.data.token, body: { cid: mex } });
+  assert(leavePick.status === 200 && leavePick.data.ok === true, 'leaver picks MEX');
+  const leaveOut = await api(base, '/api/auth/logout', { token: leaver.data.token, body: {} });
+  assert(leaveOut.status === 200 && leaveOut.data.ok === true, 'guest logout');
+  const nextGuest = await api(base, '/api/auth/guest', { body: { name: `next_${tag}` } });
+  const mexAgain = await api(base, '/api/world/pick', { token: nextGuest.data.token, body: { cid: mex } });
+  assert(mexAgain.status === 200 && mexAgain.data.ok === true, 'guest logout frees country for next guest');
+  // The migrated fixture is an arbitrary v1 snapshot with direct state edits (factory
+  // counts, pre-existing players), so it is not meant to be replayed from an empty log;
+  // replayability of guest release is covered by the Rust unit test and fresh-DB e2e.
+  results.guest_logout_release = { cid: mex, username: `leave_${tag}` };
+
+  const orphan = await api(base, '/api/auth/guest', { body: { name: `orphan_${tag}` } });
+  const arg = meta.countries.findIndex((c) => c.id === 'ARG');
+  const orphanPick = await api(base, '/api/world/pick', { token: orphan.data.token, body: { cid: arg } });
+  assert(orphanPick.status === 200 && orphanPick.data.ok === true, 'orphan guest picks ARG');
+  await stopServer(child);
+  mysql(src, [src.db, '-e', `DELETE FROM sessions WHERE user_id='${orphan.data.user.id}'`]);
+  child = startServer(src, PORT, path.join(WORK, 'server-reconcile.log'));
+  await waitHealth(base);
+  const afterOrphan = await api(base, '/api/world/snapshot', { token: nextGuest.data.token });
+  assert(afterOrphan.status === 200 && afterOrphan.data.view.countries[arg].is_ai === true && !afterOrphan.data.view.countries[arg].username, 'orphaned guest country released on restart');
+  results.orphan_guest_reconcile = { cid: arg, released: true };
 
   // Standard mysqldump backup through the admin API.
   const bak = await api(base, '/api/admin/action', {

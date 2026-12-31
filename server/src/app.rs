@@ -176,6 +176,89 @@ pub fn country_of_user(st: &crate::model::GameState, user: &User) -> Option<crat
     st.countries.iter().find(|c| c.user_id.as_deref() == Some(user.id.as_str())).map(|c| c.cid)
 }
 
+/// Release a country owned by a user (guest logout, orphan cleanup). Persists the world
+/// immediately so the shared map frees the country for the next player.
+pub fn release_owned_country(state: &AppState, user_id: &str, username: &str, reason: &str) -> bool {
+    let mut g = state.game.lock().unwrap();
+    let Some(cid) = g.state.countries.iter().position(|c| c.user_id.as_deref() == Some(user_id)) else {
+        return false;
+    };
+    {
+        let c = &mut g.state.countries[cid];
+        c.user_id = None;
+        c.username = None;
+        c.is_ai = true;
+        c.ai_personality = "opportunist".to_string();
+    }
+    g.state.record_system_mutation(cid as crate::model::Cid, json!({"type": "_release", "reason": reason}));
+    let name_fa = state.world.meta.countries.get(cid).map(|c| c.fa.clone()).unwrap_or_else(|| format!("#{cid}"));
+    let name_en = state.world.meta.countries.get(cid).map(|c| c.name.clone()).unwrap_or_else(|| format!("#{cid}"));
+    match reason {
+        "guest_logout" => g.state.push_event(
+            "guest_left",
+            &format!("{username} از بازی خارج شد؛ کشور {name_fa} آزاد شد."),
+            &format!("{username} left; {name_en} is free again."),
+            None, Some(cid as u16), 1,
+        ),
+        _ => g.state.push_event(
+            "guest_released",
+            &format!("کشور {name_fa} از مهمان رهاشده آزاد شد."),
+            &format!("{name_en} released from an inactive guest."),
+            None, Some(cid as u16), 1,
+        ),
+    }
+    g.last_persist = Instant::now();
+    let snap = g.state.clone();
+    let tick = snap.tick;
+    drop(g);
+    let _ = state.db.persist_world(&snap, tick, None);
+    true
+}
+
+/// Guests are temporary: if their session is gone (logout or server-side cleanup) their
+/// country goes back to AI. Permanent accounts keep their country across logins/restarts.
+fn reconcile_guest_countries(state: &AppState) {
+    let owned: Vec<(crate::model::Cid, String)> = {
+        let g = state.game.lock().unwrap();
+        g.state.countries.iter().filter_map(|c| c.user_id.clone().map(|uid| (c.cid, uid))).collect()
+    };
+    let mut released = 0usize;
+    for (cid, uid) in owned {
+        let should_release = match state.db.user_is_guest(&uid) {
+            Some(true) => !state.db.user_has_active_session(&uid),
+            None => true,
+            Some(false) => false,
+        };
+        if should_release {
+            let username = format!("guest:{uid}");
+            let mut g = state.game.lock().unwrap();
+            if let Some(c) = g.state.countries.get_mut(cid as usize) {
+                if c.user_id.as_deref() == Some(uid.as_str()) {
+                    c.user_id = None; c.username = None; c.is_ai = true; c.ai_personality = "opportunist".into();
+                    g.state.record_system_mutation(cid, json!({"type": "_release", "reason": "guest_reconcile"}));
+                    g.state.push_event(
+                        "guest_released",
+                        "کشور یک مهمان رهاشده آزاد شد.",
+                        "An inactive guest's country was released.",
+                        None, Some(cid), 1,
+                    );
+                    released += 1;
+                }
+            }
+        }
+    }
+    if released > 0 {
+        let snap = {
+            let mut g = state.game.lock().unwrap();
+            g.last_persist = Instant::now();
+            g.state.clone()
+        };
+        let tick = snap.tick;
+        let _ = state.db.persist_world(&snap, tick, None);
+        eprintln!("reconcile: released {released} guest countries");
+    }
+}
+
 async fn api_not_found() -> ApiError {
     err(StatusCode::NOT_FOUND, "not_found")
 }
@@ -284,6 +367,7 @@ pub async fn run() {
     tokio::spawn(async move { metrics_loop(metric_state).await; });
     let backup_state = state.clone();
     tokio::spawn(async move { backup_loop(backup_state).await; });
+    reconcile_guest_countries(&state);
     sweep_stale_guests(&state);
 
     let dist = resolve_client_dist();
@@ -368,6 +452,7 @@ fn sweep_stale_guests(state: &AppState) {
                 c.username = None;
                 c.is_ai = true;
                 c.ai_personality = "opportunist".to_string();
+                g.state.record_system_mutation(cid as crate::model::Cid, json!({"type": "_release", "reason": "guest_stale"}));
                 released += 1;
             }
         }

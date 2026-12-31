@@ -28,8 +28,15 @@ function bboxesFor(rings: Rings): Float32Array {
 
 export async function loadWorldBase(onProgress?: (pct: number, key: string) => void): Promise<WorldData> {
   onProgress?.(10, 'loadingWorld');
-  const [meta, lod0] = await Promise.all([
-    fetchJSON<WorldMeta>('/world/meta-base.json'),
+  // Compact base metadata: countries + province centers only (no names/heavy fields) so the
+  // map is tappable to pick a country immediately; full real names/province data load in detail.
+  const rawMeta = await fetchJSON<any>('/world/meta-base.json');
+  const meta: WorldMeta = {
+    ...rawMeta,
+    provinces: (rawMeta.provinces || []).map((p: any) => ({ ...p, name: p.name || '', fa: p.fa || '' })),
+  };
+  const [_, lod0] = await Promise.all([
+    Promise.resolve(meta),
     fetchJSON<Rings>('/world/lod0.json'),
   ]);
   onProgress?.(40, 'base');

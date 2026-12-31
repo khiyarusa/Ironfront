@@ -123,6 +123,9 @@ const fa: Dict = {
   err_too_many_requests: 'درخواست‌ها خیلی زیاد شد؛ یک دقیقه صبر کن.',
   err_db: 'ارتباط با دیتابیس برقرار نشد؛ چند لحظه بعد دوباره بزن.',
   err_session_store_failed: 'نشست ذخیره نشد؛ دوباره وارد شو.',
+  err_forbidden: 'حساب یا نقش تو اجازه این کار را ندارد؛ با حساب مناسب وارد شو یا از مدیر بپرس.',
+  err_conflict: 'وضعیت جهان همین حالا عوض شد؛ صفحه را تازه کن و دوباره نگاه کن.',
+  err_not_found: 'این مورد پیدا نشد؛ شاید جهان عوض شده؛ صفحه را تازه کن.',
   err_not_your_country: 'این کشور مال تو نیست.',
   err_use_attack: 'برای حمله باید جنگ اعلام کنی.',
   err_no_such_province: 'این استان نیست.',
@@ -511,6 +514,9 @@ const en: Dict = {
   err_too_many_requests: 'Too many requests; wait a minute.',
   err_db: 'The database is unreachable; try again in a moment.',
   err_session_store_failed: 'Could not store the session; sign in again.',
+  err_forbidden: 'Your account or role is not allowed to do that; sign in with the right account or ask an admin.',
+  err_conflict: 'The world changed just now; refresh and take another look.',
+  err_not_found: 'That item was not found; the world may have changed; refresh the page.',
   err_not_your_country: 'That is not your country.',
   err_use_attack: 'Declare war before attacking.',
   err_no_such_province: 'No such province.',
@@ -785,7 +791,11 @@ export function t(lang: Lang, key: string): string {
 }
 
 export function errorText(lang: Lang, code: string): string {
-  const key = 'err_' + (code || 'generic');
+  let c = (code || 'generic').trim();
+  const httpMap: Record<string, string> = { '401': 'unauthorized', '403': 'forbidden', '404': 'not_found', '409': 'conflict', '429': 'too_many_requests', '500': 'db', '502': 'db', '503': 'db', '504': 'db' };
+  if (c.startsWith('http_')) c = httpMap[c.slice(5)] || 'generic';
+  if (c === 'session_store_failed') c = 'session_store_failed';
+  const key = 'err_' + c;
   const v = dictionaries[lang][key] ?? dictionaries.fa[key];
   return v || t(lang, 'err_generic');
 }

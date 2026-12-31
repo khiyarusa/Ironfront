@@ -1089,9 +1089,14 @@ fn main() {
             "curatedPoints": curated_json.len(),
         },
         "countries": countries_json.clone(),
-        "provinces": provinces_json,
+        "provinces": provinces_json.clone(),
     });
-    // First-paint meta: countries are tiny; province/point detail arrives with the map detail pass.
+    // First-paint meta: countries + ultra-compact province centers (country index, rounded
+    // center, capital flag) so the map is tappable to pick a country immediately. Real
+    // province names and full gameplay metadata arrive in the detail pass.
+    let provinces_base: Vec<Value> = provinces_json.iter().map(|p| json!({
+        "c": p["c"], "lat": p["lat"], "lon": p["lon"], "cap": p["cap"],
+    })).collect();
     let meta_base = json!({
         "version": "1.0.0",
         "generated": "2026-12-30",
@@ -1107,7 +1112,7 @@ fn main() {
             "curatedPoints": curated_json.len(),
         },
         "countries": countries_json,
-        "provinces": [],
+        "provinces": provinces_base,
     });
 
     let lod0: Vec<Value> = countries.iter().map(|c| {

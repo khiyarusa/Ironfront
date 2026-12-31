@@ -92,6 +92,9 @@ jobs:
       - name: Stage 1 admin panel desktop/mobile fa/en browser checks
         run: node scripts/admin-ui-check.mjs
 
+      - name: Stage 1 live menu motion + prerequisites (mobile/desktop, fa/en)
+        run: node scripts/menu-check.mjs
+
       - name: Stage 1 real-browser entry flow (guest, register, login, pick, WS)
         run: node scripts/entry-flow.mjs
 

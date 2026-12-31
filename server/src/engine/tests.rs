@@ -1412,6 +1412,36 @@ fn replay_from_order_log_reproduces_state_hash() {
 }
 
 #[test]
+fn replay_from_order_log_handles_guest_pick_and_release() {
+    let w = world();
+    let mut st = initialize_game(&w, "season", 1.0, 1602, &[]);
+    let bra = w.country_by_code["BRA"] as Cid;
+    {
+        let c = &mut st.countries[bra as usize];
+        c.user_id = Some("u_guest1".into()); c.username = Some("guest1".into());
+        c.is_ai = false; c.ai_personality = "player".into();
+    }
+    st.record_system_mutation(bra, json!({"type": "_pick", "user_id": "u_guest1", "username": "guest1"}));
+    for _ in 0..2 { st.tick(&w); }
+    {
+        let c = &mut st.countries[bra as usize];
+        c.user_id = None; c.username = None; c.is_ai = true; c.ai_personality = "opportunist".into();
+    }
+    st.record_system_mutation(bra, json!({"type": "_release", "reason": "guest_logout"}));
+    for _ in 0..2 { st.tick(&w); }
+    {
+        let c = &mut st.countries[bra as usize];
+        c.user_id = Some("u_guest2".into()); c.username = Some("guest2".into());
+        c.is_ai = false; c.ai_personality = "player".into();
+    }
+    st.record_system_mutation(bra, json!({"type": "_pick", "user_id": "u_guest2", "username": "guest2"}));
+    let replayed = st.replay_from_log(&w).expect("replay");
+    assert_eq!(replayed.tick, st.tick);
+    assert_eq!(replayed.state_hash(), st.state_hash(), "guest release and re-pick must replay identically");
+    assert_eq!(replayed.countries[bra as usize].username.as_deref(), Some("guest2"));
+}
+
+#[test]
 fn tick_scaling_load_smoke() {
     let w = world();
     let mut st = initialize_game(&w, "world", 1.0, 1701, &test_picks());

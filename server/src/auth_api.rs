@@ -1,6 +1,6 @@
 //! Account and session API. Sessions and guest accounts live in MySQL, so a
 //! server restart never logs players out.
-use crate::app::{client_ip, err, hash_password, rand_hex, unauthorized, verify_password, ApiError, ApiResult, AppState, User};
+use crate::app::{client_ip, err, hash_password, rand_hex, release_owned_country, unauthorized, verify_password, ApiError, ApiResult, AppState, User};
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
@@ -126,8 +126,14 @@ pub async fn logout(State(state): State<Arc<AppState>>, headers: HeaderMap, body
     if let Some(u) = &user {
         if body.as_ref().map(|b| b.all_devices).unwrap_or(false) {
             state.db.delete_user_sessions(&u.id);
+            if u.guest {
+                release_owned_country(&state, &u.id, &u.username, "guest_logout");
+            }
         } else {
             state.db.delete_session(&token);
+            if u.guest && !state.db.user_has_active_session(&u.id) {
+                release_owned_country(&state, &u.id, &u.username, "guest_logout");
+            }
         }
     } else {
         state.db.delete_session(&token);

@@ -2,15 +2,15 @@
   "files": [
     {
       "file": "meta-base.json",
-      "bytes": 76482,
-      "gzip": 16120,
-      "sha256": "d146c4afe2e2973d237844d6a511f955815e688f17918c07e6c6beceee180ab7"
+      "bytes": 306740,
+      "gzip": 62886,
+      "sha256": "51ecb90faa0d519938cfddcfd92d2fc443fd4a7bb7642ba84f87720c85184ddd"
     },
     {
       "file": "meta.json",
-      "bytes": 1323882,
-      "gzip": 219496,
-      "sha256": "d8dba1c09d9c6e0ff5a00e5eb61bc4f5dfc14030bdf8f90c559ecc2ed450875e"
+      "bytes": 1324139,
+      "gzip": 219631,
+      "sha256": "160ab7b7eec42700f15fb699bf37dddfb1e028f0a8aec389461fca073febf955"
     },
     {
       "file": "lod0.json",

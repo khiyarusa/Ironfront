@@ -128,9 +128,10 @@ impl Db {
                applied_at BIGINT NOT NULL
              ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
         ).map_err(|e| format!("migration table: {e}"))?;
-        let migrations: [(i32, &str, &str); 2] = [
+        let migrations: [(i32, &str, &str); 3] = [
             (1, "001_core", include_str!("../../migrations/001_core.sql")),
             (2, "002_monitoring", include_str!("../../migrations/002_monitoring.sql")),
+            (3, "003_widen_building_counts", include_str!("../../migrations/003_widen_building_counts.sql")),
         ];
         for (version, name, sql) in migrations {
             let applied: Option<i32> = conn
@@ -235,6 +236,20 @@ impl Db {
     pub fn active_session_count(&self) -> i64 {
         let mut conn = match self.pool.get_conn() { Ok(c) => c, Err(_) => return 0 };
         conn.exec_first::<i64, _, _>("SELECT COUNT(*) FROM sessions WHERE expires_at>=?", (now_secs(),)).ok().flatten().unwrap_or(0)
+    }
+
+    /// Whether a user record exists and is a guest account.
+    pub fn user_is_guest(&self, user_id: &str) -> Option<bool> {
+        let mut conn = self.pool.get_conn().ok()?;
+        conn.exec_first::<i8, _, _>("SELECT guest FROM users WHERE id=? LIMIT 1", (user_id,))
+            .ok().flatten().map(|g| g != 0)
+    }
+
+    pub fn user_has_active_session(&self, user_id: &str) -> bool {
+        let Ok(mut conn) = self.pool.get_conn() else { return false };
+        conn.exec_first::<i64, _, _>(
+            "SELECT COUNT(*) FROM sessions WHERE user_id=? AND expires_at>=?", (user_id, now_secs()),
+        ).ok().flatten().unwrap_or(0) > 0
     }
 
     /// Guest-owned countries whose guest account has not been seen for a while are

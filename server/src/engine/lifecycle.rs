@@ -70,6 +70,15 @@ impl GameState {
         hex::encode(h.finalize())
     }
 
+    /// Record a system mutation (guest release, admin edit) in the same order log so
+    /// spectator replay sees every state change, not only player orders.
+    pub fn record_system_mutation(&mut self, actor: Cid, order: serde_json::Value) {
+        let seq = self.order_log.len() as u64 + 1;
+        let tick = self.tick;
+        self.order_log.push(OrderRecord { seq, tick, actor, order, ok: true, reason: None });
+        if self.order_log.len() > 5000 { self.order_log.drain(0..1000); }
+    }
+
     /// Deterministic spectator/audit replay from the persistent order log.
     pub fn replay_from_log(&self, world: &World) -> Result<GameState, String> {
         let mut st = initialize_game(world, &self.kind, self.speed, self.seed, &self.initial_picks);
@@ -79,13 +88,24 @@ impl GameState {
             let guard = 0u32;
             let _ = guard;
             while st.tick < rec.tick { st.tick(world); }
-            if rec.order.get("type").and_then(|v| v.as_str()) == Some("_pick") {
+            let rec_type = rec.order.get("type").and_then(|v| v.as_str()).unwrap_or("");
+            if rec_type == "_pick" {
                 let cid = rec.actor as usize;
                 if let Some(c) = st.countries.get_mut(cid) {
                     c.user_id = rec.order.get("user_id").and_then(|v| v.as_str()).map(|s| s.to_string());
                     c.username = rec.order.get("username").and_then(|v| v.as_str()).map(|s| s.to_string());
                     c.is_ai = false;
                     c.ai_personality = "player".to_string();
+                }
+                continue;
+            }
+            if rec_type == "_release" {
+                let cid = rec.actor as usize;
+                if let Some(c) = st.countries.get_mut(cid) {
+                    c.user_id = None;
+                    c.username = None;
+                    c.is_ai = true;
+                    c.ai_personality = "opportunist".to_string();
                 }
                 continue;
             }

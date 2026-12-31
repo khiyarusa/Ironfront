@@ -40,6 +40,8 @@
         players: 'بازیکن', countries: 'کشور', money: 'پول', oil: 'نفت', food: 'غذا', manpower: 'نیرو',
         worldPulse: 'نبض جهان', viewMap: 'بازگشت به نقشه', needAccount: 'برای مدیریت کشور وارد شو یا مهمان شو.',
         quick: 'دسترسی سریع', settings: 'تنظیمات', closed: 'بسته', open: 'باز', badge: 'زنده',
+        lockAuth: 'اول وارد شو', lockPick: 'اول کشور انتخاب کن', prerequisites: 'پیش‌نیازها',
+        hubHint: 'کارت‌های قفل‌شده دلیل قفل را نشان می‌دهند؛ با یک لمس راه باز می‌شود.',
       },
       en: {
         title: 'Command Hub', sub: 'Everything in one place; the world changes every moment.', close: 'Close',
@@ -52,6 +54,8 @@
         players: 'players', countries: 'countries', money: 'Money', oil: 'Oil', food: 'Food', manpower: 'Manpower',
         worldPulse: 'World pulse', viewMap: 'Back to map', needAccount: 'Sign in or enter as guest to manage a country.',
         quick: 'Quick access', settings: 'Settings', closed: 'Off', open: 'On', badge: 'LIVE',
+        lockAuth: 'Sign in first', lockPick: 'Pick a country first', prerequisites: 'Prerequisites',
+        hubHint: 'Locked cards show why; one tap opens the unlock step.',
       },
     };
     return d[lang][k] ?? d.fa[k] ?? k;
@@ -74,10 +78,19 @@
       install: '<path d="M10 3v9M6.5 8.5L10 12l3.5-3.5M4 16h12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
       share: '<path d="M10 13V3M6.5 6.5L10 3l3.5 3.5M4 11v5h12v-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
       close: '<path d="M5 5l10 10M15 5L5 15" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>',
+      lock: '<rect x="5" y="9" width="10" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 9V6.8a3 3 0 016 0V9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
       globe: '<circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M3 10h14M10 3c2.5 2 3.7 4.4 3.7 7s-1.2 5-3.7 7c-2.5-2-3.7-4.4-3.7-7S7.5 5 10 3z" fill="none" stroke="currentColor" stroke-width="1.2"/>',
     };
     return `<svg viewBox="0 0 20 20" aria-hidden="true">${p[name] || p.globe}</svg>`;
   }
+  const panelsNeedingCountry: Record<string, boolean> = { diplomacy: true, plans: true, tech: true, chat: true, profile: true };
+  function lockReason(panel: string): string {
+    if (!panelsNeedingCountry[panel]) return '';
+    if (!user) return tr('lockAuth');
+    if (!view || view.your_country === null || view.your_country === undefined) return tr('lockPick');
+    return '';
+  }
+  function isLocked(panel: string): boolean { return !!lockReason(panel); }
   const me = () => view?.your_country ?? null;
   const label = (c: any) => c ? countryName(c, lang) : '';
   const myRank = () => { const r = view?.ranking?.findIndex((x) => x.cid === me()); return r !== undefined && r >= 0 ? r + 1 : 0; };
@@ -89,6 +102,22 @@
 <div class="hub-backdrop" role="presentation" on:click|self={onClose} transition:fade={{ duration: 150 }}>
   <aside class="hub-panel" role="dialog" aria-modal="true" aria-label={tr('title')} transition:fly={{ x: lang === 'fa' ? -40 : 40, duration: 300, opacity: 0.2 }}>
     <div class="hub-glow" aria-hidden="true"></div>
+    <svg class="hub-map" viewBox="0 0 420 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <path id="hmA" d="M-20 210 C90 140 170 270 270 190 S390 100 450 180" />
+        <path id="hmB" d="M-20 540 C100 620 190 480 290 550 S410 640 450 580" />
+        <path id="hmC" d="M-10 760 C120 700 220 820 330 740 S430 760 450 790" />
+      </defs>
+      <g fill="none" stroke="rgba(120,186,236,.10)" stroke-width="1">
+        <use href="#hmA" /><use href="#hmB" /><use href="#hmC" />
+      </g>
+      <path id="hmFront" d="M-10 610 C80 560 160 680 250 600 S380 520 440 590" fill="none" stroke="rgba(243,197,111,.28)" stroke-width="1.4" stroke-dasharray="6 8">
+        <animate attributeName="stroke-dashoffset" from="0" to="-112" dur="6s" repeatCount="indefinite" />
+      </path>
+      <circle r="2.4" fill="rgba(255,222,150,.75)"><animateMotion dur="11s" repeatCount="indefinite"><mpath href="#hmA" /></animateMotion></circle>
+      <circle r="2" fill="rgba(120,220,200,.7)"><animateMotion dur="14s" begin="-5s" repeatCount="indefinite"><mpath href="#hmB" /></animateMotion></circle>
+      <circle r="2.2" fill="rgba(130,195,255,.7)"><animateMotion dur="16s" begin="-9s" repeatCount="indefinite"><mpath href="#hmC" /></animateMotion></circle>
+    </svg>
     <header class="hub-head">
       <div class="hub-brand">
         <div class="hub-crest">{@html '<svg viewBox="0 0 48 48"><defs><linearGradient id="hg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffe9b8"/><stop offset=".55" stop-color="#e7ae52"/><stop offset="1" stop-color="#9a601d"/></linearGradient></defs><path d="M24 3l17 6v14c0 12-7.2 20-17 23.5C14.2 43 7 35 7 23V9l17-6z" fill="url(#hg)"/><path d="M24 9l11 4v10c0 8.4-4.7 14.3-11 17C17.7 37.3 13 31.4 13 23V13l11-4z" fill="#08121d" opacity=".8"/><path d="M16 31l8-14 8 14h-4.2L24 24l-3.8 7z" fill="#ffd98d"/></svg>'}</div>
@@ -139,19 +168,58 @@
 
       <section class="hub-section">
         <h3>{tr('quick')}</h3>
+        <p class="hub-hint">{tr('hubHint')}</p>
         <div class="quick-grid">
-          {#if user && view?.your_country !== null}
-            <button class="q-card" on:click={() => open('diplomacy')}><span class="q-ico">{@html iconSvg('handshake')}</span><b>{tr('diplomacy')}</b><small>{fmtNum(view?.wars.length || 0, lang)}</small></button>
-            <button class="q-card" on:click={() => open('plans')}><span class="q-ico">{@html iconSvg('plan')}</span><b>{tr('plans')}</b><small>{fmtNum(view?.plans?.length || 0, lang)}</small></button>
-            <button class="q-card" on:click={() => open('tech')}><span class="q-ico">{@html iconSvg('tech')}</span><b>{tr('tech')}</b><small>LV {fmtNum(myCountryPub?.tech_industry || 0, lang)}</small></button>
-            <button class="q-card" on:click={() => open('chat')}><span class="q-ico">{@html iconSvg('chat')}</span><b>{tr('chat')}</b><small>{fmtNum(view?.chat?.length || 0, lang)}</small></button>
-            <button class="q-card" on:click={() => open('profile')}><span class="q-ico">{@html iconSvg('profile')}</span><b>{tr('profile')}</b><small>★ {fmtNum(myCountryPub?.medals?.length || 0, lang)}</small></button>
-            <button class="q-card" on:click={() => open('replay')}><span class="q-ico">{@html iconSvg('replay')}</span><b>{tr('replay')}</b><small>{tr('badge')}</small></button>
-          {/if}
-          <button class="q-card" on:click={() => open('layers')}><span class="q-ico">{@html iconSvg('layers')}</span><b>{tr('layers')}</b><small>9</small></button>
-          <button class="q-card" on:click={() => open('search')}><span class="q-ico">{@html iconSvg('search')}</span><b>{tr('search')}</b><small>{fmtNum(world?.meta.provinces.length || 0, lang)}</small></button>
-          <button class="q-card" on:click={() => { onClose(); onShare(); }}><span class="q-ico">{@html iconSvg('share')}</span><b>{tr('share')}</b><small>PNG</small></button>
-          <button class="q-card" on:click={() => { onClose(); onAbout(); }}><span class="q-ico">{@html iconSvg('about')}</span><b>{tr('about')}</b><small>v2</small></button>
+          <button class="q-card" class:locked={isLocked('diplomacy')} on:click={() => open('diplomacy')} data-testid="q-diplomacy">
+            <span class="q-ico">{@html iconSvg(isLocked('diplomacy') ? 'lock' : 'handshake')}</span>
+            <b>{tr('diplomacy')}</b>
+            <small>{lockReason('diplomacy') || fmtNum(view?.wars.length || 0, lang)}</small>
+          </button>
+          <button class="q-card" class:locked={isLocked('plans')} on:click={() => open('plans')} data-testid="q-plans">
+            <span class="q-ico">{@html iconSvg(isLocked('plans') ? 'lock' : 'plan')}</span>
+            <b>{tr('plans')}</b>
+            <small>{lockReason('plans') || fmtNum(view?.plans?.length || 0, lang)}</small>
+          </button>
+          <button class="q-card" class:locked={isLocked('tech')} on:click={() => open('tech')} data-testid="q-tech">
+            <span class="q-ico">{@html iconSvg(isLocked('tech') ? 'lock' : 'tech')}</span>
+            <b>{tr('tech')}</b>
+            <small>{lockReason('tech') || 'LV ' + fmtNum(myCountryPub?.tech_industry || 0, lang)}</small>
+          </button>
+          <button class="q-card" class:locked={isLocked('chat')} on:click={() => open('chat')} data-testid="q-chat">
+            <span class="q-ico">{@html iconSvg(isLocked('chat') ? 'lock' : 'chat')}</span>
+            <b>{tr('chat')}</b>
+            <small>{lockReason('chat') || fmtNum(view?.chat?.length || 0, lang)}</small>
+          </button>
+          <button class="q-card" class:locked={isLocked('profile')} on:click={() => open('profile')} data-testid="q-profile">
+            <span class="q-ico">{@html iconSvg(isLocked('profile') ? 'lock' : 'profile')}</span>
+            <b>{tr('profile')}</b>
+            <small>{lockReason('profile') || '★ ' + fmtNum(myCountryPub?.medals?.length || 0, lang)}</small>
+          </button>
+          <button class="q-card" on:click={() => open('replay')} data-testid="q-replay">
+            <span class="q-ico">{@html iconSvg('replay')}</span>
+            <b>{tr('replay')}</b>
+            <small>{tr('badge')}</small>
+          </button>
+          <button class="q-card" on:click={() => open('layers')} data-testid="q-layers">
+            <span class="q-ico">{@html iconSvg('layers')}</span>
+            <b>{tr('layers')}</b>
+            <small>9</small>
+          </button>
+          <button class="q-card" on:click={() => open('search')} data-testid="q-search">
+            <span class="q-ico">{@html iconSvg('search')}</span>
+            <b>{tr('search')}</b>
+            <small>{fmtNum(world?.meta.provinces.length || 0, lang)}</small>
+          </button>
+          <button class="q-card" on:click={() => { onClose(); onShare(); }} data-testid="q-share">
+            <span class="q-ico">{@html iconSvg('share')}</span>
+            <b>{tr('share')}</b>
+            <small>PNG</small>
+          </button>
+          <button class="q-card" on:click={() => { onClose(); onAbout(); }} data-testid="q-about">
+            <span class="q-ico">{@html iconSvg('about')}</span>
+            <b>{tr('about')}</b>
+            <small>v2</small>
+          </button>
         </div>
       </section>
 
@@ -190,11 +258,13 @@
   .hub-backdrop { position: fixed; inset: 0; z-index: 65; background: rgba(2, 7, 13, .55); backdrop-filter: blur(5px); display: flex; justify-content: flex-start; }
   .hub-panel { position: relative; width: min(400px, 92vw); height: 100%; overflow: hidden; display: flex; flex-direction: column; background: linear-gradient(165deg, rgba(17, 34, 53, .97), rgba(6, 14, 24, .98)); border-inline: 1px solid rgba(176, 214, 250, .22); box-shadow: 0 30px 90px rgba(0, 0, 0, .62); color: #eef6ff; font-family: 'Vazirmatn', system-ui, sans-serif; }
   .hub-glow { position: absolute; width: 260px; height: 260px; border-radius: 50%; background: radial-gradient(circle, rgba(243, 197, 111, .18), transparent 68%); top: -120px; inset-inline-end: -80px; pointer-events: none; animation: drift 14s ease-in-out infinite alternate; }
+  .hub-map { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: .8; }
+  .hub-hint { margin: -3px 0 7px; font-size: 9.5px; color: #7f98ae; line-height: 1.6; }
   @keyframes drift { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-18px, 16px, 0); } }
-  .hub-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 16px 12px; border-bottom: 1px solid rgba(148, 190, 228, .12); }
+  .hub-head { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 16px 12px; border-bottom: 1px solid rgba(148, 190, 228, .12); }
   .hub-brand { display: flex; align-items: center; gap: 10px; }
   .hub-crest { width: 40px; height: 40px; filter: drop-shadow(0 8px 18px rgba(230, 170, 70, .26)); animation: float 5s ease-in-out infinite; }
-  .hub-crest svg { width: 100%; height: 100%; display: block; }
+  .hub-crest :global(svg) { width: 100%; height: 100%; display: block; }
   @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
   .hub-brand b { display: block; font-size: 15px; }
   .hub-brand small { display: flex; align-items: center; gap: 5px; font-size: 10px; color: #8fa8c0; }
@@ -202,7 +272,7 @@
   @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
   .hub-close { width: 34px; height: 34px; padding: 0; display: grid; place-items: center; border-radius: 11px; background: rgba(255, 255, 255, .045); border-color: rgba(148, 190, 228, .14); color: #a9bfd4; }
   .hub-close :global(svg) { width: 16px; height: 16px; }
-  .hub-scroll { flex: 1; overflow-y: auto; padding: 14px 14px 24px; display: flex; flex-direction: column; gap: 14px; }
+  .hub-scroll { position: relative; z-index: 1; flex: 1; overflow-y: auto; padding: 14px 14px 24px; display: flex; flex-direction: column; gap: 14px; }
   .hub-scroll > * { flex-shrink: 0; }
   .country-card { position: relative; overflow: hidden; padding: 13px; border-radius: 16px; background: linear-gradient(155deg, rgba(36, 62, 88, .62), rgba(9, 21, 34, .68)); border: 1px solid rgba(148, 190, 228, .16); }
   .cc-top { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
@@ -233,8 +303,14 @@
   .pf-dot.sev-2, .pf-dot.sev-3 { background: #ffb454; } .pf-dot.sev-4, .pf-dot.sev-5 { background: #ff7d70; }
   .hub-section h3 { margin: 0 0 8px; font-size: 10.5px; color: #f3c56f; font-weight: 700; letter-spacing: .02em; }
   .quick-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
-  .q-card { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 10px 10px; border-radius: 13px; background: linear-gradient(150deg, rgba(26, 46, 68, .62), rgba(9, 20, 33, .62)); border: 1px solid rgba(148, 190, 228, .11); text-align: start; min-height: 74px; transition: transform .18s cubic-bezier(.2, .8, .2, 1), border-color .18s, background .18s; }
+  .q-card { position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 10px 10px; border-radius: 13px; background: linear-gradient(150deg, rgba(26, 46, 68, .62), rgba(9, 20, 33, .62)); border: 1px solid rgba(148, 190, 228, .11); text-align: start; min-height: 74px; transition: transform .18s cubic-bezier(.2, .8, .2, 1), border-color .18s, background .18s, box-shadow .18s; will-change: transform; }
+  .q-card::after { content: ''; position: absolute; inset: 0; background: linear-gradient(115deg, transparent 28%, rgba(255, 255, 255, .09) 48%, transparent 66%); transform: translateX(-130%); transition: transform .65s ease; pointer-events: none; }
   .q-card:hover { transform: translateY(-3px); border-color: rgba(243, 197, 111, .36); background: linear-gradient(150deg, rgba(34, 58, 82, .72), rgba(12, 25, 40, .72)); box-shadow: 0 10px 22px rgba(0, 0, 0, .24); }
+  .q-card:hover::after { transform: translateX(130%); }
+  .q-card:active { transform: translateY(0) scale(.965); box-shadow: 0 2px 8px rgba(0, 0, 0, .28) inset; }
+  .q-card.locked { opacity: .58; border-style: dashed; }
+  .q-card.locked .q-ico { background: rgba(148, 190, 228, .07); color: #93abc0; }
+  .q-card.locked small { color: #e9c685; }
   .q-ico { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; background: rgba(115, 184, 255, .12); border: 1px solid rgba(148, 200, 245, .16); color: #c4e4ff; margin-bottom: 2px; }
   .q-ico :global(svg) { width: 15px; height: 15px; }
   .q-card b { font-size: 11.5px; font-weight: 650; line-height: 1.5; }
@@ -265,6 +341,6 @@
     .hub-panel { width: 100%; border-inline: none; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .hub-crest, .hub-glow, .cc-pulse i, .wave span { animation: none !important; }
+    .hub-crest, .hub-glow, .cc-pulse i, .wave span, .hub-map * { animation: none !important; }
   }
 </style>

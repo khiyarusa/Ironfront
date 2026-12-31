@@ -31,6 +31,12 @@ check(meta.countries.length === 258, `expected 258 countries, got ${meta.countri
 check(meta.provinces.length === 4596, `expected 4596 provinces, got ${meta.provinces.length}`);
 check(points.cities.length === 7325, `expected 7325 cities, got ${points.cities.length}`);
 check(meta.provinces.every((p) => p.c >= 0 && p.c < meta.countries.length), 'province country index out of range');
+check(meta.provinces.every((p) => typeof p.name === 'string' && p.name.trim().length > 0 && typeof p.fa === 'string' && p.fa.trim().length > 0), 'province with empty real name/fa');
+check(meta.provinces.every((p) => Number.isFinite(p.lon) && Number.isFinite(p.lat) && Math.abs(p.lon) <= 180 && Math.abs(p.lat) <= 90), 'province center out of bounds');
+check(meta.provinces.every((p) => typeof p.cap === 'boolean'), 'province cap flag missing');
+const metaBase = JSON.parse(fs.readFileSync(path.join(worldDir, 'meta-base.json'), 'utf8'));
+check(metaBase.countries.length === meta.countries.length && JSON.stringify(metaBase.countries) === JSON.stringify(meta.countries), 'meta-base countries differ from full meta');
+check(metaBase.provinces.length === meta.provinces.length && metaBase.provinces.every((p, i) => p.c === meta.provinces[i].c && Math.abs(p.lon - meta.provinces[i].lon) < 0.005 && Math.abs(p.lat - meta.provinces[i].lat) < 0.005 && p.cap === meta.provinces[i].cap), 'meta-base province centers differ from full meta');
 check(graph.straits.length >= 17, `expected >= 17 straits, got ${graph.straits.length}`);
 check(graph.road.length > 5000 && graph.rail.length > 1000 && graph.land.length > 5000, 'graph edge counts too low for full world');
 check(graph.seaEdges.length > 100, 'sea graph too small');

@@ -676,6 +676,7 @@ async fn perform_action(state: &Arc<AppState>, actor: &Actor, b: &ActionBody, pa
             let old_uid = c.user_id.clone();
             let old_uname = c.username.clone().unwrap_or_default();
             c.user_id = None; c.username = None; c.is_ai = true; c.ai_personality = "opportunist".into();
+            g.state.record_system_mutation(cid as Cid, json!({"type": "_release", "reason": "admin_release"}));
             g.state.push_event("admin_release", &format!("کشور {old_uname} آزاد شد."), &format!("{old_uname}'s country was released."), None, Some(cid as u16), 2);
             after = Some(json!({"cid": cid, "is_ai": true, "username": null}));
             if let Some(uid) = old_uid { state.db.notify(Some(&uid), None, "release", "کشور شما آزاد شد و می‌توانید کشور تازه‌ای انتخاب کنید.", "Your country was released; you can pick a new one."); }

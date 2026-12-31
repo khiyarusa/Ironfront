@@ -4,7 +4,7 @@
   import { loadWorldBase, loadWorldDetail } from './lib/world';
   import { t, fmtNum, countryName, flagEmoji, errorText } from './lib/i18n';
   import {
-    getToken, setToken, apiMe, apiRegister, apiLogin, apiGuest, apiPickCountry,
+    getToken, setToken, apiMe, apiRegister, apiLogin, apiGuest, apiLogout, apiPickCountry, apiSnapshot,
     GameSocket, applyDelta, searchWorld, apiProfile, apiReplay, type SearchEntry,
   } from './lib/api';
   import type { Lang, WorldData, PlayerView, User, Order, UnitView } from './lib/types';
@@ -15,6 +15,7 @@
   import ChatPanel from './components/ChatPanel.svelte';
   import ReplayPanel from './components/ReplayPanel.svelte';
   import ProfilePanel from './components/ProfilePanel.svelte';
+  import LoadingScreen from './components/LoadingScreen.svelte';
   import { iconSvg } from './lib/icons';
 
   let canvas: HTMLCanvasElement;
@@ -23,7 +24,7 @@
   let lang: Lang = 'fa';
   let progress = 0;
   let progressKey = 'loadingWorld';
-  let ready = true;
+  let ready = false;
   let toast = '';
   let toastTimer: any = null;
   const APP_VERSION = '2.0.0-stage1';
@@ -264,7 +265,7 @@
       }).catch(() => {});
     }
     if (getToken()) {
-      apiMe().then((u) => { user = u; reconnectSocket(); }).catch(() => { setToken(null); });
+      apiMe().then((u) => { user = u; reconnectSocket(); void refreshSnapshot(); }).catch(() => { setToken(null); });
     }
     connectSocket();
     (async () => {
@@ -317,7 +318,7 @@
         if (msg.ok) { showToast(tr('orderSent')); playTone(720, 0.05, 'sine'); }
         else { showToast(errorText(lang, msg.error || 'generic')); playTone(180, 0.12, 'sawtooth'); }
       },
-      onStatus: (s) => { wsStatus = s; },
+      onStatus: (s) => { wsStatus = s; (window as any).__ironfrontSocketStatus = s; },
     });
   }
   function reconnectSocket() {
@@ -569,6 +570,12 @@
   function openAuth(mode: 'login' | 'register' = 'login') {
     authMode = mode; showAuth = true;
   }
+  async function refreshSnapshot() {
+    try {
+      const snap = await apiSnapshot();
+      if (snap?.view) view = { ...snap.view };
+    } catch { /* the live socket will deliver the current snapshot when it reconnects */ }
+  }
   async function handleLogin(mode: 'login' | 'register', username: string, password: string) {
     const res = mode === 'register'
       ? await apiRegister(username, password)
@@ -577,6 +584,7 @@
     user = res.user;
     showAuth = false;
     reconnectSocket();
+    await refreshSnapshot();
   }
   async function handleGuest(name: string) {
     const res = await apiGuest(name);
@@ -584,8 +592,10 @@
     user = res.user;
     showAuth = false;
     reconnectSocket();
+    await refreshSnapshot();
   }
-  function logout() {
+  async function logout() {
+    try { await apiLogout(); } catch { /* clear local session even if offline */ }
     setToken(null);
     user = null;
     selectedPid = null;
@@ -598,8 +608,23 @@
     editingPlanId = null;
     draftFrom = null;
     reconnectSocket();
+    await refreshSnapshot();
   }
+  const panelsNeedingCountry = ['diplomacy', 'plans', 'tech', 'chat', 'profile'];
   function openFromMenu(panel: string) {
+    if (panelsNeedingCountry.includes(panel)) {
+      if (!user) {
+        showMenu = false;
+        openAuth('login');
+        showToast(tr('menuNeedLogin'));
+        return;
+      }
+      if (!view || view.your_country === null) {
+        showMenu = false;
+        showToast(tr('pickPrompt'));
+        return;
+      }
+    }
     if (panel === 'diplomacy') showDiplomacy = true;
     else if (panel === 'plans') showPlans = true;
     else if (panel === 'tech') showTech = true;
@@ -613,7 +638,12 @@
 
   // ---- pick / orders ----
   async function pickCountry() {
-    if (pickCid === null || picking) return;
+    if (picking) return;
+    if (pickCid === null) {
+      pickError = errorText(lang, 'cid_required');
+      showToast(pickError);
+      return;
+    }
     picking = true;
     pickError = '';
     try {
@@ -626,8 +656,11 @@
       }
       pickCid = null;
       selectedPid = null;
+      // Refresh immediately from the authoritative snapshot so the map and resource HUD
+      // switch out of picking mode even if the WebSocket delta is delayed.
+      await refreshSnapshot();
     } catch (e: any) {
-      const code = e?.message || e?.code || 'generic';
+      const code = e?.code || e?.message || 'generic';
       pickError = errorText(lang, code);
       showToast(pickError);
     } finally {
@@ -1316,12 +1349,8 @@
     <div class="toast" data-testid="toast">{toast}</div>
   {/if}
 
-  {#if !world}
-    <div class="map-loading-pill" role="status" aria-live="polite">
-      <span class="mlp-ring" aria-hidden="true"></span>
-      <div><b>{tr('appTitle')}</b><small>{tr(progressKey)} · {fmtNum(progress, lang)}%</small></div>
-      <span class="mlp-bar"><i style="width: {Math.max(6, progress)}%"></i></span>
-    </div>
+  {#if !ready}
+    <LoadingScreen {lang} {progress} {progressKey} {world} />
   {/if}
 
   {#if showAuth}

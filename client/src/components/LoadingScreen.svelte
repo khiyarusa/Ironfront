@@ -70,7 +70,7 @@
   @keyframes spin { to { transform: rotate(360deg); } }
   @keyframes appear { from { opacity: 0; transform: translate(-50%, -58%) scale(.9); } to { opacity: 1; transform: translate(-50%, -58%) scale(1); } }
   .load-crest { width: 84px; height: 84px; margin: 0 auto 10px; filter: drop-shadow(0 16px 34px rgba(230, 170, 70, .32)); animation: crestFloat 4.6s ease-in-out infinite; position: relative; z-index: 1; }
-  .load-crest svg { width: 100%; height: 100%; display: block; }
+  .load-crest :global(svg) { width: 100%; height: 100%; display: block; }
   @keyframes crestFloat { 0%, 100% { transform: translateY(0) rotate(-1deg); } 50% { transform: translateY(-7px) rotate(1deg); } }
   .load-eyebrow { display: inline-flex; align-items: center; gap: 7px; color: #f3c56f; font-size: 10.5px; font-weight: 700; margin-bottom: 4px; position: relative; z-index: 1; }
   .live-dot { width: 6px; height: 6px; border-radius: 50%; background: #70dda6; box-shadow: 0 0 8px #70dda6; display: inline-block; animation: pulse 2s infinite; }

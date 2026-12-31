@@ -45,6 +45,9 @@ export async function apiMe(): Promise<User> {
   const r = await request<{ user: User }>('/api/me');
   return r.user;
 }
+export async function apiLogout(): Promise<{ ok: boolean }> {
+  return request('/api/auth/logout', { body: {} });
+}
 export async function apiWorldStats(): Promise<any> { return request('/api/world/stats', { auth: false }); }
 export async function apiPickCountry(cid: number): Promise<{ ok: boolean; cid: number }> {
   return request('/api/world/pick', { body: { cid } });

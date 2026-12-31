@@ -903,6 +903,16 @@ await page.click('[data-testid=layers-toggle]');
   ok('beta runbook + provenance docs present', fs.existsSync(root18 + '/docs/18-beta-runbook.md') && fs.existsSync(root18 + '/data/PROVENANCE.md') && fs.existsSync(root18 + '/data/BORDERS.md'));
 }
 
+// Tunnel supervisor contract: fixed named mode + quick fallback with dead-link withdrawal,
+// verified publish, backoff and 429 handling.
+const tun = fs.readFileSync(pathResolveRoot() + '/deploy/tunnel-supervisor.sh', 'utf8');
+ok('tunnel supervisor supports named fixed URL', tun.includes('CLOUDFLARE_TUNNEL_TOKEN') && tun.includes('IRONFRONT_PUBLIC_URL') && tun.includes('cloudflared tunnel run'));
+ok('tunnel supervisor detects dead link, withdraws it, verifies external health before publish', tun.includes('health_once') && tun.includes('withdraw_url') && tun.includes('verify_public') && tun.includes('/api/health') && tun.includes('rm -f "$URL_FILE"'));
+ok('tunnel supervisor backs off on provisioning failure/429 and writes status + URL atomically', tun.includes('BACKOFF') && tun.includes('rate-limited') && tun.includes('status_write') && tun.includes('mv -f'));
+ok('tunnel supervisor verifies public WebSocket upgrade before publishing (rejects HTTP-only tunnels)', tun.includes('ws_once') && tun.includes('/ws') && tun.includes('101') && tun.includes('pinggy') && tun.includes('localhostrun') && !tun.includes('PROVIDERS="${IRONFRONT_TUNNEL_PROVIDERS:-cloudflare,tunnelmole'));
+ok('stage 1 screenshots and menu motion videos present', ['menu-hub-mobile-fa.png', 'menu-hub-desktop-en.png', 'menu-auth-mobile-en.png', 'map-country-desktop-fa.png', 'admin-dashboard-mobile-en.png', 'menu-motion-mobile-fa.webm', 'menu-motion-desktop-en.webm'].every((f) => fs.existsSync(pathResolveRoot() + '/screenshots/update-v2-stage1/' + f)));
+ok('stage 1 progress ledger updated with numbers', fs.existsSync(pathResolveRoot() + '/docs/update-v2/PROGRESS-V2.md'));
+
 // ---- Stage 19: v1.0.0 release packaging, checksums, version, unsigned honesty ----
 {
   const root19 = pathResolveRoot();

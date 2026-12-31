@@ -31,6 +31,12 @@ fn make_fixture(path: &str) -> Result<(), String> {
         c.user_id = Some("u_fixture2".into()); c.username = Some("sara".into()); c.is_ai = false; c.ai_personality = "player".into();
     }
     st.push_event("fixture", "رویداد آزمایشی مهاجرت.", "Migration fixture event.", None, None, 1);
+    // Exercise v1 values above signed TINYINT range (up to 255) from real old worlds.
+    if let Some(p) = st.provinces.get_mut(0) {
+        p.factory = 255;
+        p.farm = 153;
+        p.recruitment = 147;
+    }
     let conn = Connection::open(path).map_err(|e| e.to_string())?;
     conn.execute_batch(
         "PRAGMA journal_mode=WAL;
@@ -134,7 +140,7 @@ fn run_migration(db: &Db, sqlite_path: &str, dry_run: bool, force: bool) -> Resu
         // Preserve active v1 sessions so players stay logged in across the database switch.
         let mut sessions_imported = 0;
         let expires_at = now_secs() + 30 * 86400;
-        if let Ok(mut sstmt) = src.prepare("SELECT token, user_id, created_at FROM sessions") {
+        if let Ok(mut sstmt) = src.prepare("SELECT s.token, s.user_id, s.created_at FROM sessions s JOIN users u ON u.id=s.user_id") {
             let srows = sstmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)));
             if let Ok(srows) = srows {
                 for row in srows.flatten() {
@@ -195,13 +201,24 @@ fn run_migration(db: &Db, sqlite_path: &str, dry_run: bool, force: bool) -> Resu
     match result {
         Ok(v) => { println!("{}", v); Ok(()) }
         Err(e) => {
-            // Automatic safe rollback from the pre-migration dump.
+            // Automatic safe rollback from the pre-migration dump (or empty-target cleanup).
             if let Some(bp) = &backup_path {
                 if let Err(rb) = backup::restore_database(&db.config, Path::new(bp)) {
                     eprintln!("AUTO_ROLLBACK_FAILED: {rb}");
                 } else {
                     eprintln!("AUTO_ROLLBACK_OK: restored {bp}");
                 }
+            } else if !has_data {
+                if let Ok(mut c) = db.pool.get_conn() {
+                    for table in [
+                        "notifications", "bans", "admin_audit", "seasons", "events", "chat",
+                        "orders_log", "alliances", "wars", "units", "provinces", "countries",
+                        "world_state", "sessions", "users",
+                    ] {
+                        let _ = c.query_drop(format!("DELETE FROM {table}"));
+                    }
+                }
+                eprintln!("AUTO_CLEANUP_OK: cleared partial rows from empty target");
             }
             Err(e)
         }

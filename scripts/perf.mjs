@@ -62,7 +62,11 @@ const navTiming = await page.evaluate(() => {
 });
 await page.waitForFunction(() => window.__ironfrontWorld?.loaded?.detail === true, null, { timeout: 60000 });
 await page.waitForTimeout(800);
-const fullWorldTransferKb = +(totalTransferBytes / 1024).toFixed(1);
+const resourceTransferKb = await page.evaluate(() => {
+  const entries = performance.getEntriesByType('resource');
+  return +(entries.reduce((sum, r) => sum + (r.transferSize || 0), 0) / 1024).toFixed(1);
+});
+const fullWorldTransferKb = Math.max(+(totalTransferBytes / 1024).toFixed(1), resourceTransferKb);
 
 // Pan and zoom with 4x CPU throttle; measure real rAF pacing.
 const perf = await page.evaluate(async () => {
@@ -109,6 +113,7 @@ const report = {
   initialTransferKb,
   firstLoadLimitKb: 1024,
   fullWorldDownloadKb: fullWorldTransferKb,
+  resourceTransferKb,
   worldFilesGzipKb: +(worldGzip / 1024).toFixed(1),
   appGzipKb: +(appGzip / 1024).toFixed(1),
   gzipLimitKb: 1024,
