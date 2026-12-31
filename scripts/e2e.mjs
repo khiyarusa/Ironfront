@@ -706,6 +706,75 @@ await page.click('[data-testid=layers-toggle]');
   await page.click('[data-testid=plans-toggle]');
 }
 
+// ---- Stage 14: special forces/covert ops, amphibious, deep air war ----
+{
+  const s14 = (await api('/api/world/snapshot', { token: gA.data.token })).data.view;
+  const iran14 = meta.countries.findIndex((c) => c.id === 'IRN');
+  const sf14 = s14.units.find((u) => u.owner === iran14 && u.kind === 'special');
+  ok('special forces unit on wire', !!sf14);
+  const iraq14 = meta.countries.findIndex((c) => c.id === 'IRQ');
+  const target14 = s14.provinces.findIndex((p, i) => p.controller === iraq14 && i < 4596);
+  const ws14 = await page.evaluate(async ({ token, uid, target }) => {
+    return await new Promise((resolve) => {
+      const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?token=${token}`);
+      const orders = [
+        { type: 'covert_op', unit_id: uid, target, mission: 'recon' },
+        { type: 'covert_op', unit_id: uid, target, mission: 'sabotage' },
+        { type: 'covert_op', unit_id: uid, target, mission: 'nope' },
+      ];
+      let started = false, idx = 0; const acks = [];
+      const finish = (reason) => { try { ws.close(); } catch {} resolve({ reason, acks }); };
+      const timer = setTimeout(() => finish('timeout'), 12000);
+      const sendNext = () => { if (idx < orders.length) ws.send(JSON.stringify({ type: 'order', order: orders[idx++] })); else { clearTimeout(timer); setTimeout(() => finish('done'), 150); } };
+      ws.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'hello' && !started) { started = true; sendNext(); }
+        else if (msg.type === 'ack') { acks.push({ ok: msg.ok, error: msg.error || null, result: msg.result || null }); sendNext(); }
+      };
+      ws.onerror = () => finish('ws_error');
+    });
+  }, { token: gA.data.token, uid: sf14.id, target: target14 });
+  ok('WS covert ops accepted and bad mission rejected', ws14.acks.length === 3 && ws14.acks[0].ok && ws14.acks[1].ok && ws14.acks[2].ok === false, JSON.stringify(ws14).slice(0, 220));
+  const after14 = (await api('/api/world/snapshot', { token: gA.data.token })).data.view;
+  ok('special intel reports + sabotage strike recorded', after14.intel_reports.some((r) => r.mission === 'special_recon') && after14.intel_reports.some((r) => r.mission === 'special_sabotage') && after14.strikes.some((s) => s.kind === 'sabotage'));
+  // Deep air war: SEAD + strategic mission orders accepted against a reachable at-war province.
+  const graph14 = await (await fetch(BASE + '/world/graph.json')).json();
+  const air14 = after14.units.find((u) => u.owner === iran14 && u.kind === 'air');
+  const airAdj14 = new Map();
+  for (const e of graph14.air) { const a = e[0], b = e[1]; if (!airAdj14.has(a)) airAdj14.set(a, []); if (!airAdj14.has(b)) airAdj14.set(b, []); airAdj14.get(a).push(b); airAdj14.get(b).push(a); }
+  const reach14 = new Set([air14.location]); const q14 = [air14.location];
+  while (q14.length) { const u = q14.shift(); for (const v of airAdj14.get(u) || []) if (!reach14.has(v)) { reach14.add(v); q14.push(v); } }
+  let airTarget14 = -1;
+  for (let i = 0; i < after14.provinces.length; i++) {
+    const ctrl = after14.provinces[i].controller;
+    if (ctrl !== iran14 && reach14.has(i) && after14.wars.some(([a, b]) => (a === iran14 && b === ctrl) || (b === iran14 && a === ctrl))) { airTarget14 = i; break; }
+  }
+  if (airTarget14 >= 0) {
+    const wsAir14 = await page.evaluate(async ({ token, uid, target }) => {
+      return await new Promise((resolve) => {
+        const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?token=${token}`);
+        const orders = [
+          { type: 'air_mission', unit_id: uid, target, kind: 'sead' },
+          { type: 'air_mission', unit_id: uid, target, kind: 'strategic' },
+        ];
+        let started = false, idx = 0; const acks = [];
+        const finish = (reason) => { try { ws.close(); } catch {} resolve({ reason, acks }); };
+        const timer = setTimeout(() => finish('timeout'), 10000);
+        const sendNext = () => { if (idx < orders.length) ws.send(JSON.stringify({ type: 'order', order: orders[idx++] })); else { clearTimeout(timer); setTimeout(() => finish('done'), 150); } };
+        ws.onmessage = (ev) => {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === 'hello' && !started) { started = true; sendNext(); }
+          else if (msg.type === 'ack') { acks.push({ ok: msg.ok, error: msg.error || null }); sendNext(); }
+        };
+        ws.onerror = () => finish('ws_error');
+      });
+    }, { token: gA.data.token, uid: air14.id, target: airTarget14 });
+    ok('WS accepts SEAD and strategic air missions', wsAir14.acks.length === 2 && wsAir14.acks.every((a) => a.ok), JSON.stringify(wsAir14).slice(0, 180));
+  } else {
+    ok('WS accepts SEAD and strategic air missions', false, 'no reachable at-war target');
+  }
+}
+
 ok('no page errors', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));
 
 await browser.close();

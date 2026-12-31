@@ -1,0 +1,64 @@
+{
+  "iran": 92,
+  "iraq": 89,
+  "baghdad": 4268,
+  "coast": 995,
+  "farTarget": 3054,
+  "farCountry": 235,
+  "farDist": 20473,
+  "special": {
+    "xp": 5,
+    "kind": "special"
+  },
+  "air": {
+    "kind": "air",
+    "mission": "strategic"
+  },
+  "amphibious": {
+    "mission": "amphibious",
+    "state": "attacking",
+    "routeLen": 18,
+    "target": 3054
+  },
+  "strikes": [
+    {
+      "kind": "sabotage",
+      "pid": 4268
+    },
+    {
+      "kind": "strategic",
+      "pid": 4268
+    }
+  ],
+  "intel": [
+    {
+      "mission": "special_sabotage"
+    }
+  ],
+  "noTurnState": true,
+  "seen-desktop-fa": {
+    "specialUnits": 3,
+    "amphibious": 1,
+    "specialIntel": 1,
+    "strikes": 4
+  },
+  "seen-desktop-en": {
+    "specialUnits": 2,
+    "amphibious": 1,
+    "specialIntel": 1,
+    "strikes": 9
+  },
+  "seen-mobile-fa": {
+    "specialUnits": 2,
+    "amphibious": 1,
+    "specialIntel": 1,
+    "strikes": 11
+  },
+  "seen-mobile-en": {
+    "specialUnits": 2,
+    "amphibious": 1,
+    "specialIntel": 1,
+    "strikes": 14
+  },
+  "errors": []
+}
