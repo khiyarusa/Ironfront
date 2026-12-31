@@ -78,13 +78,14 @@ export interface ProvinceState {
   owner: number; controller: number; control: number; resistance: number; infra: number; defense: number;
   industry: number; fort: number; factory: number; farm: number; refinery: number; port: number;
   airbase: number; airdefense: number; recruitment: number; supply: number; collaboration: number; weather: string;
+  demilitarized?: boolean; devastated?: boolean;
 }
 export interface CountryPublic {
   cid: number; alive: boolean; is_ai: boolean; username: string | null; score: number;
   provinces: number; controlled: number; at_war: boolean; ai_personality?: string;
   tech_industry?: number; tech_arms?: number; tech_logistics?: number;
   war_weariness?: number; refugees?: number;
-  medals?: string[]; capitals_taken?: number; battles_won?: number;
+  medals?: string[]; capitals_taken?: number; battles_won?: number; nukes?: number;
 }
 export interface UnitView {
   id: number; owner: number; kind: 'infantry' | 'armor' | 'artillery' | 'air' | 'navy' | 'missile';
@@ -116,6 +117,9 @@ export interface Strike {
 export interface StraitStatus {
   id: string; name: string; fa: string; lon: number; lat: number; blocked_by: number | null; closed?: boolean;
 }
+export interface IntelReport {
+  id: number; tick: number; owner: number; target: number; mission: string; target_pid: number | null; text_fa: string; text_en: string;
+}
 export interface ChatMessage {
   id: number; tick: number; from: number; channel: string; to?: number | null; text: string;
 }
@@ -143,7 +147,7 @@ export interface Contact {
   unit_id: number; owner: number; kind: 'infantry' | 'armor' | 'artillery' | 'air'; pid: number;
   last_seen_tick: number; strength_est: number; stale: boolean;
 }
-export interface OfferView { id: number; from: number; to: number; take?: number[] }
+export interface OfferView { id: number; from: number; to: number; take?: number[]; reparations?: number; demilitarized?: number[]; guarantees?: number[] }
 export interface RankingRow {
   cid: number; score: number; provinces: number; controlled: number; alive: boolean; username: string | null;
 }
@@ -161,6 +165,7 @@ export interface PlayerView {
   oil_price: number; world_tension: number; world_events: WorldEventActive[]; chat: ChatMessage[];
   pending_orders: PendingOrder[];
   coalitions: Coalition[];
+  intel_reports: IntelReport[];
 }
 export interface DeltaOp { op: string; [k: string]: any }
 export interface StateDelta { seq: number; tick: number; ops: DeltaOp[] }
@@ -190,4 +195,7 @@ export type Order =
   | { type: 'research'; branch: string }
   | { type: 'govern'; province: number; policy: string }
   | { type: 'chat'; channel: string; to?: number | null; text: string }
-  | { type: 'schedule'; delay_ticks: number; order: Order };
+  | { type: 'schedule'; delay_ticks: number; order: Order }
+  | { type: 'spy'; target_country: number; mission: string }
+  | { type: 'nuclear'; action: string; target?: number | null }
+  | { type: 'propose_treaty'; target_country: number; take: number[]; reparations?: number; demilitarized?: number[]; guarantees?: number[] };

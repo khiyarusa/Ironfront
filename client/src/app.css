@@ -461,3 +461,11 @@ body { overscroll-behavior: none; }
   .profile-panel { top: calc(var(--top-h) + 6px); inset-inline-end: 6px; width: 224px; padding: 6px; }
   .tutorial-hint { top: calc(var(--top-h) + 6px); width: min(280px, calc(100vw - 16px)); }
 }
+
+.nuclear-box { margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,.07); }
+.chip-warn { color: #bfe4f5 !important; border-color: rgba(120,190,225,.35) !important; }
+.chip-danger { color: #ffc4a8 !important; border-color: rgba(255,120,90,.4) !important; background: rgba(255,90,60,.1) !important; }
+.intel-list { display: grid; gap: 3px; margin-bottom: 7px; max-height: 92px; overflow-y: auto; }
+.intel-row { padding: 4px 6px; border-radius: 8px; background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.06); font-size: 9.5px; color: var(--muted); }
+.intel-row b { display: block; color: #b9d8f5; font-size: 9px; margin-bottom: 1px; }
+.diplo-row { grid-template-columns: repeat(3, 1fr) !important; }

@@ -335,6 +335,17 @@
   function researchBranch(branch: string) {
     sendOrder({ type: 'research', branch });
   }
+  function spyMission(mission: string) {
+    if (!selectedState) return;
+    sendOrder({ type: 'spy', target_country: selectedState.controller, mission });
+  }
+  function developNuke() {
+    sendOrder({ type: 'nuclear', action: 'develop' });
+  }
+  function launchNuke() {
+    if (selectedPid === null) return;
+    sendOrder({ type: 'nuclear', action: 'launch', target: selectedPid });
+  }
   function govern(policy: string) {
     if (selectedPid === null) return;
     sendOrder({ type: 'govern', province: selectedPid, policy });
@@ -800,6 +811,16 @@
             {/each}
           {/if}
         </div>
+        <div class="mini-title">{tr('intelReports')}</div>
+        <div class="intel-list" data-testid="intel-list">
+          {#if !profileData.intel_reports || profileData.intel_reports.length === 0}
+            <div class="empty-note">{tr('intelEmpty')}</div>
+          {:else}
+            {#each profileData.intel_reports.slice(-4) as r}
+              <div class="intel-row"><b>{tr(r.mission)}</b><span>{lang === 'fa' ? r.text_fa : r.text_en}</span></div>
+            {/each}
+          {/if}
+        </div>
         <div class="mini-title">{tr('seasonHistory')}</div>
         {#if !profileData.season_history || profileData.season_history.length === 0}
           <div class="empty-note">{tr('noHistory')}</div>
@@ -862,6 +883,13 @@
             <span class="tech-level">{fmtNum(lvl, lang)}</span>
           </button>
         {/each}
+      </div>
+      <div class="nuclear-box">
+        <div class="mini-title">{tr('nuclear')} · {tr('nukes')}: {fmtNum(myCountryPub?.nukes || 0, lang)}</div>
+        <div class="govern-row">
+          <button class="small-btn" on:click={developNuke} data-testid="nuclear-develop">{tr('developNuke')} · ۲۲۰۰$</button>
+          <button class="small-btn danger" on:click={launchNuke} data-testid="nuclear-launch">{tr('launchNuke')}</button>
+        </div>
       </div>
     </div>
   {/if}
@@ -1009,6 +1037,8 @@
         <div class="terrain-weather-chip" data-testid="terrain-weather">
           <span>{tr('terrain')}: {tr('terrain_' + (selectedProv.terrain || 'plains'))}</span>
           <span>{tr('weather')}: {tr('weather_' + (selectedState.weather || 'clear'))}</span>
+          {#if selectedState.demilitarized}<span class="chip-warn">{tr('demilitarized')}</span>{/if}
+          {#if selectedState.devastated}<span class="chip-danger">{tr('devastated')}</span>{/if}
         </div>
         {#if selectedState.owner !== selectedState.controller}
           <div class="control-bar resist-bar" title={tr('resistance')}>
@@ -1121,6 +1151,14 @@
                 <span>{tr('proposeAlliance')}</span>
               </button>
             {:else if warWithSelected}
+              <button class="action-btn" on:click={() => spyMission('recon')} data-testid="spy-recon-btn">
+                <svg viewBox="0 0 20 20"><circle cx="9" cy="9" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12.5 12.5l3.5 3.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+                <span>{tr('recon')}</span>
+              </button>
+              <button class="action-btn" on:click={() => spyMission('sabotage')} data-testid="spy-sabotage-btn">
+                <svg viewBox="0 0 20 20"><path d="M10 3l6 3v4c0 3.6-2.4 6-6 7-3.6-1-6-3.4-6-7V6l6-3z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M7 7l6 6M13 7l-6 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                <span>{tr('sabotage')}</span>
+              </button>
               <button class="action-btn" on:click={() => proposePeace(selectedState.controller)} data-testid="peace-btn">
                 <svg viewBox="0 0 20 20"><path d="M4 10c2-4 5-4 7 0s5 4 7 0M4 14c2-4 5-4 7 0s5 4 7 0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
                 <span>{tr('proposePeace')}</span>

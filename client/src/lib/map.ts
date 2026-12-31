@@ -1445,6 +1445,7 @@ export class MapRenderer {
     }
     this.drawDayNight(ctx);
     this.drawWeatherOverlay(ctx, v);
+    this.drawWarDamage(ctx, v);
     this.drawPendingOrders(ctx, now, v);
     this.drawCoalitions(ctx, now, v);
     this.drawAirDefenseRanges(ctx, now, v);
@@ -1686,6 +1687,46 @@ export class MapRenderer {
     ctx.restore();
   }
 
+  private drawWarDamage(ctx: CanvasRenderingContext2D, v: PlayerView) {
+    const w = this.world;
+    if (!w || !w.loaded.detail || !v.provinces || !v.provinces.length) return;
+    const tSec = performance.now() / 1000;
+    ctx.save();
+    for (let pid = 0; pid < v.provinces.length; pid++) {
+      const ps = v.provinces[pid];
+      if (!ps || (!ps.devastated && !ps.demilitarized)) continue;
+      const b = w.provinceBBox;
+      if (!this.inViewBBox(b[pid * 4], b[pid * 4 + 1], b[pid * 4 + 2], b[pid * 4 + 3])) continue;
+      this.traceProvince(ctx, pid);
+      if (ps.devastated) {
+        ctx.fillStyle = 'rgba(28, 24, 20, 0.58)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 150, 84, 0.55)';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        if (this.ppd >= 5.5) {
+          const [x, y] = this.provincePos(pid);
+          const pulse = this.reducedMotion ? 1 : 1 + 0.12 * Math.sin(tSec * 3.4 + pid);
+          ctx.strokeStyle = 'rgba(255, 200, 100, 0.9)';
+          ctx.fillStyle = 'rgba(255, 170, 70, 0.25)';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath(); ctx.arc(x, y, 9 * pulse, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = 'rgba(255, 230, 170, 0.95)';
+          ctx.font = '700 9px Vazirmatn, system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('☢', x, y + 3);
+        }
+      } else {
+        ctx.strokeStyle = 'rgba(150, 210, 235, 0.55)';
+        ctx.lineWidth = 1.3;
+        ctx.setLineDash([4, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+    ctx.restore();
+  }
+
   private drawPendingOrders(ctx: CanvasRenderingContext2D, now: number, v: PlayerView) {
     if (!v.pending_orders || !v.pending_orders.length) return;
     const w = this.world;
@@ -1841,8 +1882,8 @@ export class MapRenderer {
       if (!this.pointNearView(x, y)) continue;
       const k = Math.min(1, age / 10);
       const alpha = 0.85 * (1 - k);
-      const rgb = s.intercepted ? '255,214,120' : s.kind === 'missile' ? '255,104,72' : s.kind === 'naval' ? '102,190,255' : '255,164,84';
-      const r = 6 + 34 * k;
+      const rgb = s.kind === 'nuclear' ? '255,236,150' : s.intercepted ? '255,214,120' : s.kind === 'missile' ? '255,104,72' : s.kind === 'naval' ? '102,190,255' : s.kind === 'sabotage' ? '198,132,255' : '255,164,84';
+      const r = s.kind === 'nuclear' ? 24 + 86 * k : 6 + 34 * k;
       ctx.strokeStyle = `rgba(${rgb},${alpha})`;
       ctx.lineWidth = 2.2 * (1 - k * 0.5);
       ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
