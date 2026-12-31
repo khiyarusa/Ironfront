@@ -1,7 +1,10 @@
 // End-to-end contracts for the single shared world: API, WS, fog, UI fa/en, mobile sheet.
+import fs from 'node:fs';
+import path from 'node:path';
 import { chromium } from '../client/node_modules/playwright/index.mjs';
 
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:8080';
+const pathResolveRoot = () => path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const results = [];
 const ok = (name, cond, detail = '') => {
   results.push({ name, ok: !!cond, detail });
@@ -884,6 +887,19 @@ await page.click('[data-testid=layers-toggle]');
   await page.click('[data-testid=colorblind-toggle]');
   await page.click('[data-testid=reduced-motion-toggle]');
   await page.locator('.modal-close').click();
+}
+
+// ---- Stage 18: data pipeline/provenance, deployment files, health, backup ----
+{
+  const h18 = await api('/api/health');
+  ok('health reports db + players + shared world', h18.status === 200 && h18.data.status === 'ok' && h18.data.db === 'ok' && h18.data.world === 'shared' && typeof h18.data.players === 'number' && h18.data.tick > 0);
+  const bakNo = await api('/api/admin/moderate', { body: { action: 'backup' } });
+  ok('backup endpoint forbidden without admin token', bakNo.status === 403);
+  const bak = await api('/api/admin/moderate', { headers: { 'x-admin-token': 'ci-admin-token' }, body: { action: 'backup' } });
+  ok('admin backup creates SQLite snapshot + checksum', bak.status === 200 && bak.data.ok === true && bak.data.bytes > 0 && typeof bak.data.sha256 === 'string' && bak.data.sha256.length === 64 && fs.existsSync(bak.data.path), JSON.stringify({ status: bak.status, bytes: bak.data?.bytes, sha: bak.data?.sha256?.slice(0, 12) }));
+  const root18 = pathResolveRoot();
+  ok('deployment files present (service, env example, logrotate, healthcheck, backup)', ['deploy/ironfront.service', 'deploy/ironfront.env.example', 'deploy/logrotate-ironfront', 'scripts/healthcheck.sh', 'scripts/backup.sh'].every((f) => fs.existsSync(root18 + '/' + f)));
+  ok('beta runbook + provenance docs present', fs.existsSync(root18 + '/docs/18-beta-runbook.md') && fs.existsSync(root18 + '/data/PROVENANCE.md') && fs.existsSync(root18 + '/data/BORDERS.md'));
 }
 
 ok('no page errors', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));

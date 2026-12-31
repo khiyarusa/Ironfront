@@ -555,6 +555,23 @@ async fn admin_moderate(State(state): State<Arc<AppState>>, headers: HeaderMap, 
             let mut g = state.game.lock().unwrap();
             g.state.push_event("admin_broadcast", &text, &text, None, None, 2);
         }
+        "backup" => {
+            let dir = std::env::var("IRONFRONT_BACKUP_DIR").unwrap_or_else(|_| "/tmp/ironfront-backups".to_string());
+            let _ = std::fs::create_dir_all(&dir);
+            let ts = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+            let path = format!("{dir}/ironfront-{ts}.db");
+            {
+                let db = state.db.lock().unwrap();
+                let _ = db.execute("PRAGMA wal_checkpoint(FULL)", []);
+                db.execute("VACUUM INTO ?1", params![path]).map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "backup_failed"))?;
+            }
+            let bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+            let sha = std::fs::read(&path).map(|b| {
+                use sha2::{Digest, Sha256};
+                let mut h = Sha256::new(); h.update(&b); hex::encode(h.finalize())
+            }).unwrap_or_default();
+            return Ok(Json(json!({"ok": true, "action": "backup", "path": path, "bytes": bytes, "sha256": sha})));
+        }
         _ => return Err(err(StatusCode::BAD_REQUEST, "invalid_action")),
     }
     Ok(Json(json!({"ok": true, "action": b.action})))
@@ -696,12 +713,21 @@ async fn tick_loop(state: Arc<AppState>) {
 }
 
 async fn health(State(state): State<Arc<AppState>>) -> Json<Value> {
-    let g = state.game.lock().unwrap();
+    let (tick, playing) = {
+        let g = state.game.lock().unwrap();
+        (g.state.tick, g.state.countries.iter().filter(|c| !c.is_ai && c.alive && c.user_id.is_some()).count())
+    };
+    let db_ok = {
+        let db = state.db.lock().unwrap();
+        db.query_row("SELECT 1", [], |r| r.get::<_, i64>(0)).is_ok()
+    };
     Json(json!({
-        "status": "ok",
+        "status": if db_ok { "ok" } else { "degraded" },
+        "db": if db_ok { "ok" } else { "error" },
         "uptime_sec": state.started.elapsed().as_secs(),
         "world": "shared",
-        "tick": g.state.tick,
+        "tick": tick,
+        "players": playing,
         "countries": state.world.meta.countries.len(),
         "provinces": state.world.meta.provinces.len(),
     }))

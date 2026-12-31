@@ -1,0 +1,18 @@
+[Unit]
+Description=Ironfront shared-world authoritative server
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/root/Ironfront
+EnvironmentFile=/etc/ironfront.env
+ExecStart=/root/Ironfront/server/target/release/ironfront-server
+Restart=always
+RestartSec=3
+StandardOutput=append:/var/log/ironfront/server.log
+StandardError=append:/var/log/ironfront/server.err.log
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

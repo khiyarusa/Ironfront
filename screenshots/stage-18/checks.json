@@ -1,0 +1,72 @@
+{
+  "iran": 92,
+  "health": {
+    "countries": 258,
+    "db": "ok",
+    "players": 1,
+    "provinces": 4596,
+    "status": "ok",
+    "tick": 5,
+    "uptime_sec": 2,
+    "world": "shared"
+  },
+  "backup": {
+    "forbiddenWithoutToken": 403,
+    "status": 200,
+    "path": "/tmp/ironfront-backups/ironfront-1798682871.db",
+    "bytes": 2105344,
+    "sha256": "8a4c35b4a16cf0a5287432d2f90b94d37fed08ca11387bcec837ee7403fe3f94",
+    "fileExists": true
+  },
+  "dataReport": {
+    "checksumsOk": true,
+    "provenanceRowCount": 14,
+    "bordersNeutralDoc": true,
+    "sourcePinned": true,
+    "countries": 258,
+    "provinces": 4596,
+    "totalGzipKb": 1358.2,
+    "rawCached": false,
+    "rebuilt": false
+  },
+  "deployFiles": {
+    "deploy/ironfront.service": true,
+    "deploy/ironfront.env.example": true,
+    "deploy/logrotate-ironfront": true,
+    "scripts/healthcheck.sh": true,
+    "scripts/backup.sh": true,
+    "docs/18-beta-runbook.md": true,
+    "data/PROVENANCE.md": true,
+    "data/BORDERS.md": true
+  },
+  "noTurnState": true,
+  "seen-desktop-fa": {
+    "aboutStats": 3,
+    "attribution": true,
+    "lang": "fa",
+    "mapVisible": true,
+    "countries": 258
+  },
+  "seen-desktop-en": {
+    "aboutStats": 3,
+    "attribution": true,
+    "lang": "en",
+    "mapVisible": true,
+    "countries": true
+  },
+  "seen-mobile-fa": {
+    "aboutStats": 0,
+    "attribution": false,
+    "lang": "fa",
+    "mapVisible": true,
+    "countries": 258
+  },
+  "seen-mobile-en": {
+    "aboutStats": 0,
+    "attribution": false,
+    "lang": "en",
+    "mapVisible": true,
+    "countries": 258
+  },
+  "errors": []
+}

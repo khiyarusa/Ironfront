@@ -1,0 +1,84 @@
+{
+  "version": "1.0.0",
+  "generated": "2026-12-30",
+  "checkedAt": "2026-12-31T02:07:51.766Z",
+  "checks": {
+    "checksumsOk": true,
+    "provenanceRowCount": 14,
+    "bordersNeutralDoc": true,
+    "sourcePinned": true,
+    "countries": 258,
+    "provinces": 4596,
+    "totalGzipKb": 1358.2,
+    "rawCached": false,
+    "rebuilt": false
+  },
+  "files": [
+    {
+      "file": "meta-base.json",
+      "bytes": 76482,
+      "gzipBytes": 16120,
+      "sha256": "d146c4afe2e2973d237844d6a511f955815e688f17918c07e6c6beceee180ab7"
+    },
+    {
+      "file": "meta.json",
+      "bytes": 1397933,
+      "gzipBytes": 205089,
+      "sha256": "e4d3e4c91e70cc68142681a396cb239e432c87797c15a05fcc2de7c7c0b2058f"
+    },
+    {
+      "file": "lod0.json",
+      "bytes": 121322,
+      "gzipBytes": 44384,
+      "sha256": "ddfb5b5963787caf8c49a87436874bef9c708fed3249d30e5258f320c5a6bfc7"
+    },
+    {
+      "file": "lod1.json",
+      "bytes": 723044,
+      "gzipBytes": 235323,
+      "sha256": "d0c3fe64bb62f4545ec92ca9d168d77901c76be77b49425d5605c790b01668fd"
+    },
+    {
+      "file": "lod2.json",
+      "bytes": 1124329,
+      "gzipBytes": 363563,
+      "sha256": "48236fd0849661ed185c51b7f4a12ff78567b7d4e726314c4aca6e1c0c5ae64c"
+    },
+    {
+      "file": "graph.json",
+      "bytes": 455721,
+      "gzipBytes": 135941,
+      "sha256": "b941dfe10002de41e26847c3b9cf8a47ca9c564d14fadfd3b4a8ce3803ade288"
+    },
+    {
+      "file": "seas.json",
+      "bytes": 95008,
+      "gzipBytes": 34228,
+      "sha256": "141425383fd56b86571ee90d5a082432c88a11ff9e0ec4dad7dca0a6dbb66f4b"
+    },
+    {
+      "file": "roadslines.json",
+      "bytes": 507003,
+      "gzipBytes": 95225,
+      "sha256": "22b329a18b99dfd394e83a9c5ee38131315af493716fe11e0114c435d13d4719"
+    },
+    {
+      "file": "raillines.json",
+      "bytes": 111708,
+      "gzipBytes": 21490,
+      "sha256": "9ec05a1ecc91b7a5206509284a2eecfdfbc625ed687a25a07460e38f94f0197f"
+    },
+    {
+      "file": "rivers.json",
+      "bytes": 2,
+      "gzipBytes": 22,
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    {
+      "file": "points.json",
+      "bytes": 896282,
+      "gzipBytes": 239375,
+      "sha256": "f0225dbd564f844840300d11d6b61e8006d90b676fc3265fbbe564ba26231bdf"
+    }
+  ]
+}
