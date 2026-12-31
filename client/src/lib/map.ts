@@ -1446,6 +1446,7 @@ export class MapRenderer {
     this.drawDayNight(ctx);
     this.drawWeatherOverlay(ctx, v);
     this.drawPendingOrders(ctx, now, v);
+    this.drawCoalitions(ctx, now, v);
     this.drawAirDefenseRanges(ctx, now, v);
     this.drawWorldEvents(ctx, now, v);
     this.drawStraitBlockades(ctx, now, v);
@@ -1709,6 +1710,36 @@ export class MapRenderer {
       ctx.font = '700 9px Vazirmatn, system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('⏱', x, y + 3);
+    }
+    ctx.restore();
+  }
+
+  private drawCoalitions(ctx: CanvasRenderingContext2D, now: number, v: PlayerView) {
+    if (!v.coalitions || !v.coalitions.length) return;
+    const w = this.world;
+    if (!w || !w.meta.countries.length) return;
+    const tSec = now / 1000;
+    ctx.save();
+    for (const co of v.coalitions) {
+      if (!co.active) continue;
+      const cap = w.meta.countries[co.hegemon]?.capital;
+      if (cap === null || cap === undefined || cap >= w.meta.provinces.length) continue;
+      const [x, y] = this.provincePos(cap);
+      if (!this.pointNearView(x, y)) continue;
+      const pulse = this.reducedMotion ? 1 : 1 + 0.14 * Math.sin(tSec * 4 + co.hegemon);
+      ctx.strokeStyle = 'rgba(255,96,78,0.9)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath(); ctx.arc(x, y, 13 * pulse, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(255,96,78,0.85)';
+      ctx.beginPath(); ctx.moveTo(x, y - 8); ctx.lineTo(x + 6, y + 3); ctx.lineTo(x - 6, y + 3); ctx.closePath(); ctx.fill();
+      if (this.ppd >= 4.5) {
+        ctx.font = '700 9px Vazirmatn, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(255,196,168,0.92)';
+        ctx.fillText(this.lang === 'fa' ? 'ائتلاف' : 'Coalition', x, y - 14);
+      }
     }
     ctx.restore();
   }

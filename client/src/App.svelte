@@ -5,7 +5,7 @@
   import { t, fmtNum, countryName, flagEmoji, errorText } from './lib/i18n';
   import {
     getToken, setToken, apiMe, apiRegister, apiLogin, apiPickCountry,
-    GameSocket, applyDelta, searchWorld, type SearchEntry,
+    GameSocket, applyDelta, searchWorld, apiProfile, type SearchEntry,
   } from './lib/api';
   import type { Lang, WorldData, PlayerView, User, Order, UnitView } from './lib/types';
 
@@ -51,6 +51,12 @@
   let chatText = '';
   let chatChannel: 'world' | 'alliance' = 'world';
   let soundOn = false;
+  let showProfile = false;
+  let profileData: any = null;
+  let profileLoading = false;
+  let showTutorial = false;
+  let tutorialInit = false;
+  let tutorialStep = 0;
   let canInstall = false;
   let updateReady = false;
   let deferredPrompt: any = null;
@@ -118,6 +124,10 @@
   $: myPlans = view && view.your_country !== null ? (view.plans || []).filter((p) => p.owner === view!.your_country && p.state !== 'cancelled') : [];
   $: chatMessages = view ? (view.chat || []) : [];
   $: rankingTop = view ? view.ranking.slice(0, 5) : [];
+  $: if (!tutorialInit && view && view.your_country !== null) {
+    tutorialInit = true;
+    try { showTutorial = localStorage.getItem('ironfront_tutorial_done') !== '1'; } catch { showTutorial = true; }
+  }
 
   function metaProv(w: WorldData | null, pid: number | null) {
     if (!w || pid === null) return null;
@@ -365,6 +375,23 @@
   function applyUpdate() {
     if (swWaiting) { swWaiting.postMessage({ type: 'SKIP_WAITING' }); }
     else location.reload();
+  }
+  function nextTutorial() {
+    if (tutorialStep >= 3) {
+      showTutorial = false;
+      try { localStorage.setItem('ironfront_tutorial_done', '1'); } catch { /* ignore */ }
+    } else tutorialStep++;
+  }
+  function skipTutorial() {
+    showTutorial = false;
+    try { localStorage.setItem('ironfront_tutorial_done', '1'); } catch { /* ignore */ }
+  }
+  async function openProfile() {
+    showProfile = !showProfile;
+    if (!showProfile) return;
+    profileLoading = true;
+    try { profileData = await apiProfile(); } catch { profileData = null; }
+    profileLoading = false;
   }
   function shareMap() {
     const c = map?.canvas || document.querySelector('canvas');
@@ -652,6 +679,11 @@
       {#if updateReady}
         <button class="update-btn" on:click={applyUpdate} data-testid="update-app">{tr('updateApp')}</button>
       {/if}
+      {#if view && view.your_country !== null}
+        <button class="icon-btn" class:active={showProfile} on:click={openProfile} aria-label={tr('profile')} data-testid="profile-toggle">
+          <svg viewBox="0 0 20 20"><circle cx="10" cy="7" r="3.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4 17c.6-3.4 3-5 6-5s5.4 1.6 6 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
+      {/if}
       <button class="icon-btn" class:active={soundOn} on:click={toggleSound} aria-label={soundOn ? tr('soundOn') : tr('soundOff')} aria-pressed={soundOn} title={soundOn ? tr('soundOn') : tr('soundOff')} data-testid="sound-toggle">
         <svg viewBox="0 0 20 20"><path d="M4 8h3l4-3v10l-4-3H4z" fill="currentColor"/><path d="M14 7c1.3 1.6 1.3 4.4 0 6M16.2 5c2.4 2.8 2.4 7.2 0 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity={soundOn ? 1 : 0.25}/></svg>
       </button>
@@ -719,6 +751,65 @@
             {/each}
           {/if}
         </div>
+      {/if}
+    </div>
+  {/if}
+
+  {#if showTutorial && view && view.your_country !== null && !pickingMode}
+    <div class="tutorial-hint" data-testid="tutorial-hint">
+      <div class="tutorial-step">{tr('tutorial')} {fmtNum(tutorialStep + 1, lang)}/۴</div>
+      <div class="tutorial-text">{tr('tut_' + tutorialStep)}</div>
+      <div class="tutorial-dots">{#each [0, 1, 2, 3] as i}<span class:on={i <= tutorialStep}></span>{/each}</div>
+      <div class="tutorial-actions">
+        <button class="primary small-btn" on:click={nextTutorial} data-testid="tutorial-next">{tutorialStep >= 3 ? tr('close') : tr('tutorialNext')}</button>
+        <button class="small-btn" on:click={skipTutorial} data-testid="tutorial-skip">{tr('tutorialSkip')}</button>
+      </div>
+    </div>
+  {/if}
+
+  {#if showProfile && view && view.your_country !== null}
+    <div class="profile-panel" data-testid="profile-panel">
+      <div class="plans-panel-head">
+        <span class="mini-title">{tr('profile')}</span>
+        <button class="x-btn" on:click={() => (showProfile = false)} aria-label={tr('close')}>×</button>
+      </div>
+      {#if profileLoading}
+        <div class="empty-note">{tr('loadingWorld')}</div>
+      {:else if profileData}
+        <div class="profile-head">
+          <span class="sheet-flag">{myFlag(myCountryCid)}</span>
+          <div class="grow"><b>{profileData.username}</b><small>{tr('rank')} {fmtNum(profileData.rank, lang)} · {tr('score')} {fmtNum(profileData.score, lang)}</small></div>
+        </div>
+        <div class="profile-stats">
+          <span>{tr('provinces')} <b>{fmtNum(profileData.provinces_controlled, lang)}</b></span>
+          <span>{tr('capitalsTaken')} <b>{fmtNum(profileData.capitals_taken, lang)}</b></span>
+          <span>{tr('battlesWon')} <b>{fmtNum(profileData.battles_won, lang)}</b></span>
+        </div>
+        {#if profileData.coalition}
+          <div class="coalition-chip" data-testid="profile-coalition">
+            ⚠ {profileData.coalition.hegemon === view.your_country ? tr('hegemon') : tr('coalitionVs')}
+          </div>
+        {/if}
+        <div class="mini-title">{tr('medals')}</div>
+        <div class="medals-list" data-testid="medals-list">
+          {#if !profileData.medals || profileData.medals.length === 0}
+            <div class="empty-note">{tr('noMedals')}</div>
+          {:else}
+            {#each profileData.medals as m}
+              <span class="medal-chip">🏅 {tr('medal_' + m)}</span>
+            {/each}
+          {/if}
+        </div>
+        <div class="mini-title">{tr('seasonHistory')}</div>
+        {#if !profileData.season_history || profileData.season_history.length === 0}
+          <div class="empty-note">{tr('noHistory')}</div>
+        {:else}
+          {#each profileData.season_history as h}
+            <div class="mini-row"><span>{tr('tick')} {fmtNum(h.season, lang)}</span><b>{fmtNum(h.top_score, lang)}</b></div>
+          {/each}
+        {/if}
+      {:else}
+        <div class="empty-note">{tr('none')}</div>
       {/if}
     </div>
   {/if}

@@ -84,6 +84,7 @@ export interface CountryPublic {
   provinces: number; controlled: number; at_war: boolean; ai_personality?: string;
   tech_industry?: number; tech_arms?: number; tech_logistics?: number;
   war_weariness?: number; refugees?: number;
+  medals?: string[]; capitals_taken?: number; battles_won?: number;
 }
 export interface UnitView {
   id: number; owner: number; kind: 'infantry' | 'armor' | 'artillery' | 'air' | 'navy' | 'missile';
@@ -117,6 +118,9 @@ export interface StraitStatus {
 }
 export interface ChatMessage {
   id: number; tick: number; from: number; channel: string; to?: number | null; text: string;
+}
+export interface Coalition {
+  id: number; hegemon: number; members: number[]; formed_tick: number; active: boolean;
 }
 export interface PendingOrder {
   id: number; actor: number; order: any; execute_tick: number;
@@ -156,6 +160,7 @@ export interface PlayerView {
   strikes: Strike[]; straits: StraitStatus[];
   oil_price: number; world_tension: number; world_events: WorldEventActive[]; chat: ChatMessage[];
   pending_orders: PendingOrder[];
+  coalitions: Coalition[];
 }
 export interface DeltaOp { op: string; [k: string]: any }
 export interface StateDelta { seq: number; tick: number; ops: DeltaOp[] }

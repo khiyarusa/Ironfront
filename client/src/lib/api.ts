@@ -49,6 +49,9 @@ export async function apiPickCountry(cid: number): Promise<{ ok: boolean; cid: n
 export async function apiSnapshot(): Promise<{ view: PlayerView }> {
   return request('/api/world/snapshot', { auth: true });
 }
+export async function apiProfile(): Promise<any> {
+  return request('/api/world/profile', { auth: true });
+}
 
 export function applyDelta(view: PlayerView, delta: StateDelta): PlayerView {
   const next: PlayerView = view;
@@ -99,6 +102,7 @@ export function applyDelta(view: PlayerView, delta: StateDelta): PlayerView {
       case 'set_world_events': next.world_events = op.events || []; break;
       case 'set_chat': next.chat = op.chat || []; break;
       case 'set_pending_orders': next.pending_orders = op.pending || []; break;
+      case 'set_coalitions': next.coalitions = op.coalitions || []; break;
       case 'set_finished': next.finished = op.finished; break;
     }
   }
