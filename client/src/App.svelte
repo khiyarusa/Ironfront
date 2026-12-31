@@ -50,6 +50,12 @@
   let showChat = false;
   let chatText = '';
   let chatChannel: 'world' | 'alliance' = 'world';
+  let soundOn = false;
+  let canInstall = false;
+  let updateReady = false;
+  let deferredPrompt: any = null;
+  let swWaiting: ServiceWorker | null = null;
+  let audioCtx: AudioContext | null = null;
   let selectedArmyId: number | null = null;
   let planMode: string | null = null;
   let editingPlanId: number | null = null;
@@ -182,6 +188,26 @@
     map = new MapRenderer(canvas, { onTap: (pid) => handleMapTap(pid) });
     (window as any).__ironfrontMap = map;
     map.start();
+    try { soundOn = localStorage.getItem('ironfront_sound') === '1'; } catch { /* ignore */ }
+    window.addEventListener('beforeinstallprompt', (e: any) => { e.preventDefault(); deferredPrompt = e; canInstall = true; });
+    window.addEventListener('appinstalled', () => { canInstall = false; deferredPrompt = null; showToast(tr('installDone')); });
+    if ('serviceWorker' in navigator) {
+      let refreshing = false;
+      const hadController = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!refreshing && hadController) { refreshing = true; location.reload(); }
+      });
+      navigator.serviceWorker.register('/sw.js').then((reg) => {
+        if (reg.waiting) { swWaiting = reg.waiting; updateReady = true; }
+        reg.addEventListener('updatefound', () => {
+          const nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener('statechange', () => {
+            if (nw.state === 'installed' && navigator.serviceWorker.controller) { swWaiting = nw; updateReady = true; }
+          });
+        });
+      }).catch(() => {});
+    }
     if (getToken()) {
       apiMe().then((u) => { user = u; reconnectSocket(); }).catch(() => { setToken(null); });
     }
@@ -217,8 +243,8 @@
       onHello: (v) => { view = { ...v }; },
       onDelta: (delta) => { if (view) view = { ...applyDelta(view, delta) }; },
       onAck: (msg) => {
-        if (msg.ok) showToast(tr('orderSent'));
-        else showToast(errorText(lang, msg.error || 'generic'));
+        if (msg.ok) { showToast(tr('orderSent')); playTone(720, 0.05, 'sine'); }
+        else { showToast(errorText(lang, msg.error || 'generic')); playTone(180, 0.12, 'sawtooth'); }
       },
       onStatus: (s) => { wsStatus = s; },
     });
@@ -307,6 +333,38 @@
     const text = chatText.trim();
     if (!text) return;
     if (sendOrder({ type: 'chat', channel: chatChannel, text })) chatText = '';
+  }
+  function toggleSound() {
+    soundOn = !soundOn;
+    try { localStorage.setItem('ironfront_sound', soundOn ? '1' : '0'); } catch { /* ignore */ }
+    if (soundOn) playTone(660, 0.07, 'sine');
+  }
+  function playTone(freq: number, dur: number, type: OscillatorType = 'sine') {
+    if (!soundOn) return;
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = type; o.frequency.value = freq;
+      g.gain.value = 0.03;
+      g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + dur);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(); o.stop(audioCtx.currentTime + dur);
+    } catch { /* ignore */ }
+  }
+  async function installApp() {
+    if (deferredPrompt) {
+      deferredPrompt.prompt();
+      try { await deferredPrompt.userChoice; } catch { /* ignore */ }
+      deferredPrompt = null;
+      canInstall = false;
+    } else {
+      showToast(tr('installHint'));
+    }
+  }
+  function applyUpdate() {
+    if (swWaiting) { swWaiting.postMessage({ type: 'SKIP_WAITING' }); }
+    else location.reload();
   }
   function shareMap() {
     const c = map?.canvas || document.querySelector('canvas');
@@ -591,6 +649,12 @@
     {/if}
 
     <div class="top-actions">
+      {#if updateReady}
+        <button class="update-btn" on:click={applyUpdate} data-testid="update-app">{tr('updateApp')}</button>
+      {/if}
+      <button class="icon-btn" class:active={soundOn} on:click={toggleSound} aria-label={soundOn ? tr('soundOn') : tr('soundOff')} aria-pressed={soundOn} title={soundOn ? tr('soundOn') : tr('soundOff')} data-testid="sound-toggle">
+        <svg viewBox="0 0 20 20"><path d="M4 8h3l4-3v10l-4-3H4z" fill="currentColor"/><path d="M14 7c1.3 1.6 1.3 4.4 0 6M16.2 5c2.4 2.8 2.4 7.2 0 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity={soundOn ? 1 : 0.25}/></svg>
+      </button>
       {#if view && view.your_country !== null}
         <button class="icon-btn" class:active={showTech} on:click={() => (showTech = !showTech)} aria-label={tr('tech')} data-testid="tech-toggle">
           <svg viewBox="0 0 20 20"><path d="M8 3h4M9 3v4l-4 7a2 2 0 001.8 3h6.4A2 2 0 0015 14l-4-7V3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -1096,6 +1160,7 @@
         <h2>{tr('about')}</h2>
         <p>{tr('attribution')}</p>
         <p class="small muted">{tr('creator')}</p>
+        <button class="small-btn install-btn" on:click={installApp} data-testid="install-app">{tr('installApp')}</button>
         <button class="primary big-btn" on:click={shareMap} data-testid="share-map">{tr('shareMap')}</button>
         {#if world}
           <div class="about-stats">

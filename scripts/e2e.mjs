@@ -561,6 +561,41 @@ await page.click('[data-testid=layers-toggle]');
   ok('audit endpoint reports anomalies + multi-account review', audit.status === 200 && Array.isArray(audit.data.anomalies) && typeof audit.data.anomaly_count === 'number' && Array.isArray(audit.data.multi_account_ips) && typeof audit.data.pending_orders === 'number');
 }
 
+// ---- Stage 10: PWA install/offline shell, update flow, sound, day/night ----
+{
+  const man = await (await fetch(BASE + '/manifest.webmanifest')).json();
+  ok('PWA manifest installable icons + standalone', man.display === 'standalone' && man.start_url === '/' && man.icons.some((i) => i.sizes === '192x192' && i.type === 'image/png') && man.icons.some((i) => i.sizes === '512x512' && i.type === 'image/png'));
+  const icon192 = await fetch(BASE + '/icons/icon-192.png');
+  const icon512 = await fetch(BASE + '/icons/icon-512.png');
+  ok('PWA PNG icons served', icon192.status === 200 && (icon192.headers.get('content-type') || '').includes('png') && icon512.status === 200);
+  const swInfo = await page.evaluate(async () => {
+    if (!('serviceWorker' in navigator)) return { supported: false };
+    const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(() => r(null), 6000))]);
+    const keys = await caches.keys();
+    let cachedHome = false, cachedMeta = false;
+    try {
+      const c = await caches.open('ironfront-v3');
+      cachedHome = !!(await c.match('/'));
+      cachedMeta = !!(await c.match('/world/meta-base.json'));
+    } catch { /* ignore */ }
+    return { supported: true, active: !!reg?.active, script: reg?.active?.scriptURL || '', keys, cachedHome, cachedMeta };
+  });
+  ok('service worker active and offline shell cached', swInfo.supported && swInfo.active === true && swInfo.script.endsWith('/sw.js') && swInfo.keys.includes('ironfront-v3') && swInfo.cachedHome === true, JSON.stringify(swInfo).slice(0, 220));
+  const soundBefore = await page.locator('[data-testid=sound-toggle]').getAttribute('aria-pressed');
+  await page.click('[data-testid=sound-toggle]');
+  const soundAfter = await page.locator('[data-testid=sound-toggle]').getAttribute('aria-pressed');
+  ok('sound toggle switches state', soundBefore !== soundAfter && (soundAfter === 'true' || soundAfter === 'false'), `${soundBefore}->${soundAfter}`);
+  const dn = await page.evaluate(() => {
+    const s = window.__ironfrontMap?.dayNightStats?.();
+    return s && Number.isFinite(s.sunLon) && Number.isFinite(s.sunLat) ? s : null;
+  });
+  ok('day/night terminator sun position', !!dn && dn.sunLon >= -180 && dn.sunLon <= 180 && dn.sunLat >= -24 && dn.sunLat <= 24, JSON.stringify(dn));
+  await page.click('.about-btn');
+  await page.waitForSelector('[data-testid=install-app]', { timeout: 3000 });
+  ok('about modal exposes PWA install button', (await page.locator('[data-testid=install-app]').count()) === 1);
+  await page.locator('.modal-close').click();
+}
+
 ok('no page errors', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));
 
 await browser.close();

@@ -1443,6 +1443,7 @@ export class MapRenderer {
       ctx.stroke();
       ctx.restore();
     }
+    this.drawDayNight(ctx);
     this.drawWeatherOverlay(ctx, v);
     this.drawPendingOrders(ctx, now, v);
     this.drawAirDefenseRanges(ctx, now, v);
@@ -1602,6 +1603,63 @@ export class MapRenderer {
         ctx.fillText(label, x, y - 16);
       }
     }
+    ctx.restore();
+  }
+
+  dayNightStats() {
+    const now = new Date();
+    const utcH = now.getUTCHours() + now.getUTCMinutes() / 60;
+    const sunLon = ((12 - utcH) * 15 + 540) % 360 - 180;
+    const start = Date.UTC(now.getUTCFullYear(), 0, 0);
+    const day = Math.floor((Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - start) / 86400000);
+    const sunLat = -23.44 * Math.cos((2 * Math.PI * (day + 10)) / 365.25);
+    return { sunLon, sunLat, utcH };
+  }
+
+  private drawDayNight(ctx: CanvasRenderingContext2D) {
+    const now = new Date();
+    const utcH = now.getUTCHours() + now.getUTCMinutes() / 60;
+    const sunLon = ((12 - utcH) * 15 + 540) % 360 - 180;
+    const start = Date.UTC(now.getUTCFullYear(), 0, 0);
+    const day = Math.floor((Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - start) / 86400000);
+    const dec = (-23.44 * Math.cos((2 * Math.PI * (day + 10)) / 365.25)) * Math.PI / 180;
+    const tanDec = Math.tan(dec);
+    const tl = this.screenToLonLat(0, 0), br = this.screenToLonLat(this.width, this.height);
+    const steps = 26;
+    const pts: [number, number][] = [];
+    for (let i = 0; i <= steps; i++) {
+      const lon = tl.lon + ((br.lon - tl.lon) * i) / steps;
+      const dlon = ((lon - sunLon) * Math.PI) / 180;
+      let lat: number;
+      if (Math.abs(tanDec) < 0.035) {
+        lat = Math.cos(dlon) * Math.sign(dec || 1) < 0 ? 90 : -90;
+      } else {
+        const t = -Math.cos(dlon) / tanDec;
+        lat = Math.atan(t) * 180 / Math.PI;
+      }
+      const [x, y] = this.toScreen(lon, lat);
+      pts.push([x, y]);
+    }
+    ctx.save();
+    ctx.beginPath();
+    if (dec >= 0) {
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+      ctx.lineTo(this.width, this.height); ctx.lineTo(0, this.height);
+    } else {
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+      ctx.lineTo(this.width, 0); ctx.lineTo(0, 0);
+    }
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(3, 10, 26, 0.30)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(150, 196, 255, 0.12)';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.stroke();
     ctx.restore();
   }
 

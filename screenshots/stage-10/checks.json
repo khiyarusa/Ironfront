@@ -1,0 +1,60 @@
+{
+  "iran": 92,
+  "seen-desktop-fa": {
+    "sunLon": -179.75,
+    "sunLat": -23.174965213820926,
+    "swActive": true,
+    "cacheKeys": [
+      "ironfront-v3"
+    ],
+    "cachedAssets": 19,
+    "soundOn": "true",
+    "installBtn": false,
+    "dayNightRendered": true
+  },
+  "seen-desktop-en": {
+    "sunLon": -179.75,
+    "sunLat": -23.174965213820926,
+    "swActive": true,
+    "cacheKeys": [
+      "ironfront-v3"
+    ],
+    "cachedAssets": 19,
+    "soundOn": "true",
+    "installBtn": false,
+    "dayNightRendered": true
+  },
+  "seen-mobile-fa": {
+    "sunLon": -180,
+    "sunLat": -23.111074314000568,
+    "swActive": true,
+    "cacheKeys": [
+      "ironfront-v3"
+    ],
+    "cachedAssets": 19,
+    "soundOn": "true",
+    "installBtn": false,
+    "dayNightRendered": true
+  },
+  "seen-mobile-en": {
+    "sunLon": -180,
+    "sunLat": -23.111074314000568,
+    "swActive": true,
+    "cacheKeys": [
+      "ironfront-v3"
+    ],
+    "cachedAssets": 19,
+    "soundOn": "true",
+    "installBtn": false,
+    "dayNightRendered": true
+  },
+  "manifest": {
+    "display": "standalone",
+    "icons": [
+      "192x192:image/png",
+      "512x512:image/png",
+      "any:image/svg+xml"
+    ]
+  },
+  "errors": []
+}
