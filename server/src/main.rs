@@ -136,10 +136,47 @@ fn init_db(path: &str) -> Connection {
          );
          CREATE TABLE IF NOT EXISTS world_state (
            id INTEGER PRIMARY KEY CHECK(id = 1), state_json TEXT NOT NULL, updated_at TEXT NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS sessions (
+           token TEXT PRIMARY KEY,
+           user_id TEXT NOT NULL,
+           username TEXT NOT NULL,
+           guest INTEGER NOT NULL,
+           created_at TEXT NOT NULL
          );",
     )
     .expect("schema");
     conn
+}
+
+fn save_session(db: &Connection, token: &str, user: &User) {
+    let _ = db.execute(
+        "INSERT OR REPLACE INTO sessions (token, user_id, username, guest, created_at) VALUES (?1,?2,?3,?4,?5)",
+        params![token, user.id, user.username, if user.guest { 1i64 } else { 0i64 }, now_iso()],
+    );
+}
+
+fn load_sessions(db: &Connection) -> HashMap<String, User> {
+    let mut out = HashMap::new();
+    let Ok(mut stmt) = db.prepare("SELECT token, user_id, username, guest FROM sessions") else {
+        return out;
+    };
+    let Ok(rows) = stmt.query_map([], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            User {
+                id: r.get(1)?,
+                username: r.get(2)?,
+                guest: r.get::<_, i64>(3)? != 0,
+            },
+        ))
+    }) else {
+        return out;
+    };
+    for row in rows.flatten() {
+        out.insert(row.0, row.1);
+    }
+    out
 }
 
 fn persist_world(db: &Connection, st: &GameState) {
@@ -221,10 +258,11 @@ async fn register(State(state): State<Arc<AppState>>, headers: HeaderMap, Json(b
         params![id, username, hash, now_iso()],
     )
     .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "db"))?;
-    drop(db);
     let user = User { id, username, guest: false };
-    note_ip(&state, &headers, &user.id);
     let token = rand_hex(24);
+    save_session(&db, &token, &user);
+    drop(db);
+    note_ip(&state, &headers, &user.id);
     state.sessions.lock().unwrap().insert(token.clone(), user.clone());
     Ok(Json(json!({"token": token, "user": user})))
 }
@@ -247,8 +285,12 @@ async fn login(State(state): State<Arc<AppState>>, headers: HeaderMap, Json(b): 
         return Err(err(StatusCode::FORBIDDEN, "banned"));
     }
     let user = User { id, username, guest: false };
-    note_ip(&state, &headers, &user.id);
     let token = rand_hex(24);
+    {
+        let db = state.db.lock().unwrap();
+        save_session(&db, &token, &user);
+    }
+    note_ip(&state, &headers, &user.id);
     state.sessions.lock().unwrap().insert(token.clone(), user.clone());
     Ok(Json(json!({"token": token, "user": user})))
 }
@@ -263,8 +305,12 @@ async fn guest(State(state): State<Arc<AppState>>, headers: HeaderMap, Json(b): 
     let name = b.name.unwrap_or_default().trim().to_string();
     let username = if name.len() >= 2 { name } else { format!("مهمان {}", rand_hex(2)) };
     let user = User { id: format!("g_{}", rand_hex(8)), username, guest: true };
-    note_ip(&state, &headers, &user.id);
     let token = rand_hex(24);
+    {
+        let db = state.db.lock().unwrap();
+        save_session(&db, &token, &user);
+    }
+    note_ip(&state, &headers, &user.id);
     state.sessions.lock().unwrap().insert(token.clone(), user.clone());
     Ok(Json(json!({"token": token, "user": user})))
 }
@@ -792,10 +838,11 @@ async fn main() {
     if fresh {
         persist_world(&conn, &game_state);
     }
+    let loaded_sessions = load_sessions(&conn);
     let state = Arc::new(AppState {
         world: world.clone(),
         db: Mutex::new(conn),
-        sessions: Mutex::new(HashMap::new()),
+        sessions: Mutex::new(loaded_sessions),
         game: Mutex::new(SharedWorld {
             state: game_state,
             last_tick: Instant::now(),
@@ -859,4 +906,33 @@ async fn main() {
         world.meta.provinces.len()
     );
     axum::serve(listener, app).await.expect("serve");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sessions_survive_db_reload() {
+        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let path = format!("/tmp/ironfront-session-test-{}-{stamp}.db", std::process::id());
+        {
+            let conn = init_db(&path);
+            let user = User { id: "u_test".into(), username: "test_user".into(), guest: false };
+            save_session(&conn, "tok_123", &user);
+            let guest = User { id: "g_test".into(), username: "مهمان تست".into(), guest: true };
+            save_session(&conn, "tok_guest", &guest);
+        }
+        let conn = init_db(&path);
+        let loaded = load_sessions(&conn);
+        assert_eq!(loaded.len(), 2);
+        assert_eq!(loaded["tok_123"].id, "u_test");
+        assert!(!loaded["tok_123"].guest);
+        assert_eq!(loaded["tok_guest"].username, "مهمان تست");
+        assert!(loaded["tok_guest"].guest);
+        drop(conn);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(format!("{path}-wal"));
+        let _ = std::fs::remove_file(format!("{path}-shm"));
+    }
 }
