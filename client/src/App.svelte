@@ -2,9 +2,9 @@
   import { onMount, onDestroy } from 'svelte';
   import { MapRenderer, defaultLayers } from './lib/map';
   import { loadWorldBase, loadWorldDetail } from './lib/world';
-  import { t, fmtNum, countryName, flagEmoji, errorText } from './lib/i18n';
+  import { t, fmtNum, countryName, countryBadge, errorText } from './lib/i18n';
   import {
-    getToken, setToken, apiMe, apiRegister, apiLogin, apiGuest, apiLogout, apiPickCountry, apiSnapshot,
+    getToken, setToken, apiMe, apiRegister, apiLogin, apiLogout, apiPickCountry, apiSnapshot,
     GameSocket, applyDelta, searchWorld, apiProfile, apiReplay, type SearchEntry,
   } from './lib/api';
   import type { Lang, WorldData, PlayerView, User, Order, UnitView } from './lib/types';
@@ -27,7 +27,6 @@
   let ready = false;
   let toast = '';
   let toastTimer: any = null;
-  const APP_VERSION = '2.0.0-stage1';
 
   // account
   let user: User | null = null;
@@ -216,8 +215,8 @@
     return lang === 'fa' ? e.text_fa : e.text_en;
   }
   function myFlag(cid: number | null): string {
-    if (!world || cid === null) return '🏳️';
-    return flagEmoji(world.meta.countries[cid]?.iso2);
+    if (!world || cid === null) return '—';
+    return countryBadge(world.meta.countries[cid]?.iso2);
   }
 
   // ---- world + socket ----
@@ -586,14 +585,6 @@
     reconnectSocket();
     await refreshSnapshot();
   }
-  async function handleGuest(name: string) {
-    const res = await apiGuest(name);
-    setToken(res.token);
-    user = res.user;
-    showAuth = false;
-    reconnectSocket();
-    await refreshSnapshot();
-  }
   async function logout() {
     try { await apiLogout(); } catch { /* clear local session even if offline */ }
     setToken(null);
@@ -823,7 +814,7 @@
         </span>
         {#if myCountryPub && ((myCountryPub.war_weariness || 0) >= 1 || (myCountryPub.refugees || 0) >= 1)}
           <span class="clock weariness-chip" data-testid="weariness" title={tr('weariness')}>
-            <b>⚑ {fmtNum(myCountryPub.war_weariness || 0, lang)}%</b>
+            <b>{fmtNum(myCountryPub.war_weariness || 0, lang)}%</b>
           </span>
         {/if}
         {#if view.oil_price !== undefined}
@@ -883,7 +874,7 @@
       {/if}
       {#if user}
         <button class="user-chip" on:click={() => (showDiplomacy = !showDiplomacy)} title={tr('myCountry')}>
-          {#if myCountry}<span class="flag">{flagEmoji(myCountry.iso2)}</span>{/if}
+          {#if myCountry}<span class="flag">{countryBadge(myCountry.iso2)}</span>{/if}
           <span class="user-name">{user.username}</span>
         </button>
         <button class="icon-btn" on:click={logout} aria-label={tr('logout')} title={tr('logout')} data-testid="logout-btn">
@@ -1002,7 +993,7 @@
         <div class="army-row">
           {#each myArmies.slice(0, 4) as a}
             <button class="army-chip" class:active={selectedArmyId === a.id} on:click={() => (selectedArmyId = a.id)} data-testid="army-chip">
-              <b>{a.name}</b><small>{a.general ? '★ ' + a.general : fmtNum(a.unit_ids.length, lang)}</small>
+              <b>{a.name}</b><small>{a.general ? a.general : fmtNum(a.unit_ids.length, lang)}</small>
             </button>
           {/each}
         </div>
@@ -1094,9 +1085,9 @@
     <aside class="sheet province-card" data-testid="province-card">
       <div class="sheet-grab"></div>
       <div class="sheet-head">
-        <span class="sheet-flag">{flagEmoji(selectedCountry?.iso2)}</span>
+        <span class="sheet-flag">{countryBadge(selectedCountry?.iso2)}</span>
         <div class="grow">
-          <b class="sheet-title">{selectedProv.cap ? '★ ' : ''}{labelOf(selectedProv, lang)}</b>
+          <b class="sheet-title">{labelOf(selectedProv, lang)}{#if selectedProv.cap}<span class="cap-badge">{tr('capital')}</span>{/if}</b>
           <small class="sheet-sub">
             <span style="color: {controllerCountry?.color || '#8fb4d8'}">●</span>
             {labelOf(controllerCountry, lang)}
@@ -1124,11 +1115,11 @@
         </div>
         {#if (selectedState.highway || 0) + (selectedState.railway || 0) + (selectedState.bridge || 0) + (selectedState.canal || 0) + (selectedState.shipyard || 0) > 0}
           <div class="infra-chips" data-testid="infra-chips">
-            {#if selectedState.highway}<span>🛣 {tr('infra_highway')} {fmtNum(selectedState.highway, lang)}</span>{/if}
-            {#if selectedState.railway}<span>🚆 {tr('infra_railway')} {fmtNum(selectedState.railway, lang)}</span>{/if}
-            {#if selectedState.bridge}<span>🌉 {tr('infra_bridge')} {fmtNum(selectedState.bridge, lang)}</span>{/if}
+            {#if selectedState.highway}<span>{tr('infra_highway')} {fmtNum(selectedState.highway, lang)}</span>{/if}
+            {#if selectedState.railway}<span>{tr('infra_railway')} {fmtNum(selectedState.railway, lang)}</span>{/if}
+            {#if selectedState.bridge}<span>{tr('infra_bridge')} {fmtNum(selectedState.bridge, lang)}</span>{/if}
             {#if selectedState.canal}<span>〰 {tr('infra_canal')} {fmtNum(selectedState.canal, lang)}</span>{/if}
-            {#if selectedState.shipyard}<span>⚓ {tr('infra_shipyard')} {fmtNum(selectedState.shipyard, lang)}</span>{/if}
+            {#if selectedState.shipyard}<span>{tr('infra_shipyard')} {fmtNum(selectedState.shipyard, lang)}</span>{/if}
           </div>
         {/if}
         {#if selectedState.owner !== selectedState.controller}
@@ -1225,7 +1216,7 @@
                     <span class="unit-badge">{@html iconSvg(u.kind)}</span>
                     <span class="grow">
                       <b>{tr('unit_' + u.kind)}</b>
-                      <small>{fmtNum(u.strength, lang)}% · {tr('supply')} {fmtNum(u.supply, lang)}% · {u.mission ? tr(u.mission) : u.state === 'moving' ? '↗' : u.state === 'attacking' ? '⚔' : '●'}{#if (u.xp || 0) > 0} · ⭐ {fmtNum(u.xp || 0, lang)} {unitRank(u.xp, lang)}{/if}{#if u.general} · {u.general}{/if}</small>
+                      <small>{fmtNum(u.strength, lang)}% · {tr('supply')} {fmtNum(u.supply, lang)}% · {u.mission ? tr(u.mission) : tr('state_' + (u.state || 'idle'))}{#if (u.xp || 0) > 0} · {fmtNum(u.xp || 0, lang)} {unitRank(u.xp, lang)}{/if}{#if u.general} · {u.general}{/if}</small>
                     </span>
                   </button>
                 {/each}
@@ -1257,7 +1248,7 @@
                 <span>{tr('proposePeace')}</span>
               </button>
             {:else}
-              <div class="allied-note">🤝 {tr('alliances')}: {labelOf(controllerCountry, lang)}</div>
+              <div class="allied-note">{tr('alliances')}: {labelOf(controllerCountry, lang)}</div>
             {/if}
           </div>
         {/if}
@@ -1270,7 +1261,7 @@
     <aside class="sheet diplo-panel" data-testid="diplomacy-panel">
       <div class="sheet-grab"></div>
       <div class="sheet-head">
-        <span class="sheet-flag">{flagEmoji(myCountry.iso2)}</span>
+        <span class="sheet-flag">{countryBadge(myCountry.iso2)}</span>
         <div class="grow">
           <b class="sheet-title">{countryName(myCountry, lang)}</b>
           <small class="sheet-sub">{tr('score')} {fmtNum(view.countries[view.your_country]?.score || 0, lang)}</small>
@@ -1307,7 +1298,7 @@
             <div class="mini-title">{tr('wars')}</div>
             {#if view.wars.length === 0}<div class="empty-note">{tr('none')}</div>{:else}
               {#each view.wars.slice(0, 4) as [a, b]}
-                <div class="mini-row"><span>{countryLabel(a)}</span><span class="vs">⚔</span><span>{countryLabel(b)}</span></div>
+                <div class="mini-row"><span>{countryLabel(a)}</span><span class="vs">VS</span><span>{countryLabel(b)}</span></div>
               {/each}
             {/if}
             <div class="mini-title">{tr('alliances')}</div>
@@ -1360,7 +1351,6 @@
       {view}
       initialMode={authMode}
       onLogin={handleLogin}
-      onGuest={handleGuest}
       onClose={() => (showAuth = false)}
     />
   {/if}
@@ -1388,13 +1378,12 @@
       onToggleReducedMotion={toggleReducedMotion}
       onInstall={installApp}
       onShare={shareMap}
-      onAbout={() => (showAbout = true)}
       onApplyUpdate={applyUpdate}
     />
   {/if}
 
   {#if showAbout}
-    <AboutModal {lang} {world} appVersion={APP_VERSION} {colorBlind} {reduceMotionUI}
+    <AboutModal {lang} {world} {colorBlind} {reduceMotionUI}
       onClose={() => (showAbout = false)} onToggleColorBlind={toggleColorBlind} onToggleReducedMotion={toggleReducedMotion} onInstall={installApp} onShare={shareMap} />
   {/if}
 </div>

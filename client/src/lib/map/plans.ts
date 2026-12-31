@@ -63,13 +63,16 @@ export function drawPlans(self: any, ctx: CanvasRenderingContext2D, now: number,
     const stateAlpha = p.state === 'executing' ? 1 : p.state === 'paused' ? 0.55 : p.state === 'done' ? 0.32 : 0.78;
     if (p.kind === 'air_zone') {
       const last = raw[raw.length - 1];
-      const r = (self.ppd >= 6 ? 34 : 22) + (p.planning / 100) * 10;
+      const r = (self.ppd >= 6 ? 28 : 18) + (p.planning / 100) * 8;
       ctx.fillStyle = `rgba(${colRgb},${0.10 * stateAlpha})`;
       ctx.strokeStyle = `rgba(${colRgb},${0.62 * stateAlpha})`;
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 1.5;
       ctx.setLineDash([5, 5]);
       ctx.lineDashOffset = self.reducedMotion ? 0 : -((tSec * 10) % 10);
-      ctx.beginPath(); ctx.arc(last[0], last[1], r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(last[0] - r, last[1]); ctx.lineTo(last[0], last[1] - r * 0.72);
+      ctx.lineTo(last[0] + r, last[1]); ctx.lineTo(last[0], last[1] + r * 0.72);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
       ctx.setLineDash([]);
       continue;
     }
@@ -77,8 +80,8 @@ export function drawPlans(self: any, ctx: CanvasRenderingContext2D, now: number,
       const [x, y] = raw[0];
       if (!self.pointNearView(x, y)) continue;
       ctx.strokeStyle = `rgba(${colRgb},${0.9 * stateAlpha})`;
-      ctx.lineWidth = 2.2;
-      ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.stroke();
+      ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.moveTo(x, y - 6); ctx.lineTo(x + 6, y); ctx.lineTo(x, y + 6); ctx.lineTo(x - 6, y); ctx.closePath(); ctx.stroke();
       continue;
     }
     if (!self.pointNearView(raw[0][0], raw[0][1]) && !self.pointNearView(raw[raw.length - 1][0], raw[raw.length - 1][1])) continue;
@@ -118,17 +121,18 @@ export function drawPlans(self: any, ctx: CanvasRenderingContext2D, now: number,
     ctx.fill();
     // Small kind badge at start (shape, not text) + planning ring.
     const [sx, sy] = raw[0];
-    const ringR = p.kind === 'fallback' || p.kind === 'hold' ? 6 : 7.5;
-    ctx.fillStyle = 'rgba(6,15,26,0.78)';
-    ctx.beginPath(); ctx.arc(sx, sy, ringR + 2, 0, Math.PI * 2); ctx.fill();
+    const ringR = (p.kind === 'fallback' || p.kind === 'hold' ? 5.5 : 7) + Math.max(0, p.planning / 100) * 1.8;
+    ctx.fillStyle = 'rgba(6,15,26,0.80)';
+    ctx.beginPath(); ctx.moveTo(sx, sy - ringR); ctx.lineTo(sx + ringR, sy); ctx.lineTo(sx, sy + ringR); ctx.lineTo(sx - ringR, sy); ctx.closePath(); ctx.fill();
     ctx.strokeStyle = `rgba(${colRgb},${0.95 * stateAlpha})`;
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(sx, sy, ringR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.05, p.planning / 100)); ctx.stroke();
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
     if (p.kind === 'encircle') {
-      const pulse = self.reducedMotion ? 1 : 1 + 0.14 * Math.sin(tSec * 4 + p.id);
-      ctx.strokeStyle = `rgba(${colRgb},0.45)`;
+      const pulse = self.reducedMotion ? 1 : 1 + 0.09 * Math.sin(tSec * 4 + p.id);
+      const d = 8 * pulse;
+      ctx.strokeStyle = `rgba(${colRgb},0.55)`;
       ctx.lineWidth = 1.4;
-      ctx.beginPath(); ctx.arc(b[0], b[1], 9 * pulse, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(b[0] - d, b[1] - d); ctx.lineTo(b[0] + d, b[1] - d); ctx.lineTo(b[0] + d, b[1] + d); ctx.lineTo(b[0] - d, b[1] + d); ctx.closePath(); ctx.stroke();
     }
   }
   ctx.restore();
@@ -142,11 +146,12 @@ export function drawDraftPlan(self: any, ctx: CanvasRenderingContext2D, now: num
   if (!p) return;
   const [x, y] = self.toScreen(p.lon, p.lat);
   const col = self.planColor(d.kind);
-  const pulse = self.reducedMotion ? 1 : 1 + 0.2 * Math.sin(tSec * 5);
+  const pulse = self.reducedMotion ? 1 : 1 + 0.1 * Math.sin(tSec * 5);
   ctx.save();
   ctx.strokeStyle = col;
-  ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(x, y, 9 * pulse, 0, Math.PI * 2); ctx.stroke();
+  ctx.lineWidth = 1.8;
+  const ds = 7.5 * pulse;
+  ctx.beginPath(); ctx.moveTo(x, y - ds); ctx.lineTo(x + ds, y); ctx.lineTo(x, y + ds); ctx.lineTo(x - ds, y); ctx.closePath(); ctx.stroke();
   if (d.to !== null && w.meta.provinces[d.to]) {
     const q = w.meta.provinces[d.to];
     const [x2, y2] = self.toScreen(q.lon, q.lat);

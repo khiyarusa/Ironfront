@@ -39,12 +39,14 @@ const rA = await api('/api/auth/register', { body: { username: `e2e_${tag}_a`, p
 ok('register account', rA.status === 200 && !!rA.data.token);
 const rLogin = await api('/api/auth/login', { body: { username: `e2e_${tag}_a`, password: 'secret123' } });
 ok('login account', rLogin.status === 200 && !!rLogin.data.token);
-const gA = await api('/api/auth/guest', { body: { name: `guestA_${tag}` } });
-const gB = await api('/api/auth/guest', { body: { name: `guestB_${tag}` } });
-const gC = await api('/api/auth/guest', { body: { name: `guestC_${tag}` } });
-ok('guest sessions', !!gA.data.token && !!gB.data.token && !!gC.data.token);
+const guestRoute = await api('/api/auth/guest', { body: { name: `no_guest_${tag}` } });
+ok('guest auth endpoint is removed', guestRoute.status === 404, `status=${guestRoute.status}`);
+const gA = await api('/api/auth/register', { body: { username: `playerA_${tag}`, password: 'secret123' } });
+const gB = await api('/api/auth/register', { body: { username: `playerB_${tag}`, password: 'secret123' } });
+const gC = await api('/api/auth/register', { body: { username: `playerC_${tag}`, password: 'secret123' } });
+ok('registered player sessions', !!gA.data.token && !!gB.data.token && !!gC.data.token);
 const me = await api('/api/me', { token: gA.data.token });
-ok('me endpoint', me.status === 200 && me.data.user.username === `guestA_${tag}`);
+ok('me endpoint', me.status === 200 && me.data.user.username === `playerA_${tag}` && !('guest' in me.data.user));
 
 const meta = await (await fetch(BASE + '/world/meta.json')).json();
 const iran = meta.countries.findIndex((c) => c.id === 'IRN');
@@ -932,7 +934,8 @@ ok('stage 1 progress ledger updated with numbers', fs.existsSync(pathResolveRoot
   ok('unsigned honesty documented', /not code-signed/i.test(unsigned) && /sha256/i.test(unsigned));
   await page.click('.about-btn');
   await page.waitForSelector('.about-stats', { timeout: 3000 });
-  ok('about modal shows v2 stage1', (await page.locator('.modal').innerText()).includes('v2.0.0-stage1'));
+  const aboutText = await page.locator('.modal').innerText();
+  ok('about modal is player-facing with no internal build/stage text', aboutText.length > 10 && !/stage|2\.0\.0|v2\.0|CI|agent|debug/i.test(aboutText), aboutText.slice(0, 80).replace(/\n/g, ' '));
   await page.locator('.modal-close').click();
 }
 

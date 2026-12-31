@@ -11,6 +11,22 @@ import * as PlanMap from './map/plans';
 export { defaultLayers };
 export type { Layers, MapCallbacks };
 
+interface RingMeta { minLon: number; maxLon: number; minLat: number; maxLat: number; }
+const ringMetaCache = new WeakMap<number[], RingMeta>();
+function ringMeta(ring: number[]): RingMeta {
+  let m = ringMetaCache.get(ring);
+  if (m) return m;
+  let minLon = Infinity, maxLon = -Infinity, minLat = Infinity, maxLat = -Infinity;
+  for (let i = 0; i + 1 < ring.length; i += 2) {
+    const lon = ring[i], lat = ring[i + 1];
+    if (lon < minLon) minLon = lon; if (lon > maxLon) maxLon = lon;
+    if (lat < minLat) minLat = lat; if (lat > maxLat) maxLat = lat;
+  }
+  m = { minLon, maxLon, minLat, maxLat };
+  ringMetaCache.set(ring, m);
+  return m;
+}
+
 export class MapRenderer {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
@@ -18,6 +34,10 @@ export class MapRenderer {
   staticCtx: CanvasRenderingContext2D;
   envCanvas: HTMLCanvasElement;
   envCtx: CanvasRenderingContext2D;
+  baseCanvas: HTMLCanvasElement;
+  baseCtx: CanvasRenderingContext2D;
+  baseDirty = true;
+  envReady = false;
   envKey = '';
   envAt = 0;
   world: WorldData | null = null;
@@ -36,8 +56,27 @@ export class MapRenderer {
   width = 800;
   height = 600;
   dpr = 1;
+  envScale = 0.5;
   screenCssW = 800;
   screenCssH = 600;
+  qualityTier: 'high' | 'medium' | 'low' = 'low';
+  qualityLevel = 1;
+  lowPower = true;
+  envFrameInterval = 125;
+  maxLabels = 26;
+  private viewMinLat = -90;
+  private viewMaxLat = 90;
+  private viewHalfLon = 180;
+  private frameEma = 16.7;
+  private slowFrames = 0;
+  private fastFrames = 0;
+  private autoReduced = false;
+  renderFrames = 0;
+  lastFrameMs = 16.7;
+  staticMsEma = 0;
+  liveMsEma = 0;
+  envMsEma = 0;
+  drawMsEma = 0;
 
   selectedPid: number | null = null;
   hoverPid: number | null = null;
@@ -62,6 +101,7 @@ export class MapRenderer {
   private lastCountrySig = '';
   private pulses = new Map<number, number>();
   lastLabelStats = { total: 0, owned: 0, unclaimed: 0, ppd: 0 };
+  lastLabelBoxes: Array<{ x0: number; y0: number; x1: number; y1: number }> = [];
   private pointers = new Map<number, { x: number; y: number }>();
   private dragMoved = 0;
   private lastTap = { t: 0, x: 0, y: 0 };
@@ -74,6 +114,12 @@ export class MapRenderer {
   private lastLiveAt = 0;
   private boundHandlers: Array<[string, EventListenerOrEventListenerObject]> = [];
   private ro: ResizeObserver | null = null;
+  private eventTarget: HTMLElement;
+  private rootEl: HTMLElement | null;
+  private interimActive = false;
+  private lastLiveDraw = 0;
+  private forceLive = false;
+  private lastTransformKey = '';
   callbacks: MapCallbacks;
 
   constructor(canvas: HTMLCanvasElement, callbacks: MapCallbacks = {}) {
@@ -83,12 +129,84 @@ export class MapRenderer {
     this.staticCtx = this.staticCanvas.getContext('2d', { alpha: false })!;
     this.envCanvas = document.createElement('canvas');
     this.envCtx = this.envCanvas.getContext('2d')!;
+    this.baseCanvas = document.createElement('canvas');
+    this.baseCtx = this.baseCanvas.getContext('2d', { alpha: false })!;
     this.callbacks = callbacks;
+    this.eventTarget = canvas.parentElement || canvas;
+    this.rootEl = canvas.closest('.map-root') as HTMLElement | null;
     try { this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { this.reducedMotion = false; }
+    this.detectCapability();
     this.resize();
     this.attachEvents();
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(canvas.parentElement || canvas);
+  }
+
+  detectCapability() {
+    const cores = (navigator as any).hardwareConcurrency || 4;
+    const mem = (navigator as any).deviceMemory || 4;
+    const small = Math.min(window.innerWidth || 800, window.innerHeight || 600) < 720;
+    this.lowPower = small || cores <= 4 || mem <= 4;
+    this.qualityTier = this.lowPower ? 'low' : 'high';
+    this.qualityLevel = this.lowPower ? 1 : 2;
+    this.maxLabels = this.lowPower ? 24 : 64;
+    this.envFrameInterval = this.lowPower ? 420 : 120;
+  }
+
+  setAutoReduced(v: boolean) {
+    this.autoReduced = v;
+    this.qualityLevel = v ? 0 : (this.lowPower ? 1 : 2);
+    if (this.envCtx) {
+      this.envKey = '';
+      this.dirtyStatic();
+    }
+  }
+
+  getRenderStats() {
+    return {
+      qualityTier: this.qualityTier,
+      qualityLevel: this.qualityLevel,
+      lowPower: this.lowPower,
+      autoReduced: this.autoReduced,
+      dpr: this.dpr,
+      width: this.width, height: this.height,
+      ppd: +this.ppd.toFixed(3),
+      centerLon: +this.centerLon.toFixed(3), centerLat: +this.centerLat.toFixed(3),
+      minPpd: +this.minPpd.toFixed(3),
+      worldHeightPx: Math.round(180 * this.ppd),
+      worldWidthPx: Math.round(360 * this.ppd),
+      fillsViewport: 180 * this.ppd >= this.height - 1 && (360 * this.ppd >= this.width - 1),
+      antarcticaVisible: this.centerLat - (this.height / 2) / this.ppd <= -89.5,
+      labels: { ...this.lastLabelStats },
+      frameEmaMs: +this.frameEma.toFixed(2),
+      renderFrames: this.renderFrames,
+      staticMs: +this.staticMsEma.toFixed(2),
+      liveMs: +this.liveMsEma.toFixed(2),
+      envMs: +this.envMsEma.toFixed(2),
+      drawMs: +this.drawMsEma.toFixed(2),
+    };
+  }
+
+  private adaptQuality(frameMs: number) {
+    if (!Number.isFinite(frameMs) || frameMs <= 0 || frameMs > 500) return;
+    this.lastFrameMs = frameMs;
+    this.frameEma = this.frameEma * 0.9 + frameMs * 0.1;
+    if (this.frameEma > 20.5) {
+      this.slowFrames++; this.fastFrames = 0;
+      if (this.slowFrames >= 18 && this.qualityLevel > 0 && !this.autoReduced) {
+        this.qualityLevel = Math.max(0, this.qualityLevel - 1);
+        if (this.qualityLevel === 0) { this.envFrameInterval = 280; this.maxLabels = 18; }
+        this.slowFrames = 0;
+        this.envKey = '';
+      }
+    } else if (this.frameEma < 13.5) {
+      this.fastFrames++; this.slowFrames = 0;
+      if (this.fastFrames >= 120 && this.qualityLevel < (this.lowPower ? 1 : 2) && !this.autoReduced) {
+        this.qualityLevel = Math.min(this.lowPower ? 1 : 2, this.qualityLevel + 1);
+        this.fastFrames = 0;
+        this.envKey = '';
+      }
+    } else { this.slowFrames = 0; this.fastFrames = 0; }
   }
 
   setWorld(world: WorldData) {
@@ -115,7 +233,9 @@ export class MapRenderer {
     this.colorLine = new Array(n);
     const CB = ['#0072B2', '#E69F00', '#009E73', '#CC79A7', '#56B4E9', '#D55E00', '#F0E442', '#8C8C8C'];
     for (let i = 0; i < n; i++) {
-      const c = this.colorBlindMode ? CB[i % CB.length] : (w.meta.countries[i].color || '#3f7fbf');
+      const metaC = w.meta.countries[i] as any;
+      let c = this.colorBlindMode ? CB[i % CB.length] : (metaC.color || '#3f7fbf');
+      if (!this.colorBlindMode && (metaC.id === 'ATA' || metaC.iso2 === 'AQ')) c = '#b8d7e4';
       this.colorHex[i] = c;
       this.colorFill[i] = hexToRgba(c, 0.82);
       this.colorLow[i] = hexToRgba(c, 0.30);
@@ -133,11 +253,12 @@ export class MapRenderer {
       this.selectedPid = pid;
       this.selectedUnitId = unitId;
       this.pendingOrder = pending;
+      this.forceLive = true;
       this.dirtyStatic();
     }
   }
   setHover(pid: number | null) { if (this.hoverPid !== pid) { this.hoverPid = pid; this.dirtyStatic(); } }
-  setDraftPlan(d: { kind: string; from: number | null; to: number | null } | null) { this.draftPlan = d; }
+  setDraftPlan(d: { kind: string; from: number | null; to: number | null } | null) { this.draftPlan = d; this.forceLive = true; }
 
   setView(view: PlayerView | null) {
     const w = this.world;
@@ -179,11 +300,13 @@ export class MapRenderer {
       }
     }
     this.view = view;
+    this.forceLive = true;
     if (changed) this.dirtyStatic();
   }
 
   pulseProvince(pid: number) {
     this.pulses.set(pid, performance.now());
+    this.forceLive = true;
   }
 
   getLabelStats() {
@@ -191,12 +314,9 @@ export class MapRenderer {
   }
 
   dirtyStatic() {
+    // Data/view changes mark the static layer dirty but never cancel an in-flight camera
+    // gesture; the next settled frame picks them up without stuttering a drag/pinch.
     this.staticDirty = true;
-    if (!this.anim) {
-      this.lastInteraction = 0;
-      this.interacting = false;
-      if (this.settleTimer) { clearTimeout(this.settleTimer); this.settleTimer = null; }
-    }
   }
 
   private markCamera() {
@@ -209,16 +329,19 @@ export class MapRenderer {
       this.lastInteraction = 0;
       this.staticDirty = true;
       this.settleTimer = null;
-    }, 150);
+    }, 220);
   }
 
   resize() {
     const parent = this.canvas.parentElement;
     const w = Math.max(1, parent ? parent.clientWidth : window.innerWidth);
     const h = Math.max(1, parent ? parent.clientHeight : window.innerHeight);
-    // Weak phones: cap backing store at 1x on mobile (CSS remains crisp, GPU/CPU cost drops ~40%).
-    const dpr = Math.min(window.devicePixelRatio || 1, w < 720 ? 1.0 : 1.35);
     const first = this.width === 800 && this.height === 600;
+    this.detectCapability();
+    // Weak phones render at a 0.75x backing store (CSS stays full-size, canvas cost drops
+    // ~44% and frame pacing holds 50+ fps); stronger screens get a crisp 1.35x cap.
+    const dprCap = this.qualityTier === 'low' ? 0.75 : 1.35;
+    const dpr = Math.min(window.devicePixelRatio || 1, dprCap);
     this.width = w; this.height = h; this.dpr = dpr;
     this.screenCssW = w; this.screenCssH = h;
     this.canvas.width = Math.round(w * dpr);
@@ -227,32 +350,46 @@ export class MapRenderer {
     this.canvas.style.height = h + 'px';
     this.staticCanvas.width = this.canvas.width;
     this.staticCanvas.height = this.canvas.height;
-    this.envCanvas.width = this.canvas.width;
-    this.envCanvas.height = this.canvas.height;
+    // Environment/weather layer is cached at reduced resolution on weak phones.
+    this.envScale = this.qualityTier === 'low' ? 0.5 : 0.75;
+    this.envCanvas.width = Math.max(1, Math.round(this.canvas.width * this.envScale));
+    this.envCanvas.height = Math.max(1, Math.round(this.canvas.height * this.envScale));
+    this.baseCanvas.width = this.canvas.width;
+    this.baseCanvas.height = this.canvas.height;
+    this.baseDirty = true;
+    this.envReady = false;
     this.envKey = '';
-    const fit = Math.min(w / 360, h / 168);
-    this.minPpd = fit * 0.78;
-    if (first || this.ppd < this.minPpd || !Number.isFinite(this.ppd)) {
-      this.ppd = Math.max(this.minPpd, fit * 0.94);
-      this.centerLon = 8;
-      this.centerLat = 18;
+    this.clearInterimTransform();
+    this.hasRendered = false;
+    // Cover fit: the map always fills the whole viewport (no letterbox bars), latitude
+    // completes Antarctica, and longitude wraps seamlessly on narrow portrait screens.
+    const cover = Math.max(w / 360, h / 180);
+    this.minPpd = cover;
+    this.maxPpd = Math.max(120, cover * 46);
+    if (first || this.ppd < this.minPpd || this.ppd > this.maxPpd || !Number.isFinite(this.ppd)) {
+      this.ppd = cover;
+      this.centerLon = 10;
+      this.centerLat = 0;
     }
-    this.maxPpd = Math.max(96, fit * 95);
+    this.clampCamera();
     this.dirtyStatic();
   }
 
   fitWorld(animated = true) {
-    const fitW = this.width / 360;
-    const fitH = this.height / 168;
-    let target = Math.max(this.minPpd, Math.min(fitW, fitH) * 0.94);
-    // Portrait phones: fill the screen with a readable world instead of a tiny strip.
-    if (this.width < 720) target = Math.max(target, fitW * 1.75);
+    // Cover the viewport exactly: full latitude (including Antarctica), horizontal wrap.
+    const target = Math.max(this.width / 360, this.height / 180);
     if (animated && !this.reducedMotion) {
-      this.flyTo(8, 18, target, 520);
+      this.flyTo(10, 0, target, 520);
     } else {
-      this.centerLon = 8;
-      this.centerLat = 18;
+      this.anim = null;
+      this.inertia.active = false;
+      this.interacting = false;
+      if (this.settleTimer) { clearTimeout(this.settleTimer); this.settleTimer = null; }
+      this.centerLon = 10;
+      this.centerLat = 0;
       this.ppd = target;
+      this.clampCamera();
+      this.clearInterimTransform();
       this.dirtyStatic();
     }
   }
@@ -260,10 +397,15 @@ export class MapRenderer {
   flyTo(lon: number, lat: number, targetPpd?: number, duration = 520) {
     const ppd = targetPpd ? Math.max(this.minPpd, Math.min(this.maxPpd, targetPpd)) : this.ppd;
     if (this.reducedMotion || duration <= 0) {
+      this.anim = null;
+      this.inertia.active = false;
+      this.interacting = false;
+      if (this.settleTimer) { clearTimeout(this.settleTimer); this.settleTimer = null; }
       this.centerLon = lon;
       this.centerLat = lat;
       this.ppd = ppd;
       this.clampCamera();
+      this.clearInterimTransform();
       this.dirtyStatic();
       return;
     }
@@ -301,16 +443,35 @@ export class MapRenderer {
   }
 
   clampCamera() {
-    this.centerLat = Math.max(-78, Math.min(78, this.centerLat));
-    this.centerLon = Math.max(-180, Math.min(180, this.centerLon));
     this.ppd = Math.max(this.minPpd, Math.min(this.maxPpd, this.ppd));
+    // Keep the viewport inside latitude bounds when zoomed in; at cover fit the full
+    // -90..90 span is visible with Antarctica complete.
+    const halfLat = this.height / (2 * this.ppd);
+    const maxCenter = Math.max(0, 90 - halfLat);
+    this.centerLat = Math.max(-maxCenter, Math.min(maxCenter, this.centerLat));
+    // Longitude wraps seamlessly; normalizing the center keeps numbers stable.
+    this.centerLon = ((this.centerLon + 180) % 360 + 360) % 360 - 180;
+    this.updateViewBounds();
+  }
+
+  private updateViewBounds() {
+    const halfLon = this.width / (2 * this.ppd);
+    const halfLat = this.height / (2 * this.ppd);
+    this.viewHalfLon = halfLon;
+    this.viewMinLat = this.centerLat - halfLat;
+    this.viewMaxLat = this.centerLat + halfLat;
   }
 
   toScreen(lon: number, lat: number): [number, number] {
-    return [
-      (lon - this.centerLon) * this.ppd + this.width / 2,
-      (this.centerLat - lat) * this.ppd + this.height / 2,
-    ];
+    let d = lon - this.centerLon;
+    d -= 360 * Math.round(d / 360);
+    return [d * this.ppd + this.width / 2, (this.centerLat - lat) * this.ppd + this.height / 2];
+  }
+
+  lonDelta(a: number, b: number): number {
+    let d = a - b;
+    d -= 360 * Math.round(d / 360);
+    return d;
   }
 
   screenToLonLat(x: number, y: number): { lon: number; lat: number } {
@@ -323,7 +484,7 @@ export class MapRenderer {
   // ---------- Input ----------
   private attachEvents() {
     const add = (name: string, fn: EventListenerOrEventListenerObject, opts?: AddEventListenerOptions) => {
-      this.canvas.addEventListener(name, fn, opts);
+      this.eventTarget.addEventListener(name, fn, opts);
       this.boundHandlers.push([name, fn]);
     };
     add('pointerdown', (ev) => this.onPointerDown(ev as PointerEvent));
@@ -335,7 +496,7 @@ export class MapRenderer {
       const e = ev as WheelEvent;
       e.preventDefault();
       this.anim = null;
-      const rect = this.canvas.getBoundingClientRect();
+      const rect = this.eventTarget.getBoundingClientRect();
       const f = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015));
       this.zoomBy(f, e.clientX - rect.left, e.clientY - rect.top);
     }, { passive: false });
@@ -343,7 +504,7 @@ export class MapRenderer {
   }
 
   private canvasPos(ev: PointerEvent | MouseEvent): { x: number; y: number } {
-    const r = this.canvas.getBoundingClientRect();
+    const r = this.eventTarget.getBoundingClientRect();
     return { x: ev.clientX - r.left, y: ev.clientY - r.top };
   }
 
@@ -351,7 +512,7 @@ export class MapRenderer {
     const p = this.canvasPos(ev);
     this.anim = null;
     this.inertia.active = false;
-    try { this.canvas.setPointerCapture(ev.pointerId); } catch { /* ignore */ }
+    try { this.eventTarget.setPointerCapture(ev.pointerId); } catch { /* ignore */ }
     this.pointers.set(ev.pointerId, p);
     this.dragMoved = 0;
     if (this.pointers.size === 1) {
@@ -408,7 +569,7 @@ export class MapRenderer {
   private onPointerUp(ev: PointerEvent) {
     const p = this.canvasPos(ev);
     const had = this.pointers.delete(ev.pointerId);
-    try { this.canvas.releasePointerCapture(ev.pointerId); } catch { /* ignore */ }
+    try { this.eventTarget.releasePointerCapture(ev.pointerId); } catch { /* ignore */ }
     if (this.pointers.size === 0) {
       const moved = this.dragMoved;
       const wasTap = had && moved <= 6;
@@ -447,7 +608,9 @@ export class MapRenderer {
   hitTest(x: number, y: number): number | null {
     const w = this.world;
     if (!w) return null;
-    const { lon, lat } = this.screenToLonLat(x, y);
+    const raw = this.screenToLonLat(x, y);
+    const lat = raw.lat;
+    const lon = ((raw.lon + 180) % 360 + 360) % 360 - 180;
     const n = w.meta.provinces.length;
     if (w.loaded.detail && w.lod2.length === n) {
       let best: number | null = null;
@@ -485,7 +648,7 @@ export class MapRenderer {
     for (let i = 0; i < n; i++) {
       if (w.meta.provinces[i].c !== cid) continue;
       const p = w.meta.provinces[i];
-      const d = (p.lon - lon) ** 2 + (p.lat - lat) ** 2;
+      const d = this.lonDelta(p.lon, lon) ** 2 + (p.lat - lat) ** 2;
       if (d < bestD) { bestD = d; best = i; }
     }
     return best;
@@ -493,9 +656,12 @@ export class MapRenderer {
 
   // ---------- Render loop ----------
   start() {
+    let prev = performance.now();
     const loop = (now: number) => {
       this.raf = requestAnimationFrame(loop);
       if (document.hidden) return;
+      const frameDelta = now - prev;
+      prev = now;
       if (this.anim) {
         this.stepAnim(now);
       } else if (this.inertia.active) {
@@ -507,10 +673,15 @@ export class MapRenderer {
           if (Math.abs(this.inertia.vx) + Math.abs(this.inertia.vy) < 0.02) this.inertia.active = false;
         }
       }
-      const interval = this.reducedMotion ? 500 : 16;
-      if (now - this.lastFrame < interval) return;
+      const moving = !!(this.anim || this.inertia.active || this.interacting);
+      // On weaker devices idle live animation settles at ~25fps while camera motion stays smooth.
+      const liveInterval = this.reducedMotion ? 500 : (this.qualityLevel === 0 && !moving ? 40 : 16);
+      if (now - this.lastFrame < liveInterval) return;
       this.lastFrame = now;
+      const t0 = performance.now();
       this.draw(now);
+      const cost = performance.now() - t0;
+      if (frameDelta < 120) this.adaptQuality(Math.max(cost, frameDelta > 0 ? Math.min(frameDelta, 60) : cost));
     };
     this.raf = requestAnimationFrame(loop);
   }
@@ -536,32 +707,109 @@ export class MapRenderer {
 
   stop() { cancelAnimationFrame(this.raf); }
 
+  private applyInterimTransform(): boolean {
+    if (!this.hasRendered || this.reducedMotion) return false;
+    const old = this.lastRender;
+    if (!old || old.width !== this.width || old.height !== this.height) return false;
+    const s = this.ppd / old.ppd;
+    if (!Number.isFinite(s) || s <= 0) return false;
+    const tx = (old.centerLon - this.centerLon) * this.ppd + (this.width / 2) * (1 - s);
+    const ty = (old.centerLat - this.centerLat) * this.ppd + (this.height / 2) * (1 - s);
+    const key = `${tx.toFixed(2)}|${ty.toFixed(2)}|${s.toFixed(5)}|${this.width}|${this.height}`;
+    if (key !== this.lastTransformKey) {
+      this.lastTransformKey = key;
+      this.canvas.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${s.toFixed(5)})`;
+    }
+    this.interimActive = true;
+    this.rootEl?.classList.add('map-moving');
+    return true;
+  }
+
+  private clearInterimTransform() {
+    if (this.interimActive || this.canvas.style.transform) {
+      this.canvas.style.transform = '';
+      this.lastTransformKey = '';
+      this.interimActive = false;
+      this.rootEl?.classList.remove('map-moving');
+    }
+  }
+
+  private hasDynamicLive(v: PlayerView | null): boolean {
+    if (!v) return false;
+    if (this.pulses.size || this.pendingOrder || this.draftPlan) return true;
+    if (v.units && v.units.length && this.ppd >= 4.6) return true;
+    if (v.battles && v.battles.length && this.ppd >= 4.5) return true;
+    if (v.strikes && v.strikes.length) return true;
+    if (v.plans && v.plans.length) return true;
+    if (v.pending_orders && v.pending_orders.length) return true;
+    if (v.world_events && v.world_events.length) return true;
+    if (v.coalitions && v.coalitions.some((c: any) => c.active)) return true;
+    if (v.trade_routes && v.trade_routes.some((r: any) => r.active)) return true;
+    if (v.frontlines && v.frontlines.length) return true;
+    if (v.straits && v.straits.some((s: any) => s.closed || (s.blocked_by !== null && s.blocked_by !== undefined))) return true;
+    if (v.pockets && v.pockets.length) return true;
+    return false;
+  }
+
   draw(now: number) {
     const ctx = this.ctx;
     const dpr = this.dpr;
-    let interim = false;
+    this.updateViewBounds();
+    this.renderFrames++;
     if (this.staticDirty) {
-      if (this.interacting && this.hasRendered && this.anim === null) {
-        this.drawInterim(ctx);
-        interim = true;
-      } else if (this.interacting && this.hasRendered) {
-        this.drawInterim(ctx);
-        interim = true;
-      } else {
-        this.renderStatic();
-        this.lastRender = { centerLon: this.centerLon, centerLat: this.centerLat, ppd: this.ppd, width: this.width, height: this.height };
-        this.hasRendered = true;
-        this.staticDirty = false;
+      // During camera motion, transform the already-rendered bitmap on the compositor
+      // instead of repainting the whole canvas every frame (smooth on weak phones). The
+      // crisp new camera frame is rendered once motion settles.
+      if ((this.interacting || this.anim) && this.hasRendered && this.lastRender) {
+        if (this.applyInterimTransform()) return;
       }
+      this.clearInterimTransform();
+      const rs = performance.now();
+      this.renderStatic();
+      this.baseDirty = true;
+      const rms = performance.now() - rs;
+      this.staticMsEma = this.staticMsEma ? this.staticMsEma * 0.7 + rms * 0.3 : rms;
+      this.lastRender = { centerLon: this.centerLon, centerLat: this.centerLat, ppd: this.ppd, width: this.width, height: this.height };
+      this.hasRendered = true;
+      this.staticDirty = false;
     }
-    if (!interim) {
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.drawImage(this.staticCanvas, 0, 0);
-    }
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (this.interacting) return;
-    if (this.view && this.layers.live) this.renderLive(ctx, now, this.view);
+    const liveOn = !!(this.view && this.layers.live);
+    const envChanged = liveOn ? this.updateEnvironment(now, this.view!) : false;
+    const dynamic = liveOn && this.hasDynamicLive(this.view);
+    // Auto-reduced weak profile: only repaint live actors when needed; ambient motion is
+    // carried by the compositor CSS sheen + cached weather layer so rAF pacing stays smooth.
+    const v = this.view;
+    const activeActors = !!v && (
+      this.pulses.size > 0 || !!this.pendingOrder || !!this.draftPlan ||
+      (v.units && v.units.some((u: UnitView) => u.owner === v.your_country)) ||
+      (v.strikes && v.strikes.length > 0)
+    );
+    // On the auto-reduced weak profile, own/active actors animate at ~24fps while ambient
+    // world overlays update ~9fps; the compositor sheen + weather keep the map alive at 60fps.
+    const liveEvery = this.qualityLevel === 0 ? (activeActors ? 42 : 110) : 16;
+    const needLive = (dynamic && now - this.lastLiveDraw >= liveEvery) || this.forceLive;
+    const needComposite = this.baseDirty || envChanged || (!this.envReady && liveOn) || needLive || !!this.pendingOrder;
+    if (!needComposite) return;
+    if (this.baseDirty || envChanged || (!this.envReady && liveOn)) {
+      this.baseCtx.setTransform(1, 0, 0, 1, 0, 0);
+      this.baseCtx.drawImage(this.staticCanvas, 0, 0);
+      if (liveOn) {
+        this.baseCtx.drawImage(this.envCanvas, 0, 0, this.canvas.width, this.canvas.height);
+        this.envReady = true;
+      }
+      this.baseDirty = false;
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(this.baseCanvas, 0, 0);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const ls = performance.now();
+    if (liveOn) this.renderLive(ctx, now, this.view!);
     else if (this.pendingOrder) this.renderPending(ctx, now);
+    this.lastLiveDraw = now;
+    this.forceLive = false;
+    const lms = performance.now() - ls;
+    this.liveMsEma = this.liveMsEma ? this.liveMsEma * 0.9 + lms * 0.1 : lms;
   }
 
   private drawInterim(ctx: CanvasRenderingContext2D) {
@@ -597,20 +845,34 @@ export class MapRenderer {
   }
 
   private inViewBBox(minLon: number, minLat: number, maxLon: number, maxLat: number): boolean {
-    const tl = this.screenToLonLat(0, 0);
-    const br = this.screenToLonLat(this.width, this.height);
-    return !(maxLon < tl.lon - 1 || minLon > br.lon + 1 || maxLat < br.lat - 1 || minLat > tl.lat + 1);
+    if (maxLat < this.viewMinLat - 1 || minLat > this.viewMaxLat + 1) return false;
+    if (maxLon - minLon >= 349) return true; // world-spanning ring (Antarctica)
+    const mid = (minLon + maxLon) / 2;
+    const half = (maxLon - minLon) / 2;
+    return Math.abs(this.lonDelta(mid, this.centerLon)) <= this.viewHalfLon + half + 1.5;
   }
 
   private traceRings(ctx: CanvasRenderingContext2D, rings: number[][]) {
     ctx.beginPath();
+    const margin = 1.5;
     for (const ring of rings) {
       if (ring.length < 6) continue;
-      for (let i = 0; i + 1 < ring.length; i += 2) {
-        const [x, y] = this.toScreen(ring[i], ring[i + 1]);
-        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      const m = ringMeta(ring);
+      if (m.maxLat < this.viewMinLat - margin || m.minLat > this.viewMaxLat + margin) continue;
+      const wide = (m.maxLon - m.minLon) >= 349;
+      const mid = (m.minLon + m.maxLon) / 2;
+      const shifts = wide ? [-360, 0, 360] : [360 * Math.round((mid - this.centerLon) / 360)];
+      for (const sh of shifts) {
+        const testMin = m.minLon + sh, testMax = m.maxLon + sh;
+        const testMid = (testMin + testMax) / 2;
+        if (Math.abs(testMid - this.centerLon) > this.viewHalfLon + (testMax - testMin) / 2 + margin) continue;
+        for (let i = 0; i + 1 < ring.length; i += 2) {
+          const x = (ring[i] + sh - this.centerLon) * this.ppd + this.width / 2;
+          const y = (this.centerLat - ring[i + 1]) * this.ppd + this.height / 2;
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
       }
-      ctx.closePath();
     }
   }
 
@@ -683,6 +945,7 @@ export class MapRenderer {
   private drawPoints(ctx: CanvasRenderingContext2D) { StaticMap.drawPoints(this, ctx); }
   private drawLabels(ctx: CanvasRenderingContext2D) { StaticMap.drawLabels(this, ctx); }
   private renderLive(ctx: CanvasRenderingContext2D, now: number, v: PlayerView) { LiveMap.renderLive(this, ctx, now, v); }
+  private updateEnvironment(now: number, v: PlayerView): boolean { return EnvMap.updateEnvironment(this, now, v); }
   private renderEnvironment(ctx: CanvasRenderingContext2D, now: number, v: PlayerView) { EnvMap.renderEnvironment(this, ctx, now, v); }
   private drawWorldEvents(ctx: CanvasRenderingContext2D, now: number, v: PlayerView) { EnvMap.drawWorldEvents(this, ctx, now, v); }
   dayNightStats() { return EnvMap.dayNightStats(this); }
@@ -705,7 +968,7 @@ export class MapRenderer {
     this.stop();
     if (this.settleTimer) clearTimeout(this.settleTimer);
     if (this.ro) this.ro.disconnect();
-    for (const [name, fn] of this.boundHandlers) this.canvas.removeEventListener(name, fn);
+    for (const [name, fn] of this.boundHandlers) this.eventTarget.removeEventListener(name, fn);
     this.boundHandlers = [];
   }
 }

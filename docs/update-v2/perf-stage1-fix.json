@@ -1,0 +1,135 @@
+{
+  "profile": "mobile 390x844 dpr2, 4G 4Mbps/80ms RTT, CPU 4x throttle, cache disabled",
+  "initialPayloadKb": 235.1,
+  "initialTransferKb": 235.1,
+  "initialAssetsGzipKb": 256.2,
+  "firstLoadLimitKb": 300,
+  "fullWorldDownloadKb": 235.1,
+  "worldFilesGzipKb": 1418,
+  "appGzipKb": 195.3,
+  "gzipLimitKb": 300,
+  "firstMapPaintMs": 1962,
+  "timeToInteractiveMs": 1962,
+  "firstMapPaintBudgetMs": 4000,
+  "navNowMs": 8940,
+  "heapMb": 14.5,
+  "heapLimitMb": 60,
+  "fpsFloor": 50,
+  "onePercentFloor": 15,
+  "scenarios": [
+    {
+      "name": "world",
+      "mode": "panzoom",
+      "runs": 3,
+      "samples": [
+        {
+          "fps": 55.6,
+          "onePercentLowFps": 20,
+          "p99FrameMs": 50
+        },
+        {
+          "fps": 36.9,
+          "onePercentLowFps": 1.4,
+          "p99FrameMs": 716.6
+        },
+        {
+          "fps": 57.8,
+          "onePercentLowFps": 30,
+          "p99FrameMs": 33.3
+        }
+      ],
+      "fps": 55.6,
+      "onePercentLowFps": 20,
+      "minFps": 20,
+      "avgFrameMs": 17.97,
+      "p95FrameMs": 33.3,
+      "p99FrameMs": 50,
+      "maxFrameMs": 50,
+      "heapMb": 14.5,
+      "staticMs": 66.25,
+      "qualityLevel": 0,
+      "labels": {
+        "total": 0,
+        "owned": 0,
+        "unclaimed": 0,
+        "ppd": 4.69
+      }
+    },
+    {
+      "name": "country",
+      "mode": "panzoom",
+      "runs": 3,
+      "samples": [
+        {
+          "fps": 59.1,
+          "onePercentLowFps": 29.9,
+          "p99FrameMs": 33.4
+        },
+        {
+          "fps": 56.6,
+          "onePercentLowFps": 20,
+          "p99FrameMs": 50
+        },
+        {
+          "fps": 59.7,
+          "onePercentLowFps": 59.5,
+          "p99FrameMs": 16.8
+        }
+      ],
+      "fps": 59.1,
+      "onePercentLowFps": 29.9,
+      "minFps": 29.9,
+      "avgFrameMs": 16.91,
+      "p95FrameMs": 16.8,
+      "p99FrameMs": 33.4,
+      "maxFrameMs": 33.4,
+      "heapMb": 14.5,
+      "staticMs": 131.21,
+      "qualityLevel": 0,
+      "labels": {
+        "total": 17,
+        "owned": 1,
+        "unclaimed": 16,
+        "ppd": 16
+      }
+    },
+    {
+      "name": "province",
+      "mode": "panzoom",
+      "runs": 3,
+      "samples": [
+        {
+          "fps": 57.7,
+          "onePercentLowFps": 29.9,
+          "p99FrameMs": 33.4
+        },
+        {
+          "fps": 52.4,
+          "onePercentLowFps": 10,
+          "p99FrameMs": 99.9
+        },
+        {
+          "fps": 58.2,
+          "onePercentLowFps": 20,
+          "p99FrameMs": 49.9
+        }
+      ],
+      "fps": 57.7,
+      "onePercentLowFps": 20,
+      "minFps": 15,
+      "avgFrameMs": 17.33,
+      "p95FrameMs": 16.8,
+      "p99FrameMs": 49.9,
+      "maxFrameMs": 66.6,
+      "heapMb": 14.5,
+      "staticMs": 96.1,
+      "qualityLevel": 0,
+      "labels": {
+        "total": 5,
+        "owned": 1,
+        "unclaimed": 4,
+        "ppd": 42
+      }
+    }
+  ]
+}

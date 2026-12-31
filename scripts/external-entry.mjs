@@ -1,5 +1,7 @@
 // Real-browser external entry proof against a public HTTPS URL (tunnel + WSS).
-// Covers guest, free-country pick, map, one build order over WebSocket, register, logout/login.
+// Covers real registration only (no guest UI or API), free-country pick, shared map,
+// one build order over live WebSocket, logout/login restore, player text cleanliness,
+// and admin reachability. Savesscreenshots + a JSON report for the gate.
 // Usage: BASE_URL=https://<public-url> node scripts/external-entry.mjs
 import fs from 'node:fs';
 import path from 'node:path';
@@ -7,7 +9,7 @@ import { chromium } from '../client/node_modules/playwright/index.mjs';
 
 const BASE = process.env.BASE_URL || '';
 const OUT = process.env.EXT_OUT || path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'screenshots/update-v2-stage1');
-const REPORT = process.env.EXT_REPORT || '/tmp/opencode/external-entry-report.json';
+const REPORT = process.env.EXT_REPORT || path.join(OUT, 'external-entry-report.json');
 if (!BASE.startsWith('https://')) {
   console.error('BASE_URL must be a public https:// URL');
   process.exit(2);
@@ -29,13 +31,42 @@ async function api(pathname, opts = {}) {
 const meta = await (await fetch(BASE + '/world/meta.json')).json();
 const health0 = await api('/api/health');
 ok('public tunnel reaches healthy v2 server over HTTPS', health0.status === 200 && health0.data.status === 'ok' && health0.data.engine === 'mysql' && health0.data.world === 'shared');
+const guestRoute = await api('/api/auth/guest', { body: { name: 'no_guest' } });
+ok('guest auth endpoint is removed over the public URL', guestRoute.status === 404, `status=${guestRoute.status}`);
 const tag = Math.random().toString(36).slice(2, 7);
+const banned = [
+  /\bstage\s*\d*\b/i, /\bCI\b/, /\bagent\b/i, /\bdebug\b/i, /\btestid\b/i, /\bshot_[a-z0-9_]*\b/i,
+  /\bv?2\.0\.0\b/i, /\bPWA\b/, /\bguest\b/i, /مهمان/, /دیتابیس/, /دیباگ/, /آزمون/, /تست\b/,
+  /نسخه\s*داخلی/, /خطا\.\s*دوباره\s*بزن/, /Error\.\s*Try again/i, /localhost/, /127\.0\.0\.1/,
+];
 const browser = await chromium.launch({ headless: true });
 const devices = [
   { name: 'mobile', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, dpr: 2 },
   { name: 'desktop', viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false, dpr: 1 },
 ];
 const shot = async (page, name) => { await page.screenshot({ path: path.join(OUT, name + '.png') }); console.log('shot', name); };
+const visibleText = async (page) => page.evaluate(() => {
+  const chat = document.querySelector('.chat-messages');
+  const prev = chat ? chat.textContent : null;
+  if (chat) chat.textContent = '';
+  const out = document.body.innerText || '';
+  if (chat && prev !== null) chat.textContent = prev;
+  return out;
+});
+async function handlePortalGate(page) {
+  const enter = page.locator('button:has-text("Enter site")');
+  if (await enter.count()) {
+    await enter.first().click();
+    await page.waitForFunction(() => !/pinggy\.io/i.test(document.title), null, { timeout: 30000 });
+  }
+}
+async function pickSearch(page, name) {
+  await page.click('[data-testid=search-toggle]');
+  await page.fill('[data-testid=search-input]', name);
+  await page.waitForSelector('.search-item', { timeout: 6000 });
+  await page.locator('.search-item').first().click();
+  await page.waitForSelector('[data-testid=pick-sheet]', { timeout: 6000 });
+}
 try {
   for (const device of devices) {
     for (const lang of ['fa', 'en']) {
@@ -45,47 +76,47 @@ try {
       page.on('pageerror', (e) => errors.push(String(e)));
       page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
       await page.goto(BASE + '/', { waitUntil: 'domcontentloaded', timeout: 90000 });
-      // Free quick tunnels (Pinggy) show a one-time trust screen to real browsers; a real
-      // player clicks Enter site once, then the cookie keeps it away.
-      const enter = page.locator('button:has-text("Enter site")');
-      if (await enter.count()) {
-        await enter.first().click();
-        await page.waitForFunction(() => !/pinggy\.io/i.test(document.title), null, { timeout: 30000 });
-      }
+      await handlePortalGate(page);
       await page.waitForFunction(() => window.__ironfrontWorld?.loaded?.detail === true, null, { timeout: 60000 });
-      if (lang === 'en') { await page.click('[data-testid=lang-toggle]'); }
+      if (lang === 'en') await page.click('[data-testid=lang-toggle]');
       const prefix = `${device.name}-${lang}`;
-      // Guest entry through live menu.
+
+      // Auth menu: screenshot + no guest controls/API.
       await page.click('[data-testid=auth-open]');
       await page.waitForSelector('.auth-modal', { timeout: 6000 });
+      await page.waitForTimeout(700);
       await shot(page, `external-auth-${prefix}`);
-      const guestName = `ext_${tag}_${prefix.replace(/-/g, '')}`;
-      await page.fill('[data-testid=auth-guest-name]', guestName);
-      await page.click('[data-testid=auth-guest]');
-      await page.waitForSelector('[data-testid=pick-hint]', { timeout: 12000 });
-      ok(`${prefix}: external guest entry opens picking`, await page.locator('[data-testid=pick-hint]').isVisible());
-      // Pick a free, reasonably sized country via live search + map sheet.
+      const guestUi = await page.evaluate(() => {
+        const root = document.querySelector('.auth-modal');
+        return { controls: root?.querySelectorAll('[data-testid=auth-guest], [data-testid=auth-guest-name], .guest-box, .live-guest').length || 0, text: /مهمان|\bguest\b/i.test(root?.textContent || '') };
+      });
+      ok(`${prefix}: no guest entry in auth UI or API`, guestRoute.status === 404 && guestUi.controls === 0 && !guestUi.text, JSON.stringify(guestUi));
+
+      // Real registration through the UI.
+      await page.locator('.auth-tabs button').nth(1).click();
+      const uname = `ext_${tag}_${prefix.replace(/[^a-z0-9]/g, '')}`;
+      await page.fill('[data-testid=auth-name]', uname);
+      await page.fill('[data-testid=auth-pass]', 'secret123');
+      await page.click('[data-testid=auth-submit]');
+      await page.waitForSelector('[data-testid=pick-hint]', { timeout: 15000 });
+      ok(`${prefix}: real registration works externally`, await page.locator('[data-testid=pick-hint]').isVisible());
       const token = await page.evaluate(() => localStorage.getItem('ironfront_token_v2'));
       const snap = await api('/api/world/snapshot', { token });
       const free = (snap.data?.view?.countries || []).map((c, i) => ({ ...c, i, m: meta.countries[i] })).filter((c) => c.is_ai && !c.username && c.m);
       const choice = free.find((c) => c.m.provinceCount >= 12 && c.m.provinceCount <= 60 && c.m.gdp > 120000) || free.find((c) => c.m.provinceCount >= 8) || free[0];
       if (!choice) throw new Error('no free country');
-      await page.click('[data-testid=search-toggle]');
-      await page.fill('[data-testid=search-input]', choice.m.name);
-      await page.waitForSelector('.search-item', { timeout: 6000 });
-      await page.locator('.search-item').first().click();
-      await page.waitForSelector('[data-testid=pick-sheet]', { timeout: 6000 });
+      await pickSearch(page, choice.m.name);
       await shot(page, `external-pick-${prefix}`);
       await page.click('[data-testid=pick-country-btn]');
       await page.waitForSelector('[data-testid=resources]', { timeout: 15000 });
       await page.waitForTimeout(450);
       const own = await page.evaluate(() => window.__ironfrontMap?.view?.your_country ?? null);
       ok(`${prefix}: picked free ${choice.m.name} and entered shared map`, own === choice.i, `own=${own} expected=${choice.i}`);
-      // Map view + real tap + build order over WSS.
+      // Tap the capital, open province sheet, send a build order over live WSS.
       const capPid = choice.m.capital ?? meta.provinces.findIndex((p) => p.c === choice.i);
       const cap = meta.provinces[capPid];
       await page.evaluate(({ lon, lat }) => window.__ironfrontMap.flyTo(lon, lat, 22, 0), { lon: cap.lon, lat: cap.lat });
-      await page.waitForTimeout(300);
+      await page.waitForTimeout(350);
       await shot(page, `external-map-${prefix}`);
       const box = await page.locator('canvas').boundingBox();
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
@@ -106,52 +137,34 @@ try {
       await page.click('[data-testid=close-sheet]').catch(() => {});
       await page.click('[data-testid=logout-btn]');
       await page.waitForTimeout(350);
-      // Permanent register -> logout -> login restores country.
-      await page.click('[data-testid=auth-open]');
-      await page.waitForSelector('.auth-modal', { timeout: 6000 });
-      await page.locator('.auth-tabs button').nth(1).click();
-      const regName = `extreg_${tag}_${prefix.replace(/-/g, '')}`;
-      await page.fill('[data-testid=auth-name]', regName);
-      await page.fill('[data-testid=auth-pass]', 'secret123');
-      await page.click('[data-testid=auth-submit]');
-      await page.waitForSelector('[data-testid=pick-hint]', { timeout: 12000 });
-      ok(`${prefix}: register works externally`, await page.locator('[data-testid=pick-hint]').isVisible());
-      const snap2 = await api('/api/world/snapshot', { token: await page.evaluate(() => localStorage.getItem('ironfront_token_v2')) });
-      const free2 = (snap2.data?.view?.countries || []).map((c, i) => ({ ...c, i, m: meta.countries[i] })).filter((c) => c.is_ai && !c.username && c.m);
-      const choice2 = free2.find((c) => c.m.provinceCount >= 8) || free2[0];
-      if (!choice2) throw new Error('no second free country');
-      await page.click('[data-testid=search-toggle]');
-      await page.fill('[data-testid=search-input]', choice2.m.name);
-      await page.waitForSelector('.search-item', { timeout: 6000 });
-      await page.locator('.search-item').first().click();
-      await page.waitForSelector('[data-testid=pick-sheet]', { timeout: 6000 });
-      await page.click('[data-testid=pick-country-btn]');
-      await page.waitForSelector('[data-testid=resources]', { timeout: 15000 });
-      await page.click('[data-testid=logout-btn]');
-      await page.waitForTimeout(300);
+      // Log in again; owned country must be restored.
       await page.click('[data-testid=auth-open]');
       await page.waitForSelector('.auth-modal', { timeout: 6000 });
       await page.locator('.auth-tabs button').nth(0).click();
-      await page.fill('[data-testid=auth-name]', regName);
+      await page.fill('[data-testid=auth-name]', uname);
       await page.fill('[data-testid=auth-pass]', 'secret123');
       await page.click('[data-testid=auth-submit]');
       await page.waitForSelector('[data-testid=resources]', { timeout: 15000 });
       const own2 = await page.evaluate(() => window.__ironfrontMap?.view?.your_country ?? null);
-      ok(`${prefix}: login restores permanent country externally`, own2 === choice2.i, `own=${own2} expected=${choice2.i}`);
+      ok(`${prefix}: login restores permanent country externally`, own2 === choice.i, `own=${own2} expected=${choice.i}`);
+      // Visible player text must be free of guest/dev/test/internal wording.
+      await page.click('[data-testid=menu-open]');
+      await page.waitForSelector('.hub-panel', { timeout: 6000 });
+      await page.waitForTimeout(450);
+      await shot(page, `external-hub-${prefix}`);
+      const text = await visibleText(page);
+      const hits = banned.filter((r) => r.test(text)).map((r) => String(r));
+      ok(`${prefix}: visible player text is clean externally`, hits.length === 0, hits.join(', '));
       const unexpected = errors.filter((e) => !/status of 401/.test(e));
       ok(`${prefix}: no browser errors on external flow`, unexpected.length === 0, unexpected.slice(0, 2).join(' | '));
       await ctx.close();
     }
   }
-  // Admin panel reachable externally too.
+  // Admin panel reachable externally on mobile.
   const actx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   const apage = await actx.newPage();
   const ares = await apage.goto(BASE + '/admin', { waitUntil: 'domcontentloaded', timeout: 90000 });
-  const aenter = apage.locator('button:has-text("Enter site")');
-  if (await aenter.count()) {
-    await aenter.first().click();
-    await apage.waitForLoadState('domcontentloaded');
-  }
+  await handlePortalGate(apage);
   await apage.waitForSelector('.login-card', { timeout: 30000 }).catch(() => {});
   ok('admin panel reachable over public HTTPS tunnel', ares.status() === 200 && await apage.locator('.login-card').isVisible());
   await shot(apage, 'external-admin-login-mobile-fa');

@@ -172,7 +172,7 @@ export interface PlayerView {
 export interface DeltaOp { op: string; [k: string]: any }
 export interface StateDelta { seq: number; tick: number; ops: DeltaOp[] }
 
-export interface User { id: string; username: string; guest: boolean }
+export interface User { id: string; username: string }
 
 export type Order =
   | { type: 'move'; unit_id: number; target: number }

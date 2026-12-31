@@ -82,9 +82,11 @@ ok('sensitive action audited with before/after', audit.status === 200 && audit.d
 function basePath(p) { return p; }
 
 // Player search, order log search, ban + notifications.
-const guest = await api('/api/auth/guest', { body: { name: `s1_${tag}` } });
-ok('guest for admin test', guest.status === 200 && !!guest.data?.token);
+const guestRoute = await api('/api/auth/guest', { body: { name: `s1_${tag}` } });
+ok('guest auth endpoint removed', guestRoute.status === 404, `status=${guestRoute.status}`);
 const target = `s1_${tag}`;
+const playerReg = await api('/api/auth/register', { body: { username: target, password: 'secret123' } });
+ok('registered player for admin test', playerReg.status === 200 && !!playerReg.data?.token && !('guest' in (playerReg.data?.user || {})));
 const ban = await api('/api/admin/action', {
   token: ownerToken,
   body: { action: 'ban', target, reason: `stage1 ban ${tag}`, confirm: true, params: { duration_hours: 1 } },

@@ -1,34 +1,42 @@
 import type { WorldData, Lang, PlayerView, Battle, ProvinceState, UnitView, LineFeature } from '../types';
 import { hexToRgba } from './geometry';
 
-export function renderEnvironment(self: any, ctx: CanvasRenderingContext2D, now: number, v: PlayerView) {
+export function updateEnvironment(self: any, now: number, v: PlayerView): boolean {
   const w = self.world;
-  if (!w || !w.loaded.base) return;
-  // Day/night, clouds, weather particles and ocean shimmer are cached on an offscreen
-  // canvas and refreshed at ~8 fps. During pan/zoom the cached static map is shown alone
-  // so weak phones keep smooth frames; the living layer snaps back on settle.
-  if (self.interacting) return;
-  const key = `${self.centerLon.toFixed(3)}|${self.centerLat.toFixed(3)}|${self.ppd.toFixed(3)}|${self.width}|${self.height}|${self.dpr}`;
-  const interval = self.reducedMotion ? 600 : 125;
-  if (key !== self.envKey || now - self.envAt > interval) {
-    const ec = self.envCtx;
-    ec.setTransform(1, 0, 0, 1, 0, 0);
-    ec.clearRect(0, 0, self.envCanvas.width, self.envCanvas.height);
-    ec.setTransform(self.dpr, 0, 0, self.dpr, 0, 0);
-    self.drawWeatherOverlay(ec, v);
-    self.drawDayNight(ec);
-    self.drawWarDamage(ec, v);
-    self.envKey = key;
-    self.envAt = now;
+  if (!w || !w.loaded.base || self.interacting) return false;
+  // Day/night, clouds, weather particles and ocean shimmer are cached on a lower-resolution
+  // offscreen canvas and refreshed at a device-adaptive rate. The composited base (static +
+  // environment) is only rebuilt when this layer changes, so live frames cost one blit.
+  const key = `${self.centerLon.toFixed(3)}|${self.centerLat.toFixed(3)}|${self.ppd.toFixed(3)}|${self.width}|${self.height}|${self.dpr}|${self.qualityLevel}`;
+  const interval = self.reducedMotion ? 1200 : (self.envFrameInterval || 180) + (self.qualityLevel === 0 ? 260 : 0);
+  if (key === self.envKey && now - self.envAt <= interval) return false;
+  const es = performance.now();
+  const ec = self.envCtx;
+  ec.setTransform(1, 0, 0, 1, 0, 0);
+  ec.clearRect(0, 0, self.envCanvas.width, self.envCanvas.height);
+  const scale = self.dpr * (self.envScale || 0.5);
+  ec.setTransform(scale, 0, 0, scale, 0, 0);
+  self.drawWeatherOverlay(ec, v);
+  self.drawDayNight(ec);
+  self.drawWarDamage(ec, v);
+  self.envKey = key;
+  self.envAt = now;
+  const ems = performance.now() - es;
+  self.envMsEma = self.envMsEma ? self.envMsEma * 0.8 + ems * 0.2 : ems;
+  return true;
+}
+
+export function renderEnvironment(self: any, ctx: CanvasRenderingContext2D, now: number, v: PlayerView) {
+  if (updateEnvironment(self, now, v)) {
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(self.envCanvas, 0, 0, self.canvas.width, self.canvas.height);
+    ctx.restore();
   }
-  ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.drawImage(self.envCanvas, 0, 0);
-  ctx.restore();
 }
 
 export function drawWorldEvents(self: any, ctx: CanvasRenderingContext2D, now: number, v: PlayerView) {
-  if (!v.world_events || !v.world_events.length) return;
+  if (!v.world_events || !v.world_events.length || self.ppd < 5) return;
   const tSec = now / 1000;
   ctx.save();
   for (const ev of v.world_events) {
@@ -39,16 +47,20 @@ export function drawWorldEvents(self: any, ctx: CanvasRenderingContext2D, now: n
       : ev.kind === 'climate_flood' ? '90,170,255' : ev.kind === 'climate_drought' ? '214,164,96' : ev.kind === 'climate_heat' ? '255,146,74'
       : ev.kind === 'chokepoint_closure' ? '255,150,70' : '210,150,255';
     const pulse = self.reducedMotion ? 1 : 1 + 0.2 * Math.sin(tSec * 4.2 + ev.id);
-    ctx.fillStyle = `rgba(${col},0.20)`;
     ctx.strokeStyle = `rgba(${col},0.82)`;
     ctx.lineWidth = 1.6;
-    if (self.ppd >= 5) {
-      ctx.beginPath(); ctx.arc(x, y, 9 * pulse, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    }
+    const rr = (self.ppd >= 5 ? 7 : 5) * pulse;
     ctx.beginPath();
-    ctx.moveTo(x, y - 6); ctx.lineTo(x + 5, y); ctx.lineTo(x, y + 6); ctx.lineTo(x - 5, y); ctx.closePath();
-    ctx.fillStyle = `rgba(${col},0.92)`;
+    ctx.moveTo(x, y - rr); ctx.lineTo(x + rr, y); ctx.lineTo(x, y + rr); ctx.lineTo(x - rr, y); ctx.closePath();
+    ctx.fillStyle = `rgba(${col},0.88)`;
     ctx.fill();
+    ctx.stroke();
+    if (self.ppd >= 5) {
+      ctx.fillStyle = `rgba(${col},0.16)`;
+      ctx.beginPath();
+      ctx.moveTo(x, y - rr * 1.9); ctx.lineTo(x + rr * 1.9, y); ctx.lineTo(x, y + rr * 1.9); ctx.lineTo(x - rr * 1.9, y); ctx.closePath();
+      ctx.fill();
+    }
     if (self.ppd >= 5) {
       ctx.font = '700 9px Vazirmatn, system-ui, sans-serif';
       ctx.textAlign = 'center';
@@ -106,14 +118,13 @@ export function drawDayNight(self: any, ctx: CanvasRenderingContext2D) {
     ctx.lineTo(self.width, 0); ctx.lineTo(0, 0);
   }
   ctx.closePath();
-  ctx.fillStyle = 'rgba(3, 10, 26, 0.30)';
+  // Very soft night-side veil (no terminator line, no hard beam across the map).
+  const nightGrad = ctx.createLinearGradient(0, 0, 0, self.height);
+  nightGrad.addColorStop(0, 'rgba(3,10,26,0.10)');
+  nightGrad.addColorStop(0.55, 'rgba(3,10,26,0.16)');
+  nightGrad.addColorStop(1, 'rgba(2,8,20,0.12)');
+  ctx.fillStyle = nightGrad;
   ctx.fill();
-  ctx.strokeStyle = 'rgba(150, 196, 255, 0.12)';
-  ctx.lineWidth = 1.3;
-  ctx.beginPath();
-  ctx.moveTo(pts[0][0], pts[0][1]);
-  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
-  ctx.stroke();
   // Living sun glow on the day side; moves with real UTC time.
   const sunLat = (dec * 180) / Math.PI;
   const [sx, sy] = self.toScreen(sunLon, sunLat);
@@ -146,8 +157,9 @@ export function drawWeatherOverlay(self: any, ctx: CanvasRenderingContext2D, v: 
   const tSec = performance.now() / 1000;
   const ppd = self.ppd;
   ctx.save();
-  // Drifting soft cloud shadows at every zoom (living weather, cheap).
-  for (let i = 0; i < 5; i++) {
+  // Drifting soft cloud shadows at every zoom (living weather, cheaper on weak phones).
+  const cloudCount = self.qualityLevel === 0 ? 2 : self.qualityLevel === 1 ? 4 : 5;
+  for (let i = 0; i < cloudCount; i++) {
     const speed = 5 + i * 1.7;
     const span = self.width + 420;
     const cx = ((i * 263 + tSec * speed) % span) - 210;
@@ -167,25 +179,36 @@ export function drawWeatherOverlay(self: any, ctx: CanvasRenderingContext2D, v: 
     ctx.restore();
   }
   if (ppd < 4.2) { ctx.restore(); return; }
+  const q = self.qualityLevel ?? 1;
+  const maxWeatherCells = q === 0 ? 8 : q === 1 ? 14 : 22;
+  const candidates: number[] = [];
   for (let pid = 0; pid < v.provinces.length; pid++) {
     const ps = v.provinces[pid];
     if (!ps || !ps.weather || ps.weather === 'clear') continue;
     const b = w.provinceBBox;
     if (!self.inViewBBox(b[pid * 4], b[pid * 4 + 1], b[pid * 4 + 2], b[pid * 4 + 3])) continue;
+    candidates.push(pid);
+    if (candidates.length >= maxWeatherCells * 3) break;
+  }
+  candidates.sort((a, b) => (w.meta.provinces[b].pop || 0) - (w.meta.provinces[a].pop || 0));
+  const cellLimit = Math.min(candidates.length, maxWeatherCells);
+  for (let ci = 0; ci < cellLimit; ci++) {
+    const pid = candidates[ci];
+    const ps = v.provinces[pid];
+    const prov = w.meta.provinces[pid];
+    if (!prov) continue;
     const col = ps.weather === 'rain' ? 'rgba(64,128,205,0.13)'
       : ps.weather === 'snow' ? 'rgba(224,240,255,0.16)'
       : ps.weather === 'storm' ? 'rgba(74,74,130,0.15)'
       : ps.weather === 'sandstorm' ? 'rgba(224,170,76,0.16)'
       : ps.weather === 'heat' ? 'rgba(255,140,70,0.09)'
       : 'rgba(120,88,58,0.12)';
-    if (ppd >= 5) {
+    if (q > 0 && ppd >= 5 && ci < (q === 1 ? 6 : 12)) {
       self.traceProvince(ctx, pid);
       ctx.fillStyle = col;
       ctx.fill();
     }
     if (ppd < 7.5) continue;
-    const prov = w.meta.provinces[pid];
-    if (!prov) continue;
     const [cx, cy] = self.toScreen(prov.lon, prov.lat);
     if (!self.pointNearView(cx, cy)) continue;
     const spread = Math.min(60, 6 + ppd * 1.3);
@@ -194,7 +217,7 @@ export function drawWeatherOverlay(self: any, ctx: CanvasRenderingContext2D, v: 
       ctx.strokeStyle = ps.weather === 'storm' ? 'rgba(170,205,255,0.34)' : 'rgba(150,200,250,0.26)';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      const n = ps.weather === 'storm' ? 9 : 6;
+      const n = (ps.weather === 'storm' ? 9 : 6) - (q === 0 ? 2 : 0);
       for (let i = 0; i < n; i++) {
         const seed = Math.sin((pid + 1) * 91.7 + i * 13.3) * 0.5 + 0.5;
         const seed2 = Math.sin((pid + 2) * 57.1 + i * 7.9) * 0.5 + 0.5;
@@ -206,16 +229,17 @@ export function drawWeatherOverlay(self: any, ctx: CanvasRenderingContext2D, v: 
       ctx.stroke();
       if (ps.weather === 'storm' && !self.reducedMotion) {
         const flash = Math.sin(tSec * 2.3 + pid) > 0.96 ? 0.22 : 0;
-        if (flash > 0) { ctx.fillStyle = `rgba(200,225,255,${flash})`; ctx.beginPath(); ctx.arc(cx, cy, spread * 0.55, 0, Math.PI * 2); ctx.fill(); }
+        if (flash > 0) { ctx.fillStyle = `rgba(200,225,255,${flash})`; ctx.fillRect(cx - spread * 0.55, cy - spread * 0.4, spread * 1.1, spread * 0.8); }
       }
     } else if (ps.weather === 'snow') {
       ctx.fillStyle = 'rgba(235,246,255,0.62)';
-      for (let i = 0; i < 8; i++) {
+      const n = q === 0 ? 5 : 8;
+      for (let i = 0; i < n; i++) {
         const seed = Math.sin((pid + 1) * 37.3 + i * 5.1) * 0.5 + 0.5;
         const seed2 = Math.sin((pid + 3) * 61.7 + i * 9.3) * 0.5 + 0.5;
         const x = cx + (seed - 0.5) * spread * 1.8 + Math.sin(tSec * 1.3 + i) * 4;
         const y = cy + ((seed2 * spread * 1.4 + tSec * 16 + i * 8) % (spread * 1.4)) - spread * 0.7;
-        ctx.beginPath(); ctx.arc(x, y, 1.25, 0, Math.PI * 2); ctx.fill();
+        ctx.fillRect(x - 0.9, y - 0.9, 1.8, 1.8);
       }
     } else if (ps.weather === 'sandstorm') {
       ctx.strokeStyle = 'rgba(238,196,120,0.28)';
@@ -240,22 +264,39 @@ export function drawWeatherOverlay(self: any, ctx: CanvasRenderingContext2D, v: 
     }
     ctx.restore();
   }
-  // Live ocean shimmer: thin moving highlights, clipped to screen with very low alpha.
-  if (ppd >= 1.2) {
+  // Live ocean swell shimmer: soft moving highlights, viewport only, adaptive density.
+  if (ppd >= 1.2 && !self.reducedMotion) {
     ctx.save();
-    ctx.strokeStyle = 'rgba(160,215,255,0.075)';
-    ctx.lineWidth = 1;
-    const gap = ppd > 12 ? 46 : 78;
-    const offset = (tSec * 12) % gap;
-    ctx.beginPath();
-    for (let y = -gap + offset; y < self.height + gap; y += gap) {
-      for (let x = -gap; x < self.width + gap; x += gap * 2) {
-        const wob = Math.sin((x + y) * 0.02 + tSec * 0.8) * 3;
-        ctx.moveTo(x + ((y / gap) % 2 ? gap : 0), y + wob);
-        ctx.quadraticCurveTo(x + gap * 0.5 + ((y / gap) % 2 ? gap : 0), y + wob - 3, x + gap + ((y / gap) % 2 ? gap : 0), y + wob);
+    const gap = (ppd > 12 ? 54 : 92) * (self.qualityLevel === 0 ? 1.35 : 1);
+    const offset = (tSec * 11) % gap;
+    const strokes = ['rgba(160,215,255,0.065)', 'rgba(120,196,244,0.045)'];
+    const cols = Math.ceil(self.width / (gap * 2)) + 1;
+    const rows = Math.ceil(self.height / gap) + 1;
+    const shimmerLayers = self.qualityLevel === 0 ? 1 : 2;
+    for (let si = 0; si < shimmerLayers; si++) {
+      ctx.strokeStyle = strokes[si];
+      ctx.lineWidth = si === 0 ? 1 : 0.8;
+      ctx.beginPath();
+      for (let ri = -1; ri < rows; ri++) {
+        const y = ri * gap + offset + si * gap * 0.42;
+        for (let ci = -1; ci < cols; ci++) {
+          const x0 = ci * gap * 2 + ((ri & 1) ? gap : 0) + si * gap * 0.5;
+          const wob = Math.sin((x0 + y) * 0.012 + tSec * (0.7 + si * 0.25)) * 4;
+          const wob2 = Math.sin((x0 + gap) * 0.012 + tSec * (0.9 + si * 0.2)) * 3;
+          ctx.moveTo(x0, y + wob);
+          ctx.quadraticCurveTo(x0 + gap * 0.5, y + wob - 4, x0 + gap, y + wob2);
+        }
       }
+      ctx.stroke();
     }
-    ctx.stroke();
+    // Broad moving sun/moon sheen across open water.
+    const sheenX = ((tSec * 9) % (self.width + 260)) - 130;
+    const g = ctx.createLinearGradient(sheenX - 150, 0, sheenX + 150, self.height * 0.35);
+    g.addColorStop(0, 'rgba(150,220,255,0)');
+    g.addColorStop(0.5, 'rgba(150,220,255,0.045)');
+    g.addColorStop(1, 'rgba(150,220,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, self.width, self.height);
     ctx.restore();
   }
   ctx.restore();
@@ -280,15 +321,17 @@ export function drawWarDamage(self: any, ctx: CanvasRenderingContext2D, v: Playe
       ctx.stroke();
       if (self.ppd >= 5.5) {
         const [x, y] = self.provincePos(pid);
-        const pulse = self.reducedMotion ? 1 : 1 + 0.12 * Math.sin(tSec * 3.4 + pid);
-        ctx.strokeStyle = 'rgba(255, 200, 100, 0.9)';
-        ctx.fillStyle = 'rgba(255, 170, 70, 0.25)';
+        const pulse = self.reducedMotion ? 1 : 1 + 0.1 * Math.sin(tSec * 3.4 + pid);
+        const rr = 6.5 * pulse;
+        ctx.strokeStyle = 'rgba(255, 200, 100, 0.92)';
+        ctx.fillStyle = 'rgba(255, 170, 70, 0.34)';
         ctx.lineWidth = 1.6;
-        ctx.beginPath(); ctx.arc(x, y, 9 * pulse, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = 'rgba(255, 230, 170, 0.95)';
-        ctx.font = '700 9px Vazirmatn, system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('☢', x, y + 3);
+        ctx.beginPath();
+        ctx.moveTo(x, y - rr); ctx.lineTo(x + rr, y); ctx.lineTo(x, y + rr); ctx.lineTo(x - rr, y); ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        ctx.strokeStyle = 'rgba(40,20,8,0.86)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.moveTo(x - 2.8, y); ctx.lineTo(x + 2.8, y); ctx.moveTo(x, y - 2.8); ctx.lineTo(x, y + 2.8); ctx.stroke();
       }
     } else {
       ctx.strokeStyle = 'rgba(150, 210, 235, 0.55)';

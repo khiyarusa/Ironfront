@@ -19,8 +19,9 @@ async function api(path, opts = {}) {
 }
 const tag = Math.random().toString(36).slice(2, 7);
 const meta = await (await fetch(BASE + '/world/meta.json')).json();
-const guest = await api('/api/auth/guest', { body: { name: `menu_${tag}` } });
-const token = guest.data?.token;
+const guestRoute = await api('/api/auth/guest', { body: { name: `menu_${tag}` } });
+const playerReg = await api('/api/auth/register', { body: { username: `menu_${tag}`, password: 'secret123' } });
+const token = playerReg.data?.token;
 let pickedCid = null;
 if (token) {
   const snap = await api('/api/world/snapshot', { token });
@@ -63,8 +64,11 @@ try {
           animatedEls: anims.filter((a) => a.playState === 'running').length,
           emoji,
           shellAnim: root ? getComputedStyle(root).animationName : '',
+          guestControls: root?.querySelectorAll('[data-testid=auth-guest], [data-testid=auth-guest-name]').length || 0,
+          guestText: /مهمان|\bguest\b/i.test(text),
         };
       });
+      ok(`${device.name}/${lang}: no guest entry in UI`, guestRoute.status === 404 && auth.guestControls === 0 && !auth.guestText, `route=${guestRoute.status} controls=${auth.guestControls}`);
       ok(`${device.name}/${lang}: auth menu has living background + real motion`, auth.layers >= 5 && auth.animatedEls >= 4 && auth.shellAnim !== 'none', JSON.stringify(auth));
       ok(`${device.name}/${lang}: auth menu uses designed SVG marks, no emoji template`, auth.svgs >= 5 && !auth.emoji, `svgs=${auth.svgs} emoji=${auth.emoji}`);
       await page.click('[data-testid=auth-close]');

@@ -44,7 +44,7 @@
       <span>{fmtNum(Math.round(progress), lang)}%</span>
     </div>
     <div class="load-ticker" aria-hidden="true">
-      <span>IRONFRONT · ONE SHARED WORLD · REALTIME · {fmtNum(world?.meta.provinces.length || 4596, lang)} PROVINCES ·</span>
+      <span>{lang === 'fa' ? 'جهان زنده و پیوسته' : 'A living, shared world'} · {fmtNum(world?.meta.provinces.length || 4596, lang)} {tr('provinces')} · {fmtNum(world?.meta.countries.length || 258, lang)} {tr('countries')} ·</span>
     </div>
   </div>
 </div>

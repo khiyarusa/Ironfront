@@ -4,28 +4,33 @@ import { TERRAIN_COLORS, hexToRgba, pointInFlatPoly, pointInRings, type LabelCan
 
 export function drawOcean(self: any, ctx: CanvasRenderingContext2D) {
   const { width: w, height: h } = self;
-  const g = ctx.createLinearGradient(0, 0, w * 0.4, h);
-  g.addColorStop(0, '#071d33');
-  g.addColorStop(0.45, '#0a2842');
-  g.addColorStop(1, '#04111e');
+  const g = ctx.createLinearGradient(0, 0, w * 0.32, h);
+  g.addColorStop(0, '#08243d');
+  g.addColorStop(0.34, '#0b3150');
+  g.addColorStop(0.68, '#071f36');
+  g.addColorStop(1, '#03111f');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, w, h);
-  const glow = ctx.createRadialGradient(w * 0.5, h * 0.42, 10, w * 0.5, h * 0.42, Math.max(w, h) * 0.72);
-  glow.addColorStop(0, 'rgba(26,86,132,0.30)');
-  glow.addColorStop(0.6, 'rgba(12,44,74,0.12)');
-  glow.addColorStop(1, 'rgba(2,8,15,0.0)');
+  // Soft theatrical glow over the center of the viewport and a darker deep-sea rim.
+  const glow = ctx.createRadialGradient(w * 0.48, h * 0.40, 8, w * 0.48, h * 0.40, Math.max(w, h) * 0.78);
+  glow.addColorStop(0, 'rgba(42,132,194,0.30)');
+  glow.addColorStop(0.46, 'rgba(18,72,116,0.16)');
+  glow.addColorStop(0.82, 'rgba(4,20,36,0.10)');
+  glow.addColorStop(1, 'rgba(2,8,15,0.30)');
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, w, h);
-  // Ocean depth gradient + soft moving light is rendered live; no permanent grid lines.
+  // Deep basin veil at the bottom rim gives the ocean depth without adding grid lines.
+  const depth = ctx.createLinearGradient(0, h * 0.55, 0, h);
+  depth.addColorStop(0, 'rgba(2,10,18,0)');
+  depth.addColorStop(1, 'rgba(2,8,14,0.34)');
+  ctx.fillStyle = depth;
+  ctx.fillRect(0, 0, w, h);
 }
 
 export function drawSeas(self: any, ctx: CanvasRenderingContext2D) {
   const w = self.world!;
   if (!w.seas || !w.seas.length) return;
   ctx.save();
-  ctx.fillStyle = 'rgba(20,92,148,0.20)';
-  ctx.strokeStyle = 'rgba(110,190,240,0.16)';
-  ctx.lineWidth = 0.8;
   for (const sea of w.seas) {
     if (!self.inViewBBox(sea.lon - 60, sea.lat - 45, sea.lon + 60, sea.lat + 45)) continue;
     ctx.beginPath();
@@ -37,8 +42,9 @@ export function drawSeas(self: any, ctx: CanvasRenderingContext2D) {
       }
       ctx.closePath();
     }
+    // Soft sea tone only — no permanent grid/line overlays on the water.
+    ctx.fillStyle = sea.class === 'ocean' ? 'rgba(24,104,160,0.12)' : 'rgba(30,120,172,0.10)';
     ctx.fill('evenodd');
-    ctx.stroke();
   }
   ctx.restore();
 }
@@ -71,96 +77,177 @@ export function drawLand(self: any, ctx: CanvasRenderingContext2D) {
   // Province lines are deliberately faint and fade in only when zoomed in; small/dense provinces get fainter still.
   const showProvinceBorders = self.layers.provinces && ppd >= 6.6;
   const provFade = showProvinceBorders ? Math.min(1, (ppd - 6.6) / 12) : 0;
-  const provAlpha = 0.095 * provFade;
-  let front: Uint8Array | null = null;
-  if (v && ppd >= 4.5 && v.provinces.length === n) {
-    const ctrl = new Uint8Array(n);
-    for (let pid = 0; pid < n; pid++) ctrl[pid] = Math.min(v.provinces[pid].controller, w.meta.countries.length - 1);
-    const warKeys = new Set<number>();
-    for (const [a, b] of v.wars) warKeys.add(Math.min(a, b) * 65536 + Math.max(a, b));
-    const mark = new Uint8Array(n);
-    let any = false;
-    for (const e of w.graph.land) {
-      const a = e[0] | 0, b = e[1] | 0;
-      if (a >= n || b >= n) continue;
-      const ca = ctrl[a], cb = ctrl[b];
-      if (ca === cb) continue;
-      const key = Math.min(ca, cb) * 65536 + Math.max(ca, cb);
-      if (warKeys.has(key)) { mark[a] = 1; mark[b] = 1; any = true; }
-    }
-    for (let pid = 0; pid < n; pid++) {
-      if (v.provinces[pid].owner !== v.provinces[pid].controller) { mark[pid] = 1; any = true; }
-    }
-    if (any) front = mark;
-  }
-  for (let pid = 0; pid < n; pid++) {
-    const b = w.provinceBBox;
-    if (!self.inViewBBox(b[pid * 4], b[pid * 4 + 1], b[pid * 4 + 2], b[pid * 4 + 3])) continue;
-    const rings = lod[pid];
-    if (!rings || !rings.length) continue;
-    const m = provinces[pid];
-    const ps = v && v.provinces[pid] ? v.provinces[pid] : null;
-    const controller = ps ? Math.min(ps.controller, w.meta.countries.length - 1) : m.c;
-    const owner = ps ? Math.min(ps.owner, w.meta.countries.length - 1) : m.c;
-    self.traceRings(ctx, rings);
-    ctx.fillStyle = self.colorFill[controller] || 'rgba(70,120,170,0.82)';
-    ctx.fill('evenodd');
-    // Close seams at world zoom without drawing province lines.
-    if (!showProvinceBorders) {
-      ctx.strokeStyle = ctx.fillStyle;
-      ctx.lineWidth = 0.55;
-      ctx.stroke();
-    }
-    // Occupation hatch (owner colour over current controller fill).
-    if (ps && owner !== controller) {
-      ctx.save();
+  const provAlpha = 0.14 * provFade;
+  // Fast world view: at low zoom province borders are hidden anyway, so draw visible country
+  // outlines once and only overlay provinces whose controller/owner changed (war/occupation).
+  // This cuts weak-phone world redraws from ~1000 province paths to a few dozen country paths.
+  const fastWorld = ppd < 6.5 && w.lod0.length >= w.meta.countries.length;
+  if (fastWorld) {
+    ctx.save();
+    ctx.lineJoin = 'round';
+    for (let cid = 0; cid < w.meta.countries.length; cid++) {
+      const b = w.countryBBox;
+      if (!self.inViewBBox(b[cid * 4], b[cid * 4 + 1], b[cid * 4 + 2], b[cid * 4 + 3])) continue;
+      const rings = w.lod0[cid];
+      if (!rings || !rings.length) continue;
       self.traceRings(ctx, rings);
-      ctx.clip('evenodd');
-      const x0 = self.toScreen(b[pid * 4], b[pid * 4 + 3])[0];
-      const y0 = self.toScreen(b[pid * 4], b[pid * 4 + 3])[1];
-      const x1 = self.toScreen(b[pid * 4 + 2], b[pid * 4 + 1])[0];
-      const y1 = self.toScreen(b[pid * 4 + 2], b[pid * 4 + 1])[1];
-      ctx.strokeStyle = hexToRgba(self.colorHex[owner] || '#ffffff', 0.62);
-      ctx.lineWidth = Math.max(1.4, Math.min(3.2, ppd / 14));
-      const gap = ppd > 12 ? 7 : 5;
-      ctx.beginPath();
-      for (let d = x0 - (y1 - y0); d < x1 + 30; d += gap) {
-        ctx.moveTo(d, y1); ctx.lineTo(d + (y1 - y0), y0);
-      }
+      ctx.strokeStyle = 'rgba(104,198,236,0.12)';
+      ctx.lineWidth = 5.5;
       ctx.stroke();
-      ctx.restore();
-    }
-    if (self.layers.terrain && ppd >= 4.4) {
-      const tc = TERRAIN_COLORS[m.terrain] || 'rgba(110,160,80,0.14)';
-      self.traceRings(ctx, rings);
-      ctx.fillStyle = tc;
+      ctx.fillStyle = self.colorFill[cid] || 'rgba(90,130,180,0.82)';
       ctx.fill('evenodd');
+      ctx.strokeStyle = self.colorFill[cid] || 'rgba(90,130,180,0.82)';
+      ctx.lineWidth = 0.45;
+      ctx.stroke();
     }
-    if (showProvinceBorders) {
-      const area = Math.max(0.02, m.area || 0.5);
-      const smallFaint = Math.max(0.28, Math.min(1, Math.pow(area / 2.2, 0.34)));
-      const alpha = provAlpha * smallFaint;
-      if (alpha > 0.008) {
+    ctx.restore();
+    if (v && v.provinces.length === n) {
+      const pbb = w.provinceBBox;
+      for (let pid = 0; pid < n; pid++) {
+        const ps = v.provinces[pid];
+        const m = provinces[pid];
+        if (!ps || (ps.controller === m.c && ps.owner === m.c)) continue;
+        if (!self.inViewBBox(pbb[pid * 4], pbb[pid * 4 + 1], pbb[pid * 4 + 2], pbb[pid * 4 + 3])) continue;
+        const rings = w.lod1[pid];
+        if (!rings || !rings.length) continue;
+        const controller = Math.min(ps.controller, w.meta.countries.length - 1);
+        const owner = Math.min(ps.owner, w.meta.countries.length - 1);
         self.traceRings(ctx, rings);
-        ctx.strokeStyle = `rgba(6,15,26,${alpha.toFixed(3)})`;
-        ctx.lineWidth = 0.35 + Math.min(0.28, ppd / 120);
+        ctx.fillStyle = self.colorFill[controller] || 'rgba(70,120,170,0.82)';
+        ctx.fill('evenodd');
+        if (owner !== controller) {
+          ctx.save();
+          ctx.clip('evenodd');
+          const x0 = self.toScreen(pbb[pid * 4], pbb[pid * 4 + 3])[0];
+          const y0 = self.toScreen(pbb[pid * 4], pbb[pid * 4 + 3])[1];
+          const x1 = self.toScreen(pbb[pid * 4 + 2], pbb[pid * 4 + 1])[0];
+          const y1 = self.toScreen(pbb[pid * 4 + 2], pbb[pid * 4 + 1])[1];
+          ctx.strokeStyle = hexToRgba(self.colorHex[owner] || '#ffffff', 0.6);
+          ctx.lineWidth = Math.max(1.2, Math.min(2.8, ppd / 12));
+          ctx.beginPath();
+          for (let d = x0 - (y1 - y0); d < x1 + 30; d += 5) { ctx.moveTo(d, y1); ctx.lineTo(d + (y1 - y0), y0); }
+          ctx.stroke();
+          ctx.restore();
+        }
+        self.traceRings(ctx, rings);
+        ctx.strokeStyle = hexToRgba(self.colorHex[controller] || '#ffffff', 0.88);
+        ctx.lineWidth = 1.2;
         ctx.stroke();
       }
     }
-    if (ps && ps.controller !== m.c) {
-      // Dynamic country border for provinces whose controller changed hands.
-      const c = Math.min(ps.controller, w.meta.countries.length - 1);
-      self.traceRings(ctx, rings);
-      ctx.strokeStyle = hexToRgba(self.colorHex[c] || '#ffffff', 0.92);
-      ctx.lineWidth = ppd >= 12 ? 2.1 : 1.5;
-      ctx.stroke();
+  } else {
+    // Shallow coastal water glow: two soft strokes behind the land fill (cheap, no shadows).
+    if (w.lod0.length >= w.meta.countries.length) {
+      ctx.save();
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      for (let cid = 0; cid < w.meta.countries.length; cid++) {
+        const b = w.countryBBox;
+        if (!self.inViewBBox(b[cid * 4], b[cid * 4 + 1], b[cid * 4 + 2], b[cid * 4 + 3])) continue;
+        const rings = w.lod0[cid];
+        if (!rings || !rings.length) continue;
+        self.traceRings(ctx, rings);
+        ctx.strokeStyle = 'rgba(92,190,232,0.075)';
+        ctx.lineWidth = 9;
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(128,216,246,0.10)';
+        ctx.lineWidth = 4;
+        ctx.stroke();
+      }
+      ctx.restore();
     }
-    if (front && front[pid]) {
-      const occupied = !!ps && ps.owner !== ps.controller;
+    let front: Uint8Array | null = null;
+    if (v && ppd >= 4.5 && v.provinces.length === n) {
+      const ctrl = new Uint8Array(n);
+      for (let pid = 0; pid < n; pid++) ctrl[pid] = Math.min(v.provinces[pid].controller, w.meta.countries.length - 1);
+      const warKeys = new Set<number>();
+      for (const [a, b] of v.wars) warKeys.add(Math.min(a, b) * 65536 + Math.max(a, b));
+      const mark = new Uint8Array(n);
+      let any = false;
+      for (const e of w.graph.land) {
+        const a = e[0] | 0, b = e[1] | 0;
+        if (a >= n || b >= n) continue;
+        const ca = ctrl[a], cb = ctrl[b];
+        if (ca === cb) continue;
+        const key = Math.min(ca, cb) * 65536 + Math.max(ca, cb);
+        if (warKeys.has(key)) { mark[a] = 1; mark[b] = 1; any = true; }
+      }
+      for (let pid = 0; pid < n; pid++) {
+        if (v.provinces[pid].owner !== v.provinces[pid].controller) { mark[pid] = 1; any = true; }
+      }
+      if (any) front = mark;
+    }
+    for (let pid = 0; pid < n; pid++) {
+      const b = w.provinceBBox;
+      if (!self.inViewBBox(b[pid * 4], b[pid * 4 + 1], b[pid * 4 + 2], b[pid * 4 + 3])) continue;
+      const rings = lod[pid];
+      if (!rings || !rings.length) continue;
+      const m = provinces[pid];
+      const ps = v && v.provinces[pid] ? v.provinces[pid] : null;
+      const controller = ps ? Math.min(ps.controller, w.meta.countries.length - 1) : m.c;
+      const owner = ps ? Math.min(ps.owner, w.meta.countries.length - 1) : m.c;
       self.traceRings(ctx, rings);
-      ctx.strokeStyle = occupied ? 'rgba(255,206,120,0.52)' : 'rgba(255,120,78,0.55)';
-      ctx.lineWidth = ppd >= 12 ? 1.9 : 1.2;
-      ctx.stroke();
+      ctx.fillStyle = self.colorFill[controller] || 'rgba(70,120,170,0.82)';
+      ctx.fill('evenodd');
+      if (self.qualityLevel > 0) {
+        const tone = ((pid * 2654435761) >>> 0) % 1000;
+        ctx.fillStyle = tone > 520 ? 'rgba(255,246,226,0.032)' : 'rgba(3,10,20,0.045)';
+        ctx.fill('evenodd');
+      }
+      if (!showProvinceBorders) {
+        ctx.strokeStyle = ctx.fillStyle;
+        ctx.lineWidth = 0.55;
+        ctx.stroke();
+      }
+      if (ps && owner !== controller) {
+        ctx.save();
+        self.traceRings(ctx, rings);
+        ctx.clip('evenodd');
+        const x0 = self.toScreen(b[pid * 4], b[pid * 4 + 3])[0];
+        const y0 = self.toScreen(b[pid * 4], b[pid * 4 + 3])[1];
+        const x1 = self.toScreen(b[pid * 4 + 2], b[pid * 4 + 1])[0];
+        const y1 = self.toScreen(b[pid * 4 + 2], b[pid * 4 + 1])[1];
+        ctx.strokeStyle = hexToRgba(self.colorHex[owner] || '#ffffff', 0.62);
+        ctx.lineWidth = Math.max(1.4, Math.min(3.2, ppd / 14));
+        const gap = ppd > 12 ? 7 : 5;
+        ctx.beginPath();
+        for (let d = x0 - (y1 - y0); d < x1 + 30; d += gap) {
+          ctx.moveTo(d, y1); ctx.lineTo(d + (y1 - y0), y0);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (self.layers.terrain && ppd >= 2.6) {
+        const tc = TERRAIN_COLORS[m.terrain] || 'rgba(110,160,80,0.14)';
+        self.traceRings(ctx, rings);
+        ctx.fillStyle = tc;
+        ctx.fill('evenodd');
+      }
+      if (showProvinceBorders) {
+        const area = Math.max(0.02, m.area || 0.5);
+        const smallFaint = Math.max(0.28, Math.min(1, Math.pow(area / 2.2, 0.34)));
+        const alpha = provAlpha * smallFaint;
+        if (alpha > 0.008) {
+          self.traceRings(ctx, rings);
+          ctx.strokeStyle = `rgba(6,15,26,${alpha.toFixed(3)})`;
+          ctx.lineWidth = 0.35 + Math.min(0.28, ppd / 120);
+          ctx.stroke();
+        }
+      }
+      if (ps && ps.controller !== m.c) {
+        const c = Math.min(ps.controller, w.meta.countries.length - 1);
+        self.traceRings(ctx, rings);
+        ctx.strokeStyle = hexToRgba(self.colorHex[c] || '#ffffff', 0.92);
+        ctx.lineWidth = ppd >= 12 ? 2.1 : 1.5;
+        ctx.stroke();
+      }
+      if (front && front[pid]) {
+        const occupied = !!ps && ps.owner !== ps.controller;
+        self.traceRings(ctx, rings);
+        ctx.strokeStyle = occupied ? 'rgba(255,206,120,0.52)' : 'rgba(255,120,78,0.55)';
+        ctx.lineWidth = ppd >= 12 ? 1.9 : 1.2;
+        ctx.stroke();
+      }
     }
   }
   // Clear, zoom-adaptive country borders (dynamic: changed provinces above carry the new controller outline).
@@ -323,14 +410,15 @@ export function drawLabels(self: any, ctx: CanvasRenderingContext2D) {
   const v = self.view;
   const ppd = self.ppd;
   // Zoomed out: no country or place labels. Only the clean living map.
-  if (ppd < 6.4) {
+  if (ppd < 6.2) {
     self.lastLabelStats = { total: 0, owned: 0, unclaimed: 0, ppd: +ppd.toFixed(2) };
+    self.lastLabelBoxes = [];
     return;
   }
   let ownedDrawn = 0;
   let unclaimedDrawn = 0;
   const boxes: Array<{ x0: number; y0: number; x1: number; y1: number }> = [];
-  const maxLabels = self.width < 600 ? 26 : 64;
+  const maxLabels = self.maxLabels || (self.width < 600 ? 24 : 64);
   const fits = (cx: number, cy: number, tw: number, th: number, pad = 3): boolean => {
     const x0 = cx - tw / 2, y0 = cy - th / 2, x1 = cx + tw / 2, y1 = cy + th / 2;
     if (x1 < 0 || y1 < 0 || x0 > self.width || y0 > self.height) return false;
@@ -417,10 +505,10 @@ export function drawLabels(self: any, ctx: CanvasRenderingContext2D) {
     ctx.font = `${fontKey}px Vazirmatn, system-ui, sans-serif`;
     if (c.owned) {
       ownedDrawn++;
-      ctx.lineWidth = Math.max(2.2, size * 0.22);
-      ctx.strokeStyle = 'rgba(3,10,20,0.88)';
+      ctx.lineWidth = Math.max(2.4, size * 0.24);
+      ctx.strokeStyle = 'rgba(3,10,20,0.92)';
       ctx.strokeText(c.text, pt.x, pt.y);
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = 'rgba(255,248,226,0.98)';
       ctx.fillText(c.text, pt.x, pt.y);
     } else {
       unclaimedDrawn++;
@@ -443,8 +531,9 @@ export function drawLabels(self: any, ctx: CanvasRenderingContext2D) {
       .sort((a, b) => (Number(b.cap) - Number(a.cap)) * 1e9 + b.pop - a.pop)
       .slice(0, ppd > 22 ? 38 : 18);
     let cityCount = 0;
+    const cityCap = self.qualityTier === 'low' ? 10 : 18;
     for (const c of cities) {
-      if (cityCount >= 18) break;
+      if (cityCount >= cityCap) break;
       const [x, y] = self.toScreen(c.lon, c.lat);
       if (!self.pointNearView(x, y)) continue;
       const size = ppd >= 22 ? 9.5 : 8.5;
@@ -466,11 +555,12 @@ export function drawLabels(self: any, ctx: CanvasRenderingContext2D) {
       .sort((a, b) => b.pop - a.pop)
       .slice(0, ppd > 28 ? 34 : 16);
     let pc = 0;
+    const provCap = self.qualityTier === 'low' ? 8 : 14;
     for (const p of provs) {
-      if (pc >= 14) break;
+      if (pc >= provCap) break;
       const [x, y] = self.toScreen(p.lon, p.lat);
       if (!self.pointNearView(x, y)) continue;
-      const size = 8.2;
+      const size = self.qualityTier === 'low' ? 7.8 : 8.2;
       const text = self.lang === 'fa' ? p.fa : p.name;
       ctx.font = `500 ${size}px Vazirmatn, system-ui, sans-serif`;
       const tw = ctx.measureText(text).width + 8;
@@ -523,4 +613,5 @@ export function drawLabels(self: any, ctx: CanvasRenderingContext2D) {
     }
   }
   self.lastLabelStats = { total: ownedDrawn + unclaimedDrawn, owned: ownedDrawn, unclaimed: unclaimedDrawn, ppd: +ppd.toFixed(2) };
+  self.lastLabelBoxes = boxes;
 }

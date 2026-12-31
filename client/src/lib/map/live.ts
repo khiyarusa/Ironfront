@@ -15,13 +15,10 @@ export function renderLive(self: any, ctx: CanvasRenderingContext2D, now: number
       if (!self.pointNearView(px, py)) continue;
       const k = age / 1800;
       ctx.save();
-      ctx.strokeStyle = `rgba(255,224,136,${0.78 * (1 - k)})`;
-      ctx.lineWidth = 0.6 + 2.2 * (1 - k);
-      ctx.beginPath(); ctx.arc(px, py, 10 + 28 * k, 0, Math.PI * 2); ctx.stroke();
       if (w.loaded.detail && w.lod1[pid]) {
         self.traceProvince(ctx, pid);
-        ctx.strokeStyle = `rgba(255,240,188,${0.62 * (1 - k)})`;
-        ctx.lineWidth = 2.1;
+        ctx.strokeStyle = `rgba(255,240,188,${0.72 * (1 - k)})`;
+        ctx.lineWidth = 1.4 + 2.0 * (1 - k);
         ctx.stroke();
       }
       ctx.restore();
@@ -72,25 +69,25 @@ export function renderLive(self: any, ctx: CanvasRenderingContext2D, now: number
     }
   }
   // Fog of war: last-known enemy contacts fade with age; hidden stacks are never on the wire.
-  if (self.layers.fog && v.contacts && v.contacts.length) {
+  if (self.layers.fog && v.contacts && v.contacts.length && ppd >= 4.2) {
     for (const c of v.contacts) {
       const [x, y] = self.provincePos(c.pid);
       if (!self.pointNearView(x, y)) continue;
       const age = Math.max(0, v.tick - c.last_seen_tick);
       const fade = Math.max(0.16, 1 - age / 24);
       const col = self.colorHex[c.owner] || '#ff9a8c';
-      const r = self.reducedMotion ? 7 : 7 + 0.5 * Math.sin(tSec * 2.2 + c.unit_id);
+      const r = self.reducedMotion ? 5.5 : 5.5 + 0.4 * Math.sin(tSec * 2.2 + c.unit_id);
       ctx.save();
       ctx.globalAlpha = fade;
-      ctx.fillStyle = 'rgba(10,16,26,0.55)';
-      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = hexToRgba(col, 0.85);
-      ctx.lineWidth = 1.4;
-      ctx.setLineDash(c.stale ? [2, 3] : [4, 2]);
-      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = 'rgba(10,16,26,0.62)';
+      ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = hexToRgba(col, 0.88);
+      ctx.lineWidth = 1.3;
+      ctx.setLineDash(c.stale ? [2, 2] : [3, 2]);
+      ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = 'rgba(255,226,150,0.9)';
-      ctx.font = '700 9px Vazirmatn, system-ui, sans-serif';
+      ctx.fillStyle = 'rgba(255,226,150,0.92)';
+      ctx.font = '700 8px Vazirmatn, system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('?', x, y + 0.5);
@@ -119,7 +116,6 @@ export function renderLive(self: any, ctx: CanvasRenderingContext2D, now: number
     ctx.stroke();
     ctx.restore();
   }
-  self.renderEnvironment(ctx, now, v);
   self.drawPendingOrders(ctx, now, v);
   self.drawCoalitions(ctx, now, v);
   self.drawAirDefenseRanges(ctx, now, v);
@@ -143,30 +139,33 @@ export function renderLive(self: any, ctx: CanvasRenderingContext2D, now: number
       ctx.stroke();
       ctx.restore();
     }
-    const pulse = self.reducedMotion ? 1 : 1 + 0.16 * Math.sin(tSec * 5 + b.pid);
+    const pulse = self.reducedMotion ? 1 : 1 + 0.08 * Math.sin(tSec * 5 + b.pid);
     ctx.save();
-    ctx.strokeStyle = 'rgba(255,118,68,0.38)';
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(x, y, 15 * pulse, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = 'rgba(34,10,10,0.76)';
-    ctx.beginPath(); ctx.arc(x, y, 10, 0, Math.PI * 2); ctx.fill();
+    const sz = 7.4 * pulse;
+    ctx.fillStyle = 'rgba(34,10,10,0.82)';
     ctx.strokeStyle = '#ffb054';
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = 1.7;
     ctx.beginPath();
-    ctx.arc(x, y, 10, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, Math.max(0, b.control / 100)));
-    ctx.stroke();
+    ctx.moveTo(x, y - sz); ctx.lineTo(x + sz, y); ctx.lineTo(x, y + sz); ctx.lineTo(x - sz, y); ctx.closePath();
+    ctx.fill(); ctx.stroke();
     ctx.strokeStyle = '#ffe1c2';
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(x - 3.4, y - 3.4); ctx.lineTo(x + 3.4, y + 3.4);
-    ctx.moveTo(x + 3.4, y - 3.4); ctx.lineTo(x - 3.4, y + 3.4);
+    ctx.moveTo(x - 3, y - 3); ctx.lineTo(x + 3, y + 3);
+    ctx.moveTo(x + 3, y - 3); ctx.lineTo(x - 3, y + 3);
     ctx.stroke();
+    // Tactical control bar (no circle ring): clear friend/enemy progress without clutter.
+    const bw = 20;
+    ctx.fillStyle = 'rgba(8,12,20,0.78)';
+    ctx.fillRect(x - bw / 2, y + 11, bw, 3);
+    ctx.fillStyle = '#ffb054';
+    ctx.fillRect(x - bw / 2, y + 11, bw * Math.min(1, Math.max(0, b.control / 100)), 3);
     if (ppd >= 4) {
-      ctx.font = '700 9px Vazirmatn, system-ui, sans-serif';
+      ctx.font = '700 8.5px Vazirmatn, system-ui, sans-serif';
       ctx.direction = self.lang === 'fa' ? 'rtl' : 'ltr';
       ctx.textAlign = 'center';
       ctx.fillStyle = '#ffd6ad';
-      ctx.fillText(`${Math.round(b.control)}%`, x, y + 21);
+      ctx.fillText(`${Math.round(b.control)}%`, x, y + 23);
     }
     ctx.restore();
   }
@@ -262,9 +261,12 @@ export function renderLive(self: any, ctx: CanvasRenderingContext2D, now: number
     ctx.fillRect(x - 7, y + r + 2.2, 14 * Math.max(0, Math.min(1, u.strength / 100)), 2.3);
     if ((u.xp || 0) >= 8) {
       ctx.fillStyle = (u.xp || 0) >= 30 ? '#fff1a8' : '#ffd166';
-      ctx.font = '700 9px Vazirmatn, system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText((u.xp || 0) >= 30 ? '★★' : '★', x, y - r - 4);
+      const pips = (u.xp || 0) >= 30 ? 2 : 1;
+      for (let pi = 0; pi < pips; pi++) {
+        const px = x + (pi === 0 ? -2.6 : 2.6);
+        ctx.beginPath();
+        ctx.moveTo(px, y - r - 7); ctx.lineTo(px + 2.2, y - r - 4.8); ctx.lineTo(px, y - r - 2.6); ctx.lineTo(px - 2.2, y - r - 4.8); ctx.closePath(); ctx.fill();
+      }
     }
     if (self.layers.supply) {
       ctx.fillStyle = 'rgba(4,10,18,0.62)';
@@ -277,8 +279,13 @@ export function renderLive(self: any, ctx: CanvasRenderingContext2D, now: number
         : u.mission === 'amphibious' ? '#ffd166' : u.mission === 'sead' ? '#7cecda' : u.mission === 'strategic' ? '#ff6a58' : '#6fe3c2';
       ctx.strokeStyle = mc;
       ctx.lineWidth = 1.4;
-      const mr = r + 4.6 + (self.reducedMotion ? 0 : 0.7 * Math.sin(tSec * 4 + u.id));
-      ctx.beginPath(); ctx.arc(x, y, mr, 0, Math.PI * 2); ctx.stroke();
+      const mr = r + 4.2 + (self.reducedMotion ? 0 : 0.4 * Math.sin(tSec * 4 + u.id));
+      ctx.beginPath();
+      ctx.moveTo(x - mr, y - mr + 4); ctx.lineTo(x - mr, y - mr); ctx.lineTo(x - mr + 4, y - mr);
+      ctx.moveTo(x + mr - 4, y - mr); ctx.lineTo(x + mr, y - mr); ctx.lineTo(x + mr, y - mr + 4);
+      ctx.moveTo(x + mr, y + mr - 4); ctx.lineTo(x + mr, y + mr); ctx.lineTo(x + mr - 4, y + mr);
+      ctx.moveTo(x - mr + 4, y + mr); ctx.lineTo(x - mr, y + mr); ctx.lineTo(x - mr, y + mr - 4);
+      ctx.stroke();
       if (u.mission === 'blockade') {
         ctx.beginPath(); ctx.moveTo(x - 3, y + r + 8); ctx.lineTo(x + 3, y + r + 8); ctx.moveTo(x, y + r + 5); ctx.lineTo(x, y + r + 11); ctx.stroke();
       }
@@ -311,23 +318,22 @@ export function drawPendingOrders(self: any, ctx: CanvasRenderingContext2D, now:
     if (!prov) continue;
     const [x, y] = self.toScreen(prov.lon, prov.lat);
     if (!self.pointNearView(x, y)) continue;
-    const pulse = self.reducedMotion ? 1 : 1 + 0.12 * Math.sin(tSec * 4 + po.id);
+    const pulse = self.reducedMotion ? 1 : 1 + 0.08 * Math.sin(tSec * 4 + po.id);
+    const sz = 6.8 * pulse;
     ctx.strokeStyle = 'rgba(255,214,120,0.88)';
-    ctx.lineWidth = 1.8;
-    ctx.setLineDash([4, 4]);
-    ctx.lineDashOffset = self.reducedMotion ? 0 : -((tSec * 12) % 8);
-    ctx.beginPath(); ctx.arc(x, y, 12 * pulse, 0, Math.PI * 2); ctx.stroke();
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([3, 3]);
+    ctx.lineDashOffset = self.reducedMotion ? 0 : -((tSec * 12) % 6);
+    ctx.beginPath(); ctx.moveTo(x, y - sz); ctx.lineTo(x + sz, y); ctx.lineTo(x, y + sz); ctx.lineTo(x - sz, y); ctx.closePath(); ctx.stroke();
     ctx.setLineDash([]);
     ctx.fillStyle = 'rgba(255,220,140,0.92)';
-    ctx.font = '700 9px Vazirmatn, system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('⏱', x, y + 3);
+    ctx.beginPath(); ctx.moveTo(x, y - 2.6); ctx.lineTo(x, y + 0.4); ctx.lineTo(x + 2.2, y + 1.4); ctx.strokeStyle = 'rgba(255,220,140,0.92)'; ctx.lineWidth = 1.2; ctx.stroke();
   }
   ctx.restore();
 }
 
 export function drawCoalitions(self: any, ctx: CanvasRenderingContext2D, now: number, v: PlayerView) {
-  if (!v.coalitions || !v.coalitions.length) return;
+  if (!v.coalitions || !v.coalitions.length || self.ppd < 4.5) return;
   const w = self.world;
   if (!w || !w.meta.countries.length) return;
   const tSec = now / 1000;
@@ -338,14 +344,15 @@ export function drawCoalitions(self: any, ctx: CanvasRenderingContext2D, now: nu
     if (cap === null || cap === undefined || cap >= w.meta.provinces.length) continue;
     const [x, y] = self.provincePos(cap);
     if (!self.pointNearView(x, y)) continue;
-    const pulse = self.reducedMotion ? 1 : 1 + 0.14 * Math.sin(tSec * 4 + co.hegemon);
-    ctx.strokeStyle = 'rgba(255,96,78,0.9)';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([5, 4]);
-    ctx.beginPath(); ctx.arc(x, y, 13 * pulse, 0, Math.PI * 2); ctx.stroke();
+    const pulse = self.reducedMotion ? 1 : 1 + 0.1 * Math.sin(tSec * 4 + co.hegemon);
+    const sz = 7.5 * pulse;
+    ctx.strokeStyle = 'rgba(255,96,78,0.88)';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath(); ctx.moveTo(x, y - sz * 1.4); ctx.lineTo(x + sz * 1.3, y + sz); ctx.lineTo(x - sz * 1.3, y + sz); ctx.closePath(); ctx.stroke();
     ctx.setLineDash([]);
     ctx.fillStyle = 'rgba(255,96,78,0.85)';
-    ctx.beginPath(); ctx.moveTo(x, y - 8); ctx.lineTo(x + 6, y + 3); ctx.lineTo(x - 6, y + 3); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(x, y - 7); ctx.lineTo(x + 5, y + 2.5); ctx.lineTo(x - 5, y + 2.5); ctx.closePath(); ctx.fill();
     if (self.ppd >= 4.5) {
       ctx.font = '700 9px Vazirmatn, system-ui, sans-serif';
       ctx.textAlign = 'center';
@@ -356,31 +363,10 @@ export function drawCoalitions(self: any, ctx: CanvasRenderingContext2D, now: nu
   ctx.restore();
 }
 
-export function drawAirDefenseRanges(self: any, ctx: CanvasRenderingContext2D, now: number, v: PlayerView) {
-  // No permanent range circles. Range is shown as a temporary, clean arc only for
-  // the single unit the player has selected (air wing or missile battery).
-  const w = self.world;
-  if (!w || self.selectedUnitId === null || !v.units || !v.units.length) return;
-  const own = v.your_country;
-  if (own === null) return;
-  const u = v.units.find((x) => x.id === self.selectedUnitId && x.owner === own);
-  if (!u || (u.kind !== 'air' && u.kind !== 'missile')) return;
-  const ppd = self.ppd;
-  const [x, y] = self.unitPos(u);
-  if (!self.pointNearView(x, y)) return;
-  const radius = (u.kind === 'missile' ? 23.4 : 13.0) * ppd;
-  if (radius < 18 || radius > Math.max(self.width, self.height) * 3.4) return;
-  const tSec = now / 1000;
-  ctx.save();
-  ctx.strokeStyle = u.kind === 'missile' ? 'rgba(255,150,110,0.42)' : 'rgba(130,206,255,0.36)';
-  ctx.lineWidth = 1.2;
-  ctx.setLineDash([5, 9]);
-  ctx.lineDashOffset = self.reducedMotion ? 0 : -((tSec * 8) % 14);
-  ctx.beginPath();
-  ctx.arc(x, y, radius, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.restore();
+export function drawAirDefenseRanges(self: any, _ctx: CanvasRenderingContext2D, _now: number, _v: PlayerView) {
+  // Permanent range circles were removed from the map on purpose. Range/reach is conveyed
+  // through the selected unit's corner reticle and the mission panel, never with extra rings.
+  return;
 }
 
 export function drawStraitBlockades(self: any, ctx: CanvasRenderingContext2D, now: number, v: PlayerView) {
@@ -393,15 +379,16 @@ export function drawStraitBlockades(self: any, ctx: CanvasRenderingContext2D, no
     if (!blocked && !st.closed) continue;
     const [x, y] = self.toScreen(st.lon, st.lat);
     if (!self.pointNearView(x, y)) continue;
-    const pulse = self.reducedMotion ? 1 : 1 + 0.14 * Math.sin(tSec * 4 + st.lon);
+    const pulse = self.reducedMotion ? 1 : 1 + 0.08 * Math.sin(tSec * 4 + st.lon);
+    const sz = 7 * pulse;
     ctx.strokeStyle = st.closed && !blocked ? 'rgba(255,168,72,0.9)' : 'rgba(255,96,78,0.88)';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([4, 3]);
-    ctx.lineDashOffset = self.reducedMotion ? 0 : -((tSec * 16) % 7);
-    ctx.beginPath(); ctx.arc(x, y, 9 * pulse, 0, Math.PI * 2); ctx.stroke();
+    ctx.lineWidth = 1.7;
+    ctx.setLineDash([3, 3]);
+    ctx.lineDashOffset = self.reducedMotion ? 0 : -((tSec * 16) % 6);
+    ctx.beginPath(); ctx.moveTo(x, y - sz); ctx.lineTo(x + sz, y); ctx.lineTo(x, y + sz); ctx.lineTo(x - sz, y); ctx.closePath(); ctx.stroke();
     ctx.setLineDash([]);
     ctx.strokeStyle = 'rgba(255,170,140,0.9)';
-    ctx.beginPath(); ctx.moveTo(x - 4, y - 4); ctx.lineTo(x + 4, y + 4); ctx.moveTo(x + 4, y - 4); ctx.lineTo(x - 4, y + 4); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x - 3.4, y - 3.4); ctx.lineTo(x + 3.4, y + 3.4); ctx.moveTo(x + 3.4, y - 3.4); ctx.lineTo(x - 3.4, y + 3.4); ctx.stroke();
   }
   ctx.restore();
 }
@@ -419,12 +406,20 @@ export function drawStrikes(self: any, ctx: CanvasRenderingContext2D, now: numbe
     const rgb = s.kind === 'nuclear' ? '255,236,150' : s.intercepted ? '255,214,120' : s.kind === 'missile' ? '255,104,72'
       : s.kind === 'naval' ? '102,190,255' : s.kind === 'sabotage' ? '198,132,255'
       : s.kind === 'sead' ? '124,236,220' : s.kind === 'strategic' ? '255,96,72' : '255,164,84';
-    const r = s.kind === 'nuclear' ? 24 + 86 * k : s.kind === 'strategic' ? 10 + 48 * k : 6 + 34 * k;
+    const r = s.kind === 'nuclear' ? 20 + 64 * k : s.kind === 'strategic' ? 9 + 34 * k : 5 + 22 * k;
     ctx.strokeStyle = `rgba(${rgb},${alpha})`;
-    ctx.lineWidth = 2.2 * (1 - k * 0.5);
-    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = `rgba(${rgb},${alpha * 0.55})`;
-    ctx.beginPath(); ctx.arc(x, y, 2.5 + 5 * (1 - k), 0, Math.PI * 2); ctx.fill();
+    ctx.lineWidth = 2.0 * (1 - k * 0.5);
+    // Angular strike burst (short rays + diamond flash), no expanding circles.
+    ctx.beginPath();
+    for (let a = 0; a < 8; a++) {
+      const ang = (a * Math.PI) / 4 + k * 1.5;
+      ctx.moveTo(x + Math.cos(ang) * r * 0.35, y + Math.sin(ang) * r * 0.35);
+      ctx.lineTo(x + Math.cos(ang) * r, y + Math.sin(ang) * r);
+    }
+    ctx.stroke();
+    const ds = 2.5 + 4 * (1 - k);
+    ctx.fillStyle = `rgba(${rgb},${alpha * 0.7})`;
+    ctx.beginPath(); ctx.moveTo(x, y - ds); ctx.lineTo(x + ds, y); ctx.lineTo(x, y + ds); ctx.lineTo(x - ds, y); ctx.closePath(); ctx.fill();
     if (s.intercepted || k < 0.35) {
       ctx.strokeStyle = `rgba(${rgb},${alpha})`;
       ctx.lineWidth = 1.5;
@@ -524,20 +519,25 @@ export function drawPockets(self: any, ctx: CanvasRenderingContext2D, now: numbe
     sx /= cnt; sy /= cnt;
     if (!self.pointNearView(sx, sy)) continue;
     const frac = Math.max(0, Math.min(1, (p.ring ?? 0) / 100));
-    const radius = 12 + 46 * frac;
-    const pulse = self.reducedMotion ? 1 : 1 + 0.06 * Math.sin(tSec * 3.2 + p.id);
-    ctx.fillStyle = 'rgba(255,70,54,0.10)';
-    ctx.beginPath(); ctx.arc(sx, sy, radius * pulse, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = `rgba(255,104,82,${0.55 + 0.25 * (1 - frac)})`;
-    ctx.lineWidth = 2.4;
-    ctx.setLineDash([6, 4]);
-    ctx.lineDashOffset = self.reducedMotion ? 0 : -((tSec * 12) % 10);
-    ctx.beginPath(); ctx.arc(sx, sy, radius * pulse, 0, Math.PI * 2); ctx.stroke();
+    const radius = 12 + 38 * frac;
+    const pulse = self.reducedMotion ? 1 : 1 + 0.05 * Math.sin(tSec * 3.2 + p.id);
+    const rr = radius * pulse;
+    const c = rr * 0.72;
+    ctx.strokeStyle = `rgba(255,104,82,${0.6 + 0.25 * (1 - frac)})`;
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([5, 4]);
+    ctx.lineDashOffset = self.reducedMotion ? 0 : -((tSec * 12) % 9);
+    ctx.beginPath();
+    ctx.moveTo(sx - c, sy - c + 6); ctx.lineTo(sx - c, sy - c); ctx.lineTo(sx - c + 6, sy - c);
+    ctx.moveTo(sx + c - 6, sy - c); ctx.lineTo(sx + c, sy - c); ctx.lineTo(sx + c, sy - c + 6);
+    ctx.moveTo(sx + c, sy + c - 6); ctx.lineTo(sx + c, sy + c); ctx.lineTo(sx + c - 6, sy + c);
+    ctx.moveTo(sx - c + 6, sy + c); ctx.lineTo(sx - c, sy + c); ctx.lineTo(sx - c, sy + c - 6);
+    ctx.stroke();
     ctx.setLineDash([]);
-    // Inner shrinking supply ring.
-    ctx.strokeStyle = 'rgba(255,206,112,0.85)';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath(); ctx.arc(sx, sy, Math.max(4, radius * 0.56 * frac + 4), 0, Math.PI * 2); ctx.stroke();
+    const ds = Math.max(5, rr * 0.32);
+    ctx.strokeStyle = 'rgba(255,206,112,0.82)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(sx, sy - ds); ctx.lineTo(sx + ds, sy); ctx.lineTo(sx, sy + ds); ctx.lineTo(sx - ds, sy); ctx.closePath(); ctx.stroke();
     if (self.ppd >= 4.5) {
       ctx.font = '700 9px Vazirmatn, system-ui, sans-serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';

@@ -54,6 +54,7 @@ const fa: Dict = {
   control: 'کنترل',
   occupied: 'اشغال‌شده',
   noUnits: 'نیرویی نیست',
+  state_moving: 'در حرکت', state_attacking: 'در نبرد', state_retreating: 'عقب‌نشینی', state_idle: 'آماده',
   unitsHere: 'نیروها',
   building_factory: 'کارخانه',
   building_fortification: 'سنگر',
@@ -121,8 +122,8 @@ const fa: Dict = {
   err_banned: 'این حساب مسدود شده است؛ علت را از مدیر بازی بپرس.',
   err_login_locked: 'چند بار پشت‌سرهم اشتباه زدی؛ چند دقیقه صبر کن و دوباره بزن.',
   err_too_many_requests: 'درخواست‌ها خیلی زیاد شد؛ یک دقیقه صبر کن.',
-  err_db: 'ارتباط با دیتابیس برقرار نشد؛ چند لحظه بعد دوباره بزن.',
-  err_session_store_failed: 'نشست ذخیره نشد؛ دوباره وارد شو.',
+  err_db: 'ارتباط با سامانه بازی برقرار نشد؛ چند لحظه صبر کن و دوباره بزن.',
+  err_session_store_failed: 'ورودت ثبت نشد؛ دوباره وارد شو.',
   err_forbidden: 'حساب یا نقش تو اجازه این کار را ندارد؛ با حساب مناسب وارد شو یا از مدیر بپرس.',
   err_conflict: 'وضعیت جهان همین حالا عوض شد؛ صفحه را تازه کن و دوباره نگاه کن.',
   err_not_found: 'این مورد پیدا نشد؛ شاید جهان عوض شده؛ صفحه را تازه کن.',
@@ -154,9 +155,7 @@ const fa: Dict = {
   menuTitle: 'مرکز فرمان',
   openMenu: 'باز کردن منو',
   closeMenu: 'بستن منو',
-  menuNeedLogin: 'برای مدیریت کشور وارد شو یا مهمان شو.',
-  guest: 'ورود مهمان',
-  guestNamePh: 'نام نمایشی (اختیاری)',
+  menuNeedLogin: 'برای مدیریت کشور اول وارد حساب خودت شو.',
   pickFree: 'کشور آزاد',
   pickTaken: 'این کشور گرفته شده است',
   pickTakenSolution: 'یک کشور آزاد انتخاب کن یا از پیشنهادهای پایین یکی را بزن.',
@@ -172,7 +171,7 @@ const fa: Dict = {
   err_not_occupied_by_you: 'این استان را نگرفته‌ای.',
   err_already_sanctioned: 'قبلاً تحریم شده.',
   err_bad_order: 'فرمان درست نیست.',
-  err_not_supported: 'این کار ساخته نشده.',
+  err_not_supported: 'این کار هنوز در بازی فعال نیست.',
   pendingOrders: 'فرمان‌های زمان‌بندی‌شده',
   schedule: 'زمان‌بندی',
   offlineOrderQueued: 'فرمان زمان‌بندی شد.',
@@ -445,6 +444,7 @@ const en: Dict = {
   control: 'Control',
   occupied: 'Occupied',
   noUnits: 'No units here',
+  state_moving: 'Moving', state_attacking: 'Fighting', state_retreating: 'Retreating', state_idle: 'Ready',
   unitsHere: 'Units here',
   building_factory: 'Factory',
   building_fortification: 'Fort',
@@ -512,8 +512,8 @@ const en: Dict = {
   err_banned: 'This account is banned; ask a game admin for the reason.',
   err_login_locked: 'Too many failed attempts; wait a few minutes and try again.',
   err_too_many_requests: 'Too many requests; wait a minute.',
-  err_db: 'The database is unreachable; try again in a moment.',
-  err_session_store_failed: 'Could not store the session; sign in again.',
+  err_db: 'The game service is not answering; wait a moment and try again.',
+  err_session_store_failed: 'Your sign-in was not saved; please sign in again.',
   err_forbidden: 'Your account or role is not allowed to do that; sign in with the right account or ask an admin.',
   err_conflict: 'The world changed just now; refresh and take another look.',
   err_not_found: 'That item was not found; the world may have changed; refresh the page.',
@@ -545,9 +545,7 @@ const en: Dict = {
   menuTitle: 'Command Hub',
   openMenu: 'Open menu',
   closeMenu: 'Close menu',
-  menuNeedLogin: 'Sign in or enter as guest to manage a country.',
-  guest: 'Guest entry',
-  guestNamePh: 'Display name (optional)',
+  menuNeedLogin: 'Sign in to your account first to manage a country.',
   pickFree: 'Free country',
   pickTaken: 'This country is taken',
   pickTakenSolution: 'Pick a free country or choose one of the suggestions below.',
@@ -563,7 +561,7 @@ const en: Dict = {
   err_not_occupied_by_you: 'You do not hold that province.',
   err_already_sanctioned: 'Already sanctioned.',
   err_bad_order: 'Bad order.',
-  err_not_supported: 'Not built yet.',
+  err_not_supported: 'That action is not available yet.',
   pendingOrders: 'Scheduled orders',
   schedule: 'Schedule',
   offlineOrderQueued: 'Order scheduled.',
@@ -818,9 +816,8 @@ export function countryName(meta: { name: string; fa: string }, lang: Lang): str
   return lang === 'fa' ? (meta.fa || meta.name) : meta.name;
 }
 
-export function flagEmoji(iso2: string | null | undefined): string {
-  if (!iso2 || iso2.length !== 2) return '🏳️';
+export function countryBadge(iso2: string | null | undefined): string {
+  if (!iso2 || iso2.length !== 2) return '—';
   const code = iso2.toUpperCase();
-  if (!/^[A-Z]{2}$/.test(code)) return '🏳️';
-  return String.fromCodePoint(...[...code].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65));
+  return /^[A-Z]{2}$/.test(code) ? code : '—';
 }

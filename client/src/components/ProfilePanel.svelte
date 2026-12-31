@@ -30,7 +30,8 @@
     </div>
     {#if data.coalition}
       <div class="coalition-chip" data-testid="profile-coalition">
-        ⚠ {data.coalition.hegemon === view.your_country ? tr('hegemon') : tr('coalitionVs')}
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2l6 11H2L8 2z" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 6v3.4M8 11.3v.3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        {data.coalition.hegemon === view.your_country ? tr('hegemon') : tr('coalitionVs')}
       </div>
     {/if}
     <div class="mini-title">{tr('medals')}</div>
@@ -39,7 +40,7 @@
         <div class="empty-note">{tr('noMedals')}</div>
       {:else}
         {#each data.medals as m}
-          <span class="medal-chip">🏅 {tr('medal_' + m)}</span>
+          <span class="medal-chip"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8l1.8 3.5 3.9.6-2.8 2.7.7 3.9L8 10.6 4.4 12.5l.7-3.9L2.3 5.9l3.9-.6L8 1.8z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>{tr('medal_' + m)}</span>
         {/each}
       {/if}
     </div>

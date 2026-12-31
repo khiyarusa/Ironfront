@@ -1,6 +1,6 @@
-// Real-browser entry contract (mobile-first): guest entry, register, login, pick a free
-// country, reach the map, perform a simple build order over the live WebSocket, and verify
-// the socket count. Errors must be actionable, never the old vague "try again" loop.
+// Real-browser entry contract (mobile-first): real registration only, free-country pick,
+// entering the shared map, one live WebSocket order, logout/login restore, and explicit
+// proof that guest entry is gone from both the UI and the API. Errors must be actionable.
 import { chromium } from '../client/node_modules/playwright/index.mjs';
 
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:8080';
@@ -18,6 +18,7 @@ async function api(path, opts = {}) {
   return { status: r.status, data };
 }
 const tag = Math.random().toString(36).slice(2, 7);
+const meta = await (await fetch(BASE + '/world/meta.json')).json();
 const browser = await chromium.launch({ headless: true });
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
 const page = await ctx.newPage();
@@ -32,18 +33,23 @@ async function snapshot() {
   const r = await api('/api/world/snapshot', { token });
   return r.data?.view || null;
 }
-async function pickByMap(prefix, choice, meta) {
+async function guessFree(view, min = 12, max = 45) {
+  const free = view.countries.map((c, i) => ({ ...c, i })).filter((c) => c.is_ai && !c.username);
+  return free.map((c) => ({ c, m: meta.countries[c.i] })).filter((x) => x.m && x.m.provinceCount >= min && x.m.provinceCount <= max)[0]
+    || free.map((c) => ({ c, m: meta.countries[c.i] })).filter((x) => x.m)[0];
+}
+async function pickByMap(prefix, choice) {
   const capProv = choice.m.capital !== null && choice.m.capital !== undefined ? meta.provinces[choice.m.capital] : null;
   const lon = capProv ? capProv.lon : choice.m.lon;
   const lat = capProv ? capProv.lat : choice.m.lat;
   await page.evaluate(({ lon, lat }) => window.__ironfrontMap.flyTo(lon, lat, 18, 0), { lon, lat });
-  await page.waitForTimeout(260);
+  await page.waitForTimeout(300);
   const box = await page.locator('canvas').boundingBox();
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await page.waitForSelector('[data-testid=pick-sheet]', { timeout: 6000 });
   await page.click('[data-testid=pick-country-btn]');
   await page.waitForSelector('[data-testid=resources]', { timeout: 12000 });
-  await page.waitForTimeout(350);
+  await page.waitForTimeout(400);
   const own = await page.evaluate(() => window.__ironfrontMap?.view?.your_country ?? null);
   ok(`${prefix}: map tap picked ${choice.m.name} and reached the game HUD`, own === choice.c.i, `own=${own} expected=${choice.c.i}`);
   return choice.c.i;
@@ -57,32 +63,35 @@ async function pickBySearch(prefix, name) {
   await page.waitForSelector('[data-testid=pick-sheet]', { timeout: 6000 });
   await page.click('[data-testid=pick-country-btn]');
   await page.waitForSelector('[data-testid=resources]', { timeout: 12000 });
-  await page.waitForTimeout(350);
+  await page.waitForTimeout(400);
   const own = await page.evaluate(() => window.__ironfrontMap?.view?.your_country ?? null);
   ok(`${prefix}: search picked ${name} and reached the game HUD`, own !== null, `own=${own}`);
   return own;
-}
-async function guessFree(meta, view) {
-  const free = view.countries.map((c, i) => ({ ...c, i })).filter((c) => c.is_ai && !c.username);
-  return free.map((c) => ({ c, m: meta.countries[c.i] })).filter((x) => x.m && x.m.provinceCount >= 12 && x.m.provinceCount <= 45)[0]
-    || free.map((c) => ({ c, m: meta.countries[c.i] }))[0];
-}
-async function pickFreeCountry(prefix) {
-  const view = await snapshot();
-  if (!view) throw new Error('no snapshot');
-  const meta = await (await fetch(BASE + '/world/meta.json')).json();
-  const choice = await guessFree(meta, view);
-  if (!choice) throw new Error('no free country');
-  await pickBySearch(prefix, choice.m.name);
-  const own = await page.evaluate(() => window.__ironfrontMap?.view?.your_country ?? null);
-  ok(`${prefix}: picked free country ${choice.m.name} reaches map`, own === choice.c.i, `own=${own} expected=${choice.c.i}`);
-  return choice.c.i;
 }
 try {
   await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' });
   await waitMapDetail();
 
-  // 0) Live menu + prerequisite system: locked country menus explain why and route to sign-in.
+  // 0) Guest auth is completely gone from API and UI.
+  const guestRoute = await api('/api/auth/guest', { body: { name: `entry_${tag}` } });
+  ok('guest auth API endpoint is gone', guestRoute.status === 404, `status=${guestRoute.status}`);
+
+  await page.click('[data-testid=auth-open]');
+  await page.waitForSelector('.auth-modal', { timeout: 5000 });
+  const authState = await page.evaluate(() => {
+    const root = document.querySelector('.auth-modal');
+    const text = root?.textContent || '';
+    return {
+      guestControls: root?.querySelectorAll('[data-testid=auth-guest], [data-testid=auth-guest-name], .live-guest, .guest-box').length || 0,
+      guestWords: /مهمان|\bguest\b/i.test(text),
+      tabs: root?.querySelectorAll('.auth-tabs button').length || 0,
+    };
+  });
+  ok('no guest button/tab/field in the sign-in menu', authState.guestControls === 0 && !authState.guestWords && authState.tabs === 2, JSON.stringify(authState));
+  await page.click('[data-testid=auth-close]');
+  await page.waitForTimeout(200);
+
+  // 1) Live menu + prerequisite system: locked country menus explain why and route to sign-in.
   await page.click('[data-testid=menu-open]');
   await page.waitForSelector('.hub-panel', { timeout: 5000 });
   await page.waitForTimeout(350);
@@ -96,30 +105,35 @@ try {
   await page.click('[data-testid=auth-close]');
   await page.waitForTimeout(200);
 
-  // 1) Guest entry through the live menu.
+  // 2) Register a real account through the live menu, pick a free country by map tap.
+  const regName = `entry_${tag}`;
   await page.click('[data-testid=auth-open]');
   await page.waitForSelector('.auth-modal', { timeout: 5000 });
-  await page.fill('[data-testid=auth-guest-name]', `entry_${tag}`);
-  await page.click('[data-testid=auth-guest]');
+  await page.locator('.auth-tabs button').nth(1).click();
+  await page.fill('[data-testid=auth-name]', regName);
+  await page.fill('[data-testid=auth-pass]', 'secret123');
+  await page.click('[data-testid=auth-submit]');
   await page.waitForSelector('[data-testid=pick-hint]', { timeout: 10000 });
-  ok('guest entry opens country picking', await page.locator('[data-testid=pick-hint]').isVisible());
-  const pickMeta = await (await fetch(BASE + '/world/meta.json')).json();
+  ok('registration opens country picking', await page.locator('[data-testid=pick-hint]').isVisible());
   const pickView = await snapshot();
-  const guestChoice = await guessFree(pickMeta, pickView);
-  if (!guestChoice) throw new Error('no free country');
-  const guestCid = await pickByMap('guest', guestChoice, pickMeta);
+  const choice = await guessFree(pickView);
+  if (!choice) throw new Error('no free country');
+  const ownedCid = await pickByMap('register', choice);
 
-  // 2) A second guest trying the same held country gets a clear reason + solution in the UI.
+  // 3) A second real player trying the same held country gets a clear reason + solution.
   const rivalCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   const rivalPage = await rivalCtx.newPage();
   await rivalPage.goto(BASE + '/', { waitUntil: 'domcontentloaded' });
   await rivalPage.waitForFunction(() => window.__ironfrontWorld?.loaded?.detail === true, null, { timeout: 45000 });
   await rivalPage.click('[data-testid=auth-open]');
   await rivalPage.waitForSelector('.auth-modal', { timeout: 5000 });
-  await rivalPage.click('[data-testid=auth-guest]');
+  await rivalPage.locator('.auth-tabs button').nth(1).click();
+  await rivalPage.fill('[data-testid=auth-name]', `rival_${tag}`);
+  await rivalPage.fill('[data-testid=auth-pass]', 'secret123');
+  await rivalPage.click('[data-testid=auth-submit]');
   await rivalPage.waitForSelector('[data-testid=pick-hint]', { timeout: 10000 });
   await rivalPage.click('[data-testid=search-toggle]');
-  await rivalPage.fill('[data-testid=search-input]', guestChoice.m.name);
+  await rivalPage.fill('[data-testid=search-input]', choice.m.name);
   await rivalPage.waitForSelector('.search-item', { timeout: 5000 });
   await rivalPage.locator('.search-item').first().click();
   await rivalPage.waitForSelector('[data-testid=pick-sheet]', { timeout: 6000 });
@@ -128,36 +142,21 @@ try {
   ok('taken country explains real reason + next step (no vague try-again)', rivalDisabled && /گرفته شده|Taken/i.test(rivalSheetText) && (rivalSheetText.includes('کشور آزاد') || /free country/i.test(rivalSheetText)) && !/خطا\. دوباره بزن|Error\. Try again/.test(rivalSheetText), rivalSheetText.slice(0, 90).replace(/\n/g, ' '));
   await rivalCtx.close();
 
-  // 3) Guest logout releases the country immediately so the next guest can pick it.
-  await page.click('[data-testid=logout-btn]');
-  const afterLeave = await snapshot();
-  const released = afterLeave ? afterLeave.countries[guestCid] : null;
-  ok('guest logout releases country back to free/AI', !!released && released.is_ai === true && !released.username, JSON.stringify(released));
-
-  await page.click('[data-testid=auth-open]');
-  await page.waitForSelector('.auth-modal', { timeout: 5000 });
-  await page.fill('[data-testid=auth-guest-name]', `entry2_${tag}`);
-  await page.click('[data-testid=auth-guest]');
-  await page.waitForSelector('[data-testid=pick-hint]', { timeout: 10000 });
-  const repicked = await pickBySearch('guest re-pick after logout', guestChoice.m.name);
-  ok('released country can be picked by the next guest', repicked === guestCid, `own=${repicked} expected=${guestCid}`);
-
-  // 2) Simple order via the live game UI (build in own capital, WS ack + toast).
+  // 4) Simple order via the live game UI (build in own capital, WS ack + toast).
   await page.evaluate(() => {
     const map = window.__ironfrontMap;
     const view = map.view;
-    const meta = window.__ironfrontWorld.meta;
-    const cap = meta.countries[view.your_country].capital;
-    const p = meta.provinces[cap];
+    const m = window.__ironfrontWorld.meta;
+    const cap = m.countries[view.your_country].capital;
+    const p = m.provinces[cap];
     map.flyTo(p.lon, p.lat, 22, 0);
   });
-  await page.waitForTimeout(250);
+  await page.waitForTimeout(300);
   const box = await page.locator('canvas').boundingBox();
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await page.waitForSelector('[data-testid=province-card]', { timeout: 6000 });
   await page.click('[data-testid=action-build]');
   await page.waitForSelector('[data-testid=build-btn]', { timeout: 3000 });
-  const lastToast = await page.locator('[data-testid=toast]').count();
   await page.locator('[data-testid=build-btn]').first().click();
   await page.waitForSelector('[data-testid=toast]', { timeout: 5000 });
   const toastText = await page.locator('[data-testid=toast]').innerText();
@@ -166,19 +165,7 @@ try {
   ok('simple build order accepted with human toast', toastText.length > 0 && !/خطا|Error/i.test(toastText), toastText.slice(0, 60));
   await page.click('[data-testid=close-sheet]').catch(() => {});
 
-  // 3) Register a permanent account via the menu, then pick a free country.
-  await page.click('[data-testid=logout-btn]');
-  await page.click('[data-testid=auth-open]');
-  await page.waitForSelector('.auth-modal', { timeout: 5000 });
-  await page.locator('.auth-tabs button').nth(1).click();
-  const regName = `reg_${tag}`;
-  await page.fill('[data-testid=auth-name]', regName);
-  await page.fill('[data-testid=auth-pass]', 'secret123');
-  await page.click('[data-testid=auth-submit]');
-  await page.waitForSelector('[data-testid=pick-hint]', { timeout: 10000 });
-  await pickFreeCountry('register');
-
-  // 4) Log out and log back in with the permanent account; country must be restored.
+  // 5) Log out and log back in; the registered player's country must be restored.
   await page.click('[data-testid=logout-btn]');
   await page.click('[data-testid=auth-open]');
   await page.waitForSelector('.auth-modal', { timeout: 5000 });
@@ -187,9 +174,10 @@ try {
   await page.fill('[data-testid=auth-pass]', 'secret123');
   await page.click('[data-testid=auth-submit]');
   await page.waitForSelector('[data-testid=resources]', { timeout: 12000 });
-  ok('login restores owned country and map HUD', (await page.locator('[data-testid=resources]').innerText()).length > 4);
+  const restored = await page.evaluate(() => window.__ironfrontMap?.view?.your_country ?? null);
+  ok('login restores owned country and map HUD', restored === ownedCid && (await page.locator('[data-testid=resources]').innerText()).length > 4, `own=${restored} expected=${ownedCid}`);
 
-  // 5) Bad login error must be specific and actionable (not generic placeholder).
+  // 6) Bad login error must be specific and actionable (not generic placeholder).
   await page.click('[data-testid=logout-btn]');
   await page.click('[data-testid=auth-open]');
   await page.waitForSelector('.auth-modal', { timeout: 5000 });
@@ -200,32 +188,31 @@ try {
   await page.waitForSelector('[data-testid=auth-error]', { timeout: 5000 });
   const err = await page.locator('[data-testid=auth-error]').innerText();
   ok('bad login shows real cause (not vague try-again)', err.length > 8 && !/خطا\. دوباره بزن|Error\. Try again/.test(err), err);
+  await page.click('[data-testid=auth-close]');
 
-  // 6) Free Bhutan/Nepal (reported broken by player test) pick cleanly via API,
-  //    and a taken country returns the specific country_taken reason (never generic).
-  const freeSmall = [];
-  const viewNow = await snapshot();
+  // 7) Register + login + search/pick free country with API accounts, including small
+  //    countries reported broken by the player (Bhutan / Nepal / Iran when free).
+  const small = [];
+  const viewNow = (await api('/api/world/snapshot')).data?.view;
   for (const code of ['BTN', 'NPL', 'IRN']) {
-    const cid = pickMeta.countries.findIndex((c) => c.id === code);
-    if (cid >= 0 && viewNow?.countries?.[cid]?.is_ai && !viewNow.countries[cid].username) freeSmall.push({ code, cid });
+    const cid = meta.countries.findIndex((c) => c.id === code);
+    if (cid >= 0 && viewNow?.countries?.[cid]?.is_ai && !viewNow.countries[cid].username) small.push({ code, cid });
   }
-  const smallGuest = await api('/api/auth/guest', { body: { name: `small_${tag}` } });
-  ok('fresh guest for small-country pick test', smallGuest.status === 200 && !!smallGuest.data?.token);
   let pickedSmall = 0;
-  for (const item of freeSmall) {
-    const g = await api('/api/auth/guest', { body: { name: `pick_${item.code}_${tag}` } });
-    const pr = await api('/api/world/pick', { token: g.data?.token, body: { cid: item.cid } });
-    ok(`free ${item.code} picks without generic error`, pr.status === 200 && pr.data?.ok === true, JSON.stringify(pr.data));
+  for (const item of small) {
+    const uname = `pick_${item.code.toLowerCase()}_${tag}`;
+    const reg = await api('/api/auth/register', { body: { username: uname, password: 'secret123' } });
+    const login = await api('/api/auth/login', { body: { username: uname, password: 'secret123' } });
+    const pr = await api('/api/world/pick', { token: login.data?.token, body: { cid: item.cid } });
+    ok(`free ${item.code} registers, logs in and picks cleanly`, reg.status === 200 && login.status === 200 && pr.status === 200 && pr.data?.ok === true, JSON.stringify(pr.data));
     if (pr.status === 200) pickedSmall++;
-    if (g.data?.token) await api('/api/auth/logout', { token: g.data.token, body: {} });
   }
-  ok('at least one of freed/small countries (BTN/NPL/IRN) is pickable when free', pickedSmall >= 1, `free=${freeSmall.map((x) => x.code).join(',')}`);
-  const takenGuest = await api('/api/auth/guest', { body: { name: `taken_${tag}` } });
+  ok('at least one of freed/small countries (BTN/NPL/IRN) is pickable when free', pickedSmall >= 1, `free=${small.map((x) => x.code).join(',')}`);
+  const taken = await api('/api/auth/register', { body: { username: `taken_${tag}`, password: 'secret123' } });
   const heldByOther = viewNow?.countries?.findIndex((c) => !c.is_ai && c.username, 0);
-  if (takenGuest.data?.token && heldByOther !== undefined && heldByOther >= 0) {
-    const tr = await api('/api/world/pick', { token: takenGuest.data.token, body: { cid: heldByOther } });
+  if (taken.data?.token && heldByOther !== undefined && heldByOther >= 0) {
+    const tr = await api('/api/world/pick', { token: taken.data.token, body: { cid: heldByOther } });
     ok('taking an occupied country returns specific country_taken (not generic)', tr.status === 409 && tr.data?.error === 'country_taken', JSON.stringify(tr.data));
-    await api('/api/auth/logout', { token: takenGuest.data.token, body: {} });
   }
 
   const unexpected = errors.filter((e) => !/status of 401/.test(e));

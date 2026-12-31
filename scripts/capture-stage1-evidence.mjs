@@ -1,5 +1,6 @@
-// Stage 1 visual evidence: live fa/en menus, fresh map and separate admin panel on
-// mobile + desktop screenshots, plus short motion videos of the live menus.
+// Stage 1 visual evidence from the real HEAD build: live fa/en menus, fresh map
+// (world/country/province), panels, separate admin panel, on mobile + desktop,
+// plus short motion videos of the menus and the living map.
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from '../client/node_modules/playwright/index.mjs';
@@ -21,15 +22,17 @@ async function api(pathname, opts = {}) {
 }
 
 const tag = Math.random().toString(36).slice(2, 7);
-// Prepare one guest account owning a free country for map/hub shots + videos.
-const guest = await api('/api/auth/guest', { body: { name: `shot_${tag}` } });
-const token = guest.data.token;
+// Real permanent account (guest entry was removed) owning a free country.
+const reg = await api('/api/auth/register', { body: { username: `shot_${tag}`, password: 'secret123' } });
+if (reg.status !== 200 || !reg.data?.token) throw new Error('register failed for evidence account');
+const token = reg.data.token;
 const snap = await api('/api/world/snapshot', { token });
 const meta = await (await fetch(BASE + '/world/meta.json')).json();
 const free = snap.data.view.countries.map((c, i) => ({ ...c, i })).filter((c) => c.is_ai && !c.username);
 const choice = free.map((c) => ({ c, m: meta.countries[c.i] })).filter((x) => x.m && x.m.provinceCount >= 18 && x.m.provinceCount <= 40)[0]
   || free.map((c) => ({ c, m: meta.countries[c.i] }))[0];
-await api('/api/world/pick', { token, body: { cid: choice.c.i } });
+const pick = await api('/api/world/pick', { token, body: { cid: choice.c.i } });
+if (pick.status !== 200) throw new Error('pick failed for evidence account');
 const ownPid = meta.countries[choice.c.i].capital ?? meta.provinces.findIndex((p) => p.c === choice.c.i);
 const ownProv = meta.provinces[ownPid];
 
@@ -46,41 +49,66 @@ const saveShot = async (page, name) => {
 
 for (const device of devices) {
   for (const lang of langs) {
-    // ---------- auth menu screenshot (logged out) ----------
+    // ---------- auth live menu (logged out) ----------
     const authCtx = await browser.newContext({ viewport: device.viewport, isMobile: device.isMobile, hasTouch: device.isMobile, deviceScaleFactor: device.dpr });
     const authPage = await authCtx.newPage();
-    await authPage.addInitScript((l) => { try { localStorage.setItem('ironfront_shot_lang', l); } catch {} }, lang);
     await authPage.goto(BASE + '/', { waitUntil: 'domcontentloaded' });
     await authPage.waitForFunction(() => window.__ironfrontWorld?.loaded?.detail === true, null, { timeout: 45000 });
-    if (lang === 'en') { await authPage.click('[data-testid=lang-toggle]'); }
+    if (lang === 'en') await authPage.click('[data-testid=lang-toggle]');
     await authPage.click('[data-testid=auth-open]');
     await authPage.waitForSelector('.auth-modal', { timeout: 5000 });
-    await authPage.waitForTimeout(900);
+    await authPage.waitForTimeout(850);
     await saveShot(authPage, `menu-auth-${device.name}-${lang}`);
     await authCtx.close();
 
-    // ---------- map + hub screenshots (authenticated guest with free country) ----------
+    // ---------- map + panels + hub (real registered player owning a country) ----------
     const ctx = await browser.newContext({ viewport: device.viewport, isMobile: device.isMobile, hasTouch: device.isMobile, deviceScaleFactor: device.dpr });
-    await ctx.addInitScript((t) => { try { localStorage.setItem('ironfront_token_v2', t); localStorage.setItem('ironfront_tutorial_done', '1'); } catch {} }, token);
+    await ctx.addInitScript(({ t }) => { try { localStorage.setItem('ironfront_token_v2', t); localStorage.setItem('ironfront_tutorial_done', '1'); } catch {} }, { t: token });
     const page = await ctx.newPage();
     await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => window.__ironfrontWorld?.loaded?.detail === true, null, { timeout: 45000 });
+    await page.evaluate(() => document.fonts.ready);
     await page.waitForFunction(() => window.__ironfrontMap?.view?.your_country !== null, null, { timeout: 15000 }).catch(() => {});
-    if (lang === 'en') { await page.click('[data-testid=lang-toggle]'); }
-    await page.waitForTimeout(900);
-    // World view: clean, no permanent circles/triangles/dots.
-    await page.evaluate(() => window.__ironfrontMap.fitWorld(false));
-    await page.waitForTimeout(650);
+    if (lang === 'en') await page.click('[data-testid=lang-toggle]');
+    await page.waitForTimeout(500);
+    await page.evaluate(() => { const m = window.__ironfrontMap; m.setAutoReduced(false); m.fitWorld(false); });
+    await page.waitForTimeout(700);
     await saveShot(page, `map-world-${device.name}-${lang}`);
-    // Zoomed country view: real first-level provinces, faint zoom-dependent borders, labels.
-    await page.evaluate(({ lon, lat }) => window.__ironfrontMap.flyTo(lon, lat, 13.5, 0), { lon: ownProv.lon, lat: ownProv.lat });
-    await page.waitForTimeout(800);
+    await page.evaluate(({ lon, lat }) => { const m = window.__ironfrontMap; m.setAutoReduced(false); m.flyTo(lon, lat, 13.5, 0); }, { lon: ownProv.lon, lat: ownProv.lat });
+    await page.waitForTimeout(700);
     await saveShot(page, `map-country-${device.name}-${lang}`);
-    // Live command hub menu.
+    await page.evaluate(({ lon, lat }) => { const m = window.__ironfrontMap; m.setAutoReduced(false); m.flyTo(lon, lat, 32, 0); }, { lon: ownProv.lon, lat: ownProv.lat });
+    await page.waitForTimeout(700);
+    await saveShot(page, `map-province-${device.name}-${lang}`);
+    // Province sheet on own capital
+    const cbox = await page.locator('canvas').boundingBox();
+    await page.mouse.click(cbox.x + cbox.width / 2, cbox.y + cbox.height / 2);
+    await page.waitForSelector('[data-testid=province-card]', { timeout: 6000 }).catch(() => {});
+    await page.waitForTimeout(500);
+    await saveShot(page, `panel-province-${device.name}-${lang}`);
+    await page.click('[data-testid=close-sheet]').catch(() => {});
+    // Live command hub + panels
     await page.click('[data-testid=menu-open]');
     await page.waitForSelector('.hub-panel', { timeout: 5000 });
     await page.waitForTimeout(750);
     await saveShot(page, `menu-hub-${device.name}-${lang}`);
+    for (const [testid, sel, close] of [
+      ['q-diplomacy', '[data-testid=diplomacy-panel]', '[data-testid=close-diplomacy]'],
+      ['q-layers', '[data-testid=layers-panel]', null],
+    ]) {
+      await page.click('.hub-close').catch(() => {});
+      await page.waitForTimeout(160);
+      await page.click('[data-testid=menu-open]');
+      await page.waitForSelector('.hub-panel', { timeout: 5000 });
+      await page.waitForTimeout(200);
+      await page.click(`[data-testid=${testid}]`);
+      await page.waitForSelector(sel, { timeout: 5000 });
+      await page.waitForTimeout(500);
+      await saveShot(page, `panel-${testid.replace('q-', '')}-${device.name}-${lang}`);
+      if (close) await page.locator(close).click().catch(() => {});
+      else await page.evaluate(() => document.querySelector('[data-testid=layers-toggle]')?.click());
+      await page.waitForTimeout(160);
+    }
     await ctx.close();
   }
 }
@@ -113,7 +141,7 @@ for (const device of devices) {
   }
 }
 
-// ---------- short motion videos of live menus (auth + hub) ----------
+// ---------- short motion videos of live menus + living map ----------
 for (const device of devices) {
   for (const lang of langs) {
     const videoDir = path.join(OUT, `_video_${device.name}_${lang}`);
@@ -126,37 +154,52 @@ for (const device of devices) {
     await page.addInitScript(() => { try { localStorage.setItem('ironfront_tutorial_done', '1'); } catch {} });
     await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => window.__ironfrontWorld?.loaded?.detail === true, null, { timeout: 45000 });
-    if (lang === 'en') { await page.click('[data-testid=lang-toggle]'); }
+    if (lang === 'en') await page.click('[data-testid=lang-toggle]');
     // Auth live menu motion: open, tab glide, hover/focus, register tab, back, close.
     await page.click('[data-testid=auth-open]');
     await page.waitForSelector('.auth-modal', { timeout: 5000 });
-    await page.waitForTimeout(1100);
+    await page.waitForTimeout(900);
+    const authBox = await page.locator('.auth-modal').boundingBox();
+    if (authBox) await page.mouse.move(authBox.x + authBox.width * 0.72, authBox.y + authBox.height * 0.38);
     await page.hover('[data-testid=auth-tab-register]');
+    await page.waitForTimeout(260);
     await page.click('[data-testid=auth-tab-register]');
-    await page.waitForTimeout(700);
+    await page.waitForTimeout(650);
     await page.fill('[data-testid=auth-name]', 'motion');
     await page.hover('[data-testid=auth-submit]');
-    await page.waitForTimeout(700);
-    await page.click('[data-testid=auth-tab-login]');
     await page.waitForTimeout(600);
+    await page.click('[data-testid=auth-tab-login]');
+    await page.waitForTimeout(550);
     await page.click('[data-testid=auth-close]');
-    await page.waitForTimeout(500);
-    // Hub live menu motion as authenticated player.
+    await page.waitForTimeout(400);
+    // Map motion + hub motion as authenticated player.
     await page.evaluate((t) => { try { localStorage.setItem('ironfront_token_v2', t); } catch {} }, token);
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => window.__ironfrontWorld?.loaded?.detail === true, null, { timeout: 45000 });
     await page.waitForFunction(() => window.__ironfrontMap?.view?.your_country !== null, null, { timeout: 15000 }).catch(() => {});
-    if (lang === 'en') { await page.click('[data-testid=lang-toggle]'); }
-    await page.waitForTimeout(600);
+    if (lang === 'en') await page.click('[data-testid=lang-toggle]');
+    await page.waitForTimeout(500);
+    await page.evaluate(({ lon, lat }) => { const m = window.__ironfrontMap; m.setAutoReduced(false); m.flyTo(lon, lat, 16, 0); }, { lon: ownProv.lon, lat: ownProv.lat });
+    await page.waitForTimeout(700);
+    // Smooth continuous pan/zoom on the real map.
+    await page.evaluate(async () => {
+      const m = window.__ironfrontMap;
+      for (let i = 0; i < 26; i++) {
+        m.zoomBy(i % 7 === 0 ? 1.04 : i % 5 === 0 ? 1 / 1.04 : 1.0);
+        m.panBy(i % 2 === 0 ? 12 : -12, i % 3 === 0 ? 6 : -5);
+        await new Promise((r) => setTimeout(r, 70));
+      }
+    });
+    await page.waitForTimeout(350);
     await page.click('[data-testid=menu-open]');
     await page.waitForSelector('.hub-panel', { timeout: 5000 });
-    await page.waitForTimeout(900);
+    await page.waitForTimeout(800);
     const cards = page.locator('.q-card');
     const n = await cards.count();
-    for (let i = 0; i < Math.min(4, n); i++) { await cards.nth(i).hover(); await page.waitForTimeout(350); }
+    for (let i = 0; i < Math.min(4, n); i++) { await cards.nth(i).hover(); await page.waitForTimeout(320); }
     const toggles = page.locator('.t-row');
-    if (await toggles.count()) { await toggles.first().click(); await page.waitForTimeout(500); }
-    await page.waitForTimeout(800);
+    if (await toggles.count()) { await toggles.first().click(); await page.waitForTimeout(450); }
+    await page.waitForTimeout(600);
     const video = page.video();
     await ctx.close();
     const target = path.join(OUT, `menu-motion-${device.name}-${lang}.webm`);

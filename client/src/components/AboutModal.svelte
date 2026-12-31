@@ -3,7 +3,6 @@
   import type { Lang, WorldData } from '../lib/types';
   export let lang: Lang;
   export let world: WorldData | null = null;
-  export let appVersion: string;
   export let colorBlind = false;
   export let reduceMotionUI = false;
   export let onClose: () => void;
@@ -19,7 +18,7 @@
     <button class="close-btn modal-close" on:click={onClose} aria-label={tr('close')}>×</button>
     <h2>{tr('about')}</h2>
     <p>{tr('attribution')}</p>
-    <p class="small muted">{tr('creator')} · v{appVersion}</p>
+    <p class="small muted">{tr('creator')}</p>
     <div class="a11y-row">
       <button class="small-btn" class:active={colorBlind} on:click={onToggleColorBlind} data-testid="colorblind-toggle">{tr('colorBlind')}: {colorBlind ? tr('on') : tr('off')}</button>
       <button class="small-btn" class:active={reduceMotionUI} on:click={onToggleReducedMotion} data-testid="reduced-motion-toggle">{tr('reducedMotion')}: {reduceMotionUI ? tr('on') : tr('off')}</button>

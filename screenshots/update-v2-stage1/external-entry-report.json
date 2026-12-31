@@ -1,0 +1,184 @@
+{
+  "url": "https://bdlwc-142-0-206-116.free.pinggy.net",
+  "at": "2026-12-31T19:15:44.580Z",
+  "total": 35,
+  "passed": 35,
+  "failed": 0,
+  "results": [
+    {
+      "name": "public tunnel reaches healthy v2 server over HTTPS",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "guest auth endpoint is removed over the public URL",
+      "ok": true,
+      "detail": "status=404"
+    },
+    {
+      "name": "mobile-fa: no guest entry in auth UI or API",
+      "ok": true,
+      "detail": "{\"controls\":0,\"text\":false}"
+    },
+    {
+      "name": "mobile-fa: real registration works externally",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile-fa: picked free Indonesia and entered shared map",
+      "ok": true,
+      "detail": "own=0 expected=0"
+    },
+    {
+      "name": "mobile-fa: live WebSocket order accepted through public WSS",
+      "ok": true,
+      "detail": "فرمان رفت."
+    },
+    {
+      "name": "mobile-fa: shared server reports live socket",
+      "ok": true,
+      "detail": "ws=1"
+    },
+    {
+      "name": "mobile-fa: login restores permanent country externally",
+      "ok": true,
+      "detail": "own=0 expected=0"
+    },
+    {
+      "name": "mobile-fa: visible player text is clean externally",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile-fa: no browser errors on external flow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile-en: no guest entry in auth UI or API",
+      "ok": true,
+      "detail": "{\"controls\":0,\"text\":false}"
+    },
+    {
+      "name": "mobile-en: real registration works externally",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile-en: picked free Malaysia and entered shared map",
+      "ok": true,
+      "detail": "own=1 expected=1"
+    },
+    {
+      "name": "mobile-en: live WebSocket order accepted through public WSS",
+      "ok": true,
+      "detail": "Order sent."
+    },
+    {
+      "name": "mobile-en: shared server reports live socket",
+      "ok": true,
+      "detail": "ws=1"
+    },
+    {
+      "name": "mobile-en: login restores permanent country externally",
+      "ok": true,
+      "detail": "own=1 expected=1"
+    },
+    {
+      "name": "mobile-en: visible player text is clean externally",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile-en: no browser errors on external flow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop-fa: no guest entry in auth UI or API",
+      "ok": true,
+      "detail": "{\"controls\":0,\"text\":false}"
+    },
+    {
+      "name": "desktop-fa: real registration works externally",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop-fa: picked free Chile and entered shared map",
+      "ok": true,
+      "detail": "own=2 expected=2"
+    },
+    {
+      "name": "desktop-fa: live WebSocket order accepted through public WSS",
+      "ok": true,
+      "detail": "فرمان رفت."
+    },
+    {
+      "name": "desktop-fa: shared server reports live socket",
+      "ok": true,
+      "detail": "ws=1"
+    },
+    {
+      "name": "desktop-fa: login restores permanent country externally",
+      "ok": true,
+      "detail": "own=2 expected=2"
+    },
+    {
+      "name": "desktop-fa: visible player text is clean externally",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop-fa: no browser errors on external flow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop-en: no guest entry in auth UI or API",
+      "ok": true,
+      "detail": "{\"controls\":0,\"text\":false}"
+    },
+    {
+      "name": "desktop-en: real registration works externally",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop-en: picked free Peru and entered shared map",
+      "ok": true,
+      "detail": "own=4 expected=4"
+    },
+    {
+      "name": "desktop-en: live WebSocket order accepted through public WSS",
+      "ok": true,
+      "detail": "Order sent."
+    },
+    {
+      "name": "desktop-en: shared server reports live socket",
+      "ok": true,
+      "detail": "ws=1"
+    },
+    {
+      "name": "desktop-en: login restores permanent country externally",
+      "ok": true,
+      "detail": "own=4 expected=4"
+    },
+    {
+      "name": "desktop-en: visible player text is clean externally",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop-en: no browser errors on external flow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "admin panel reachable over public HTTPS tunnel",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}

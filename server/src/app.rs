@@ -89,7 +89,10 @@ impl AppState {
 
     pub fn get_user(&self, headers: &HeaderMap, token_q: Option<&str>) -> Option<User> {
         let token = Self::bearer(headers, token_q)?;
-        self.db.get_session(&token).ok().flatten()
+        let user = self.db.get_session(&token).ok().flatten()?;
+        // Guest-only accounts were removed; legacy guest sessions are no longer valid.
+        if user.guest { return None; }
+        Some(user)
     }
 
     pub fn allow_auth(&self, headers: &HeaderMap) -> bool {
@@ -176,47 +179,9 @@ pub fn country_of_user(st: &crate::model::GameState, user: &User) -> Option<crat
     st.countries.iter().find(|c| c.user_id.as_deref() == Some(user.id.as_str())).map(|c| c.cid)
 }
 
-/// Release a country owned by a user (guest logout, orphan cleanup). Persists the world
-/// immediately so the shared map frees the country for the next player.
-pub fn release_owned_country(state: &AppState, user_id: &str, username: &str, reason: &str) -> bool {
-    let mut g = state.game.lock().unwrap();
-    let Some(cid) = g.state.countries.iter().position(|c| c.user_id.as_deref() == Some(user_id)) else {
-        return false;
-    };
-    {
-        let c = &mut g.state.countries[cid];
-        c.user_id = None;
-        c.username = None;
-        c.is_ai = true;
-        c.ai_personality = "opportunist".to_string();
-    }
-    g.state.record_system_mutation(cid as crate::model::Cid, json!({"type": "_release", "reason": reason}));
-    let name_fa = state.world.meta.countries.get(cid).map(|c| c.fa.clone()).unwrap_or_else(|| format!("#{cid}"));
-    let name_en = state.world.meta.countries.get(cid).map(|c| c.name.clone()).unwrap_or_else(|| format!("#{cid}"));
-    match reason {
-        "guest_logout" => g.state.push_event(
-            "guest_left",
-            &format!("{username} از بازی خارج شد؛ کشور {name_fa} آزاد شد."),
-            &format!("{username} left; {name_en} is free again."),
-            None, Some(cid as u16), 1,
-        ),
-        _ => g.state.push_event(
-            "guest_released",
-            &format!("کشور {name_fa} از مهمان رهاشده آزاد شد."),
-            &format!("{name_en} released from an inactive guest."),
-            None, Some(cid as u16), 1,
-        ),
-    }
-    g.last_persist = Instant::now();
-    let snap = g.state.clone();
-    let tick = snap.tick;
-    drop(g);
-    let _ = state.db.persist_world(&snap, tick, None);
-    true
-}
-
-/// Guests are temporary: if their session is gone (logout or server-side cleanup) their
-/// country goes back to AI. Permanent accounts keep their country across logins/restarts.
+/// Release any country still attached to a legacy guest-only account. Guest login was
+/// removed, so those countries return to AI on startup (written to the replay log for
+/// deterministic catch-up, with player-facing neutral wording).
 fn reconcile_guest_countries(state: &AppState) {
     let owned: Vec<(crate::model::Cid, String)> = {
         let g = state.game.lock().unwrap();
@@ -224,26 +189,13 @@ fn reconcile_guest_countries(state: &AppState) {
     };
     let mut released = 0usize;
     for (cid, uid) in owned {
-        let should_release = match state.db.user_is_guest(&uid) {
-            Some(true) => !state.db.user_has_active_session(&uid),
-            None => true,
-            Some(false) => false,
-        };
-        if should_release {
-            let username = format!("guest:{uid}");
-            let mut g = state.game.lock().unwrap();
-            if let Some(c) = g.state.countries.get_mut(cid as usize) {
-                if c.user_id.as_deref() == Some(uid.as_str()) {
-                    c.user_id = None; c.username = None; c.is_ai = true; c.ai_personality = "opportunist".into();
-                    g.state.record_system_mutation(cid, json!({"type": "_release", "reason": "guest_reconcile"}));
-                    g.state.push_event(
-                        "guest_released",
-                        "کشور یک مهمان رهاشده آزاد شد.",
-                        "An inactive guest's country was released.",
-                        None, Some(cid), 1,
-                    );
-                    released += 1;
-                }
+        if state.db.user_is_guest(&uid) != Some(true) { continue; }
+        let mut g = state.game.lock().unwrap();
+        if let Some(c) = g.state.countries.get_mut(cid as usize) {
+            if c.user_id.as_deref() == Some(uid.as_str()) {
+                c.user_id = None; c.username = None; c.is_ai = true; c.ai_personality = "opportunist".into();
+                g.state.record_system_mutation(cid, json!({"type": "_release", "reason": "legacy_guest"}));
+                released += 1;
             }
         }
     }
@@ -255,7 +207,7 @@ fn reconcile_guest_countries(state: &AppState) {
         };
         let tick = snap.tick;
         let _ = state.db.persist_world(&snap, tick, None);
-        eprintln!("reconcile: released {released} guest countries");
+        eprintln!("reconcile: released {released} legacy guest countries");
     }
 }
 
@@ -368,7 +320,6 @@ pub async fn run() {
     let backup_state = state.clone();
     tokio::spawn(async move { backup_loop(backup_state).await; });
     reconcile_guest_countries(&state);
-    sweep_stale_guests(&state);
 
     let dist = resolve_client_dist();
     let static_dir = resolve_client_static();
@@ -394,7 +345,6 @@ pub async fn run() {
         .route("/api/world/tiles/:layer", get(crate::world_api::world_tiles))
         .route("/api/auth/register", post(auth_api::register))
         .route("/api/auth/login", post(auth_api::login))
-        .route("/api/auth/guest", post(auth_api::guest))
         .route("/api/auth/logout", post(auth_api::logout))
         .route("/api/me", get(auth_api::me))
         .route("/api/admin/overview", get(admin_api::legacy_overview))
@@ -438,40 +388,6 @@ pub async fn run() {
     axum::serve(listener, app).await.expect("serve");
 }
 
-fn sweep_stale_guests(state: &AppState) {
-    let hours = std::env::var("IRONFRONT_GUEST_RELEASE_HOURS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(72);
-    if hours == 0 { return; }
-    let ids = state.db.stale_guest_countries(hours * 3600);
-    if ids.is_empty() { return; }
-    let mut g = state.game.lock().unwrap();
-    let mut released = 0;
-    for cid in ids {
-        if let Some(c) = g.state.countries.get_mut(cid as usize) {
-            if c.user_id.is_some() && !c.is_ai {
-                c.user_id = None;
-                c.username = None;
-                c.is_ai = true;
-                c.ai_personality = "opportunist".to_string();
-                g.state.record_system_mutation(cid as crate::model::Cid, json!({"type": "_release", "reason": "guest_stale"}));
-                released += 1;
-            }
-        }
-    }
-    if released > 0 {
-        g.state.push_event(
-            "guest_released",
-            &format!("{released} کشور مهمان‌های غایب به حالت هوش مصنوعی برگشت."),
-            &format!("{released} abandoned guest countries returned to AI."),
-            None, None, 1,
-        );
-        g.last_persist = Instant::now();
-        let snap = g.state.clone();
-        let tick = snap.tick;
-        drop(g);
-        let _ = state.db.persist_world(&snap, tick, None);
-    }
-}
-
 async fn backup_loop(state: Arc<AppState>) {
     let interval_secs = std::env::var("IRONFRONT_BACKUP_INTERVAL_SECS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(86400).max(300);
     let initial_delay = std::env::var("IRONFRONT_BACKUP_FIRST_SECS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(120);
@@ -498,7 +414,6 @@ async fn tick_loop(state: Arc<AppState>) {
     loop {
         interval.tick().await;
         let tick_start = Instant::now();
-        let mut do_sweep = false;
         let (snap, ticked, tick_ms_now) = {
             let mut g = state.game.lock().unwrap();
             if g.last_tick.elapsed() < Duration::from_millis(g.tick_ms) {
@@ -507,14 +422,12 @@ async fn tick_loop(state: Arc<AppState>) {
             g.last_tick = Instant::now();
             if g.state.finished { continue; }
             g.state.tick(&state.world);
-            do_sweep = g.state.tick % 750 == 0;
             let ms = tick_start.elapsed().as_secs_f64() * 1000.0;
             let due = g.last_persist.elapsed() > Duration::from_secs(12);
             if due { g.last_persist = Instant::now(); }
             (if due { Some(g.state.clone()) } else { None }, true, ms)
         };
         if ticked {
-            if do_sweep { sweep_stale_guests(&state); }
             let mut m = state.metrics.lock().unwrap();
             m.tick_ms_ema = if m.tick_ms_ema == 0.0 { tick_ms_now } else { m.tick_ms_ema * 0.9 + tick_ms_now * 0.1 };
             m.last_tick_at = now_secs();
@@ -599,7 +512,7 @@ async fn health(State(state): State<Arc<AppState>>) -> Json<Value> {
         "memory_mb": (mem * 10.0).round() / 10.0,
         "finished": finished,
         "maintenance": maint,
-        "version": "2.0.0-stage1",
+        "version": "2.0.0",
         "time": now_secs(),
     }))
 }
