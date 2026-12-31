@@ -5,7 +5,7 @@
   import { t, fmtNum, countryName, flagEmoji, errorText } from './lib/i18n';
   import {
     getToken, setToken, apiMe, apiRegister, apiLogin, apiPickCountry,
-    GameSocket, applyDelta, searchWorld, apiProfile, type SearchEntry,
+    GameSocket, applyDelta, searchWorld, apiProfile, apiReplay, type SearchEntry,
   } from './lib/api';
   import type { Lang, WorldData, PlayerView, User, Order, UnitView } from './lib/types';
 
@@ -52,6 +52,9 @@
   let chatChannel: 'world' | 'alliance' = 'world';
   let soundOn = false;
   let showProfile = false;
+  let showReplay = false;
+  let replayData: any = null;
+  let replayLoading = false;
   let profileData: any = null;
   let profileLoading = false;
   let showTutorial = false;
@@ -418,6 +421,18 @@
     showTutorial = false;
     try { localStorage.setItem('ironfront_tutorial_done', '1'); } catch { /* ignore */ }
   }
+  async function openReplay() {
+    showReplay = !showReplay;
+    if (!showReplay) return;
+    replayLoading = true;
+    try { replayData = await apiReplay(false); } catch { replayData = null; }
+    replayLoading = false;
+  }
+  async function verifyReplay() {
+    replayLoading = true;
+    try { replayData = await apiReplay(true); } catch { replayData = null; }
+    replayLoading = false;
+  }
   async function openProfile() {
     showProfile = !showProfile;
     if (!showProfile) return;
@@ -711,6 +726,11 @@
       {#if updateReady}
         <button class="update-btn" on:click={applyUpdate} data-testid="update-app">{tr('updateApp')}</button>
       {/if}
+      {#if view}
+        <button class="icon-btn" class:active={showReplay} on:click={openReplay} aria-label={tr('replay')} data-testid="replay-toggle">
+          <svg viewBox="0 0 20 20"><path d="M4 10a6 6 0 106-6H6M6 2L4 4l2 2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 7.5l4 2.5-4 2.5z" fill="currentColor"/></svg>
+        </button>
+      {/if}
       {#if view && view.your_country !== null}
         <button class="icon-btn" class:active={showProfile} on:click={openProfile} aria-label={tr('profile')} data-testid="profile-toggle">
           <svg viewBox="0 0 20 20"><circle cx="10" cy="7" r="3.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4 17c.6-3.4 3-5 6-5s5.4 1.6 6 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
@@ -796,6 +816,37 @@
         <button class="primary small-btn" on:click={nextTutorial} data-testid="tutorial-next">{tutorialStep >= 3 ? tr('close') : tr('tutorialNext')}</button>
         <button class="small-btn" on:click={skipTutorial} data-testid="tutorial-skip">{tr('tutorialSkip')}</button>
       </div>
+    </div>
+  {/if}
+
+  {#if showReplay && view}
+    <div class="replay-panel" data-testid="replay-panel">
+      <div class="plans-panel-head">
+        <span class="mini-title">{tr('replay')}</span>
+        <button class="x-btn" on:click={() => (showReplay = false)} aria-label={tr('close')}>×</button>
+      </div>
+      {#if replayLoading}
+        <div class="empty-note">{tr('loadingWorld')}</div>
+      {:else if replayData}
+        <div class="replay-summary">
+          <span>{tr('tick')} <b>{fmtNum(replayData.tick, lang)}</b></span>
+          <span>{tr('replayOrders')} <b>{fmtNum(replayData.orders_count, lang)}</b></span>
+        </div>
+        {#if replayData.matches_current !== undefined}
+          <div class="replay-status" class:ok={replayData.matches_current} data-testid="replay-status">
+            {replayData.matches_current ? tr('replayMatch') : tr('replayMismatch')}
+          </div>
+        {/if}
+        <button class="small-btn" on:click={verifyReplay} data-testid="replay-verify">{tr('verifyReplay')}</button>
+        <div class="mini-title">{tr('replayEvents')}</div>
+        <div class="replay-list" data-testid="replay-list">
+          {#each (replayData.events || []).slice(-12).reverse() as ev}
+            <div class="mini-row"><span>{eventText(ev)}</span><b>{fmtNum(ev.tick, lang)}</b></div>
+          {/each}
+        </div>
+      {:else}
+        <div class="empty-note">{tr('none')}</div>
+      {/if}
     </div>
   {/if}
 

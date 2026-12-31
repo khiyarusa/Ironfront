@@ -52,6 +52,9 @@ export async function apiSnapshot(): Promise<{ view: PlayerView }> {
 export async function apiProfile(): Promise<any> {
   return request('/api/world/profile', { auth: true });
 }
+export async function apiReplay(verify = false): Promise<any> {
+  return request(`/api/world/replay${verify ? '?verify=1' : ''}`, { auth: false });
+}
 
 export function applyDelta(view: PlayerView, delta: StateDelta): PlayerView {
   const next: PlayerView = view;

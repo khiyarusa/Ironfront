@@ -21,6 +21,9 @@ jobs:
       - name: Verify full-world dataset
         run: node scripts/check_world_data.mjs
 
+      - name: Verify fa/en locale completeness
+        run: node scripts/check_i18n.mjs
+
       - name: Rust tests (unit + property-based)
         run: cargo test --manifest-path server/Cargo.toml --release
 
@@ -40,7 +43,7 @@ jobs:
 
       - name: Start authoritative server
         run: |
-          IRONFRONT_DB=/tmp/ironfront-ci.db PORT=8080 nohup server/target/release/ironfront-server > /tmp/ironfront-ci-server.log 2>&1 &
+          IRONFRONT_DB=/tmp/ironfront-ci.db PORT=8080 IRONFRONT_ADMIN_TOKEN=ci-admin-token nohup server/target/release/ironfront-server > /tmp/ironfront-ci-server.log 2>&1 &
           for i in $(seq 1 30); do
             if curl -sf http://127.0.0.1:8080/api/health >/dev/null; then exit 0; fi
             sleep 1
