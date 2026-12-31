@@ -390,6 +390,8 @@ async fn world_profile(State(state): State<Arc<AppState>>, headers: HeaderMap) -
         "refugees": (c.refugees * 10.0).round() / 10.0,
         "season_history": g.state.season_history,
         "coalition": coalition,
+        "nukes": c.nukes,
+        "intel_reports": g.state.intel_reports.iter().filter(|r| r.owner == cid).rev().take(20).cloned().collect::<Vec<_>>(),
     })))
 }
 

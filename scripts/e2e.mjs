@@ -623,6 +623,48 @@ await page.click('[data-testid=layers-toggle]');
   await page.click('[data-testid=profile-toggle]');
 }
 
+// ---- Stage 12: deep treaties, espionage/intel, nuclear late game ----
+{
+  const s12 = (await api('/api/world/snapshot', { token: gA.data.token })).data.view;
+  ok('nuclear/war-damage/intel fields on wire', s12.countries.every((c) => typeof c.nukes === 'number') && s12.provinces.every((p) => typeof p.demilitarized === 'boolean' && typeof p.devastated === 'boolean') && Array.isArray(s12.intel_reports));
+  const usa12 = meta.countries.findIndex((c) => c.id === 'USA');
+  const ws12 = await page.evaluate(async ({ token, usa }) => {
+    return await new Promise((resolve) => {
+      const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?token=${token}`);
+      let started = false; const acks = [];
+      const finish = (reason) => { try { ws.close(); } catch {} resolve({ reason, acks }); };
+      const timer = setTimeout(() => finish('timeout'), 10000);
+      ws.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'hello' && !started) {
+          started = true;
+          ws.send(JSON.stringify({ type: 'order', order: { type: 'spy', target_country: usa, mission: 'recon' } }));
+        } else if (msg.type === 'ack') {
+          acks.push({ ok: msg.ok, error: msg.error || null, result: msg.result || null });
+          clearTimeout(timer); setTimeout(() => finish('done'), 150);
+        }
+      };
+      ws.onerror = () => finish('ws_error');
+    });
+  }, { token: gA.data.token, usa: usa12 });
+  ok('WS spy recon accepted', ws12.acks.length === 1 && ws12.acks[0].ok && ws12.acks[0].result === 'spy:recon', JSON.stringify(ws12).slice(0, 180));
+  const after12 = (await api('/api/world/snapshot', { token: gA.data.token })).data.view;
+  const iran12 = meta.countries.findIndex((c) => c.id === 'IRN');
+  ok('intel report appears for owner only', after12.intel_reports.some((r) => r.owner === iran12 && r.target === usa12 && r.mission === 'recon'));
+  const other12 = (await api('/api/world/snapshot', { token: gB.data.token })).data.view;
+  ok('other player cannot read intel reports', other12.intel_reports.every((r) => r.owner !== iran12));
+  const prof12 = await api('/api/world/profile', { token: gA.data.token });
+  ok('profile API includes intel reports + nukes', prof12.status === 200 && Array.isArray(prof12.data.intel_reports) && prof12.data.intel_reports.length >= 1 && typeof prof12.data.nukes === 'number');
+  await page.click('[data-testid=profile-toggle]');
+  await page.waitForSelector('[data-testid=intel-list]', { timeout: 5000 });
+  ok('profile panel shows intel reports', (await page.locator('[data-testid=intel-list]').count()) === 1);
+  await page.click('[data-testid=profile-toggle]');
+  await page.click('[data-testid=tech-toggle]');
+  await page.waitForSelector('[data-testid=tech-panel]', { timeout: 4000 });
+  ok('tech panel exposes nuclear controls', (await page.locator('[data-testid=nuclear-develop]').count()) === 1 && (await page.locator('[data-testid=nuclear-launch]').count()) === 1);
+  await page.click('[data-testid=tech-toggle]');
+}
+
 ok('no page errors', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));
 
 await browser.close();

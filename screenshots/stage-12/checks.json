@@ -1,0 +1,74 @@
+{
+  "iran": 92,
+  "iraq": 89,
+  "baghdad": 4268,
+  "target": {
+    "name": "Baghdad",
+    "owner": 89,
+    "controller": 89,
+    "devastated": true,
+    "industry": 0,
+    "defense": 0,
+    "supply": 0
+  },
+  "nukes": {
+    "before": 0,
+    "after": 0
+  },
+  "sanctions": 250,
+  "intel": [
+    {
+      "mission": "recon",
+      "target": 154,
+      "text": "Report on United States of America: 51 provinces, 10 units."
+    },
+    {
+      "mission": "sabotage",
+      "target": 89,
+      "text": "Sabotage in Duhok"
+    }
+  ],
+  "strikes": [
+    {
+      "kind": "sabotage",
+      "pid": 380,
+      "damage": 12
+    },
+    {
+      "kind": "nuclear",
+      "pid": 4268,
+      "damage": 999
+    }
+  ],
+  "noTurnState": true,
+  "profile": {
+    "nukes": 0,
+    "intel_reports": 2,
+    "medals": []
+  },
+  "seen-desktop-fa": {
+    "devastated": true,
+    "nuclear": true,
+    "intelRows": 2,
+    "profile": true
+  },
+  "seen-desktop-en": {
+    "devastated": true,
+    "nuclear": true,
+    "intelRows": 2,
+    "profile": true
+  },
+  "seen-mobile-fa": {
+    "devastated": true,
+    "nuclear": true,
+    "intelRows": 0,
+    "profile": false
+  },
+  "seen-mobile-en": {
+    "devastated": true,
+    "nuclear": true,
+    "intelRows": 0,
+    "profile": false
+  },
+  "errors": []
+}
