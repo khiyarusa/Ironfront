@@ -1,0 +1,47 @@
+{
+  "iran": 92,
+  "target": 287,
+  "targetName": "Sharur",
+  "captured": true,
+  "veteranUnits": [
+    {
+      "id": 582,
+      "kind": "armor",
+      "xp": 12,
+      "general": "General 1"
+    }
+  ],
+  "armyGeneral": "General 1",
+  "warEconomy": true,
+  "prices": {
+    "oil": 62.53,
+    "food": 24.14,
+    "goods": 35.73
+  },
+  "noTurnState": true,
+  "seen-desktop-fa": {
+    "xpVeterans": 1,
+    "warEconomy": true,
+    "techPanel": true,
+    "chip": " زرهی ۱۰۰% · تدارکات ۱۰۰% · ●· ⭐ ۱۲ کارکشته· General 1 "
+  },
+  "seen-desktop-en": {
+    "xpVeterans": 1,
+    "warEconomy": true,
+    "techPanel": true,
+    "chip": " Armor 100% · Supply 100% · ●· ⭐ 12 Veteran· General 1 "
+  },
+  "seen-mobile-fa": {
+    "xpVeterans": 1,
+    "warEconomy": true,
+    "techPanel": false,
+    "chip": " زرهی ۱۰۰% · تدارکات ۱۰۰% · ●· ⭐ ۱۲ کارکشته· General 1 "
+  },
+  "seen-mobile-en": {
+    "xpVeterans": 1,
+    "warEconomy": true,
+    "techPanel": false,
+    "chip": " Armor 100% · Supply 100% · ●· ⭐ 12 Veteran· General 1 "
+  },
+  "errors": []
+}

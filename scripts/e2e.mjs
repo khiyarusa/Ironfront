@@ -665,6 +665,47 @@ await page.click('[data-testid=layers-toggle]');
   await page.click('[data-testid=tech-toggle]');
 }
 
+// ---- Stage 13: climate, deep market/war economy, generals + veterancy ----
+{
+  const s13 = (await api('/api/world/snapshot', { token: gA.data.token })).data.view;
+  const iran13 = meta.countries.findIndex((c) => c.id === 'IRN');
+  ok('market prices + war economy + veterancy fields on wire', typeof s13.food_price === 'number' && typeof s13.goods_price === 'number' && typeof s13.countries[iran13].war_economy === 'boolean' && s13.units.every((u) => typeof u.xp === 'number' && typeof u.general === 'string'));
+  const army13 = s13.armies.find((a) => a.owner === iran13);
+  const ws13 = await page.evaluate(async ({ token, armyId }) => {
+    return await new Promise((resolve) => {
+      const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?token=${token}`);
+      const orders = [
+        { type: 'set_war_economy', enabled: true },
+        { type: 'assign_general', army_id: armyId, name: 'Gen E2E' },
+        { type: 'assign_general', army_id: armyId, name: '' },
+      ];
+      let started = false, idx = 0; const acks = [];
+      const finish = (reason) => { try { ws.close(); } catch {} resolve({ reason, acks }); };
+      const timer = setTimeout(() => finish('timeout'), 10000);
+      const sendNext = () => { if (idx < orders.length) ws.send(JSON.stringify({ type: 'order', order: orders[idx++] })); else { clearTimeout(timer); setTimeout(() => finish('done'), 150); } };
+      ws.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'hello' && !started) { started = true; sendNext(); }
+        else if (msg.type === 'ack') { acks.push({ ok: msg.ok, error: msg.error || null, result: msg.result || null }); sendNext(); }
+      };
+      ws.onerror = () => finish('ws_error');
+    });
+  }, { token: gA.data.token, armyId: army13.id });
+  ok('WS war economy toggles', ws13.acks.length === 3 && ws13.acks[0].ok);
+  ok('WS assigns general and rejects bad name', ws13.acks.length === 3 && ws13.acks[1].ok && ws13.acks[2].ok === false && ws13.acks[2].error === 'invalid_general');
+  const after13 = (await api('/api/world/snapshot', { token: gA.data.token })).data.view;
+  ok('war economy state on country', after13.countries[iran13].war_economy === true);
+  ok('general on army/units', after13.armies.some((a) => a.owner === iran13 && a.general === 'Gen E2E') && after13.units.some((u) => u.owner === iran13 && u.general === 'Gen E2E'));
+  await page.click('[data-testid=tech-toggle]');
+  await page.waitForSelector('[data-testid=tech-panel]', { timeout: 4000 });
+  ok('tech panel shows market prices + war economy button', (await page.locator('[data-testid=tech-panel] .market-row').count()) === 1 && (await page.locator('[data-testid=war-economy-btn]').count()) === 1);
+  await page.click('[data-testid=tech-toggle]');
+  await page.click('[data-testid=plans-toggle]');
+  await page.waitForSelector('[data-testid=plans-panel]', { timeout: 4000 });
+  ok('plans panel has assign general control', (await page.locator('[data-testid=assign-general]').count()) === 1);
+  await page.click('[data-testid=plans-toggle]');
+}
+
 ok('no page errors', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));
 
 await browser.close();
