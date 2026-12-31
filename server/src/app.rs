@@ -289,6 +289,7 @@ pub async fn run() {
     let dist = resolve_client_dist();
     let static_dir = resolve_client_static();
     let index = dist.join("index.html");
+    let admin_page = dist.join("admin.html");
     let static_service = ServeDir::new(&dist).fallback(ServeFile::new(&index));
     let world_service = ServeDir::new(&world_dir);
     let font_service = ServeDir::new(static_dir.join("fonts"));
@@ -335,6 +336,8 @@ pub async fn run() {
         .nest_service("/icons", icon_service)
         .route_service("/manifest.webmanifest", manifest_file)
         .route_service("/sw.js", sw_file)
+        .route_service("/admin", ServeFile::new(admin_page.clone()))
+        .route_service("/admin/", ServeFile::new(admin_page))
         .fallback_service(static_service)
         .layer(CompressionLayer::new())
         .layer(middleware::from_fn(security_headers))

@@ -922,7 +922,7 @@ await page.click('[data-testid=layers-toggle]');
   ok('unsigned honesty documented', /not code-signed/i.test(unsigned) && /sha256/i.test(unsigned));
   await page.click('.about-btn');
   await page.waitForSelector('.about-stats', { timeout: 3000 });
-  ok('about modal shows v1.0.0', (await page.locator('.modal').innerText()).includes('v1.0.0'));
+  ok('about modal shows v2 stage1', (await page.locator('.modal').innerText()).includes('v2.0.0-stage1'));
   await page.locator('.modal-close').click();
 }
 

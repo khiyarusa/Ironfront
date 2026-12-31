@@ -78,7 +78,8 @@ function startServer(cfg, port, logfile) {
       IRONFRONT_ADMIN_PASSWORD: ADMIN_PASS,
       IRONFRONT_BACKUP_DIR: path.join(WORK, 'backups'),
       IRONFRONT_TICK_MS: '120',
-      IRONFRONT_BACKUP_FIRST_SECS: '3600',
+      IRONFRONT_BACKUP_FIRST_SECS: '1',
+      IRONFRONT_BACKUP_INTERVAL_SECS: '300',
       IRONFRONT_GUEST_RELEASE_HOURS: '0',
     },
     stdio: ['ignore', out, out],
@@ -111,6 +112,7 @@ const results = {};
 let child = null;
 try {
   fs.mkdirSync(WORK, { recursive: true });
+  fs.rmSync(path.join(WORK, 'backups'), { recursive: true, force: true });
   const fixture = path.join(WORK, 'v1-fixture.db');
   const dumpFile = path.join(WORK, 'transfer-dump.sql');
   const base = `http://127.0.0.1:${PORT}`;
@@ -131,6 +133,18 @@ try {
   child = startServer(src, PORT, path.join(WORK, 'server-a.log'));
   const health1 = await waitHealth(base);
   assert(health1.engine === 'mysql', 'mysql engine in health');
+  // Automatic scheduled backup (1s initial delay in this test profile).
+  let autoBackupFile = null;
+  for (let i = 0; i < 30 && !autoBackupFile; i++) {
+    await new Promise((r) => setTimeout(r, 200));
+    const dir = path.join(WORK, 'backups');
+    if (fs.existsSync(dir)) {
+      const f = fs.readdirSync(dir).find((n) => /^ironfront-\d+\.sql$/.test(n));
+      if (f) autoBackupFile = path.join(dir, f);
+    }
+  }
+  assert(autoBackupFile && fs.statSync(autoBackupFile).size > 1000, 'automatic backup loop creates sql dump');
+  results.automatic_backup = { file: path.basename(autoBackupFile), bytes: fs.statSync(autoBackupFile).size };
   // Migrated v1 session must still authenticate.
   const migratedMe = await api(base, '/api/me', { token: 'fixture_session_token_000000000000000000000000000000000000' });
   assert(migratedMe.status === 200 && migratedMe.data.user.username === 'sara', 'migrated v1 session works');

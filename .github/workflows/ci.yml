@@ -89,6 +89,12 @@ jobs:
       - name: Stage 1 admin panel + menus contracts
         run: node scripts/stage1-check.mjs
 
+      - name: Stage 1 admin panel desktop/mobile fa/en browser checks
+        run: node scripts/admin-ui-check.mjs
+
+      - name: Stage 1 real-browser entry flow (guest, register, login, pick, WS)
+        run: node scripts/entry-flow.mjs
+
       - name: Weak-phone performance gate
         env:
           PERF_OUT: /tmp/perf-report.json

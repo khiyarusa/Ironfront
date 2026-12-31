@@ -38,6 +38,9 @@ export async function apiRegister(username: string, password: string): Promise<{
 export async function apiLogin(username: string, password: string): Promise<{ token: string; user: User }> {
   return request('/api/auth/login', { body: { username, password }, auth: false });
 }
+export async function apiGuest(name?: string): Promise<{ token: string; user: User }> {
+  return request('/api/auth/guest', { body: name ? { name } : {}, auth: false });
+}
 export async function apiMe(): Promise<User> {
   const r = await request<{ user: User }>('/api/me');
   return r.user;

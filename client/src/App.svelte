@@ -4,10 +4,18 @@
   import { loadWorldBase, loadWorldDetail } from './lib/world';
   import { t, fmtNum, countryName, flagEmoji, errorText } from './lib/i18n';
   import {
-    getToken, setToken, apiMe, apiRegister, apiLogin, apiPickCountry,
+    getToken, setToken, apiMe, apiRegister, apiLogin, apiGuest, apiPickCountry,
     GameSocket, applyDelta, searchWorld, apiProfile, apiReplay, type SearchEntry,
   } from './lib/api';
   import type { Lang, WorldData, PlayerView, User, Order, UnitView } from './lib/types';
+  import AuthMenu from './components/AuthMenu.svelte';
+  import LiveMenu from './components/LiveMenu.svelte';
+  import PickSheet from './components/PickSheet.svelte';
+  import AboutModal from './components/AboutModal.svelte';
+  import ChatPanel from './components/ChatPanel.svelte';
+  import ReplayPanel from './components/ReplayPanel.svelte';
+  import ProfilePanel from './components/ProfilePanel.svelte';
+  import { iconSvg } from './lib/icons';
 
   let canvas: HTMLCanvasElement;
   let map: MapRenderer | null = null;
@@ -15,19 +23,16 @@
   let lang: Lang = 'fa';
   let progress = 0;
   let progressKey = 'loadingWorld';
-  let ready = false;
+  let ready = true;
   let toast = '';
   let toastTimer: any = null;
-  const APP_VERSION = '1.0.0';
+  const APP_VERSION = '2.0.0-stage1';
 
   // account
   let user: User | null = null;
   let showAuth = false;
   let authMode: 'login' | 'register' = 'login';
-  let authName = '';
-  let authPass = '';
-  let authError = '';
-  let authBusy = false;
+  let showMenu = false;
 
   // shared world socket
   let view: PlayerView | null = null;
@@ -40,6 +45,7 @@
   let cardTab: 'main' | 'build' | 'recruit' | 'army' = 'main';
   let pickCid: number | null = null;
   let picking = false;
+  let pickError = '';
   let showDiplomacy = false;
   let showSearch = false;
   let searchQuery = '';
@@ -114,6 +120,14 @@
   $: myCountryPub = view && myCountryCid !== null ? view.countries[myCountryCid] : null;
   $: pickingMode = !!user && !!view && view.your_country === null;
   $: pickedCountry = pickingMode && pickCid !== null ? metaCountry(world, pickCid) : null;
+  $: pickedCountryPub = pickingMode && pickCid !== null && view ? view.countries[pickCid] : null;
+  $: pickedTaken = !!(pickedCountryPub && !pickedCountryPub.is_ai && pickedCountryPub.username && pickedCountryPub.username !== user?.username);
+  $: freeSuggestions = pickingMode && world && view
+    ? world.meta.countries.map((c, i) => ({ c, i, pub: view!.countries[i] }))
+        .filter((x) => x.pub && x.pub.is_ai && !x.pub.username && x.c.provinceCount >= 8 && x.c.provinceCount <= 70 && x.c.tier >= 2)
+        .sort((a, b) => Math.abs(a.c.provinceCount - 24) - Math.abs(b.c.provinceCount - 24))
+        .slice(0, 4)
+    : [];
   $: topEvent = view && view.events.length ? view.events[view.events.length - 1] : null;
   $: myOwned = !!(view && view.your_country !== null && selectedState && selectedState.controller === view.your_country);
   $: warWithSelected = isAtWarWith(selectedState ? selectedState.controller : null, view);
@@ -263,9 +277,25 @@
         map?.fitWorld(false);
         ready = true;
         progress = 45; progressKey = 'loadingDetail';
-        await loadWorldDetail(w, (p) => { progress = p; });
-        map?.refreshWorldData();
-        progress = 100;
+        // Load the Persian font after the map is usable, then redraw labels once.
+        setTimeout(() => {
+          try {
+            const ff = new (window as any).FontFace('Vazirmatn', 'url(/fonts/Vazirmatn-Regular.woff2)', { weight: '400 800', display: 'swap' });
+            ff.load().then((f: any) => { (document as any).fonts.add(f); map?.dirtyStatic(); }).catch(() => {});
+          } catch { /* ignore */ }
+        }, 450);
+        // Load the heavy detail layers after the living base map is already usable;
+        // first paint stays far below the 1 MB budget and weak phones paint instantly.
+        const loadRest = async () => {
+          await loadWorldDetail(w, (p) => { progress = p; });
+          map?.refreshWorldData();
+          progress = 100;
+        };
+        if (typeof (window as any).requestIdleCallback === 'function') {
+          (window as any).requestIdleCallback(() => setTimeout(loadRest, 900), { timeout: 1600 });
+        } else {
+          setTimeout(loadRest, 1200);
+        }
       } catch (e) {
         console.error('world load failed', e);
       }
@@ -313,6 +343,7 @@
       selectedPid = pid;
       const prov = world?.meta.provinces[pid];
       pickCid = prov ? prov.c : null;
+      pickError = '';
       return;
     }
     selectedPid = pid;
@@ -509,9 +540,24 @@
     if (!map) return;
     if (e.kind === 'province') {
       selectedPid = e.id;
+      if (pickingMode) {
+        const p = world?.meta.provinces[e.id];
+        pickCid = p ? p.c : null;
+        pickError = '';
+      }
       map.flyTo(e.lon, e.lat, 26);
     } else if (e.kind === 'country') {
-      map.flyTo(e.lon, e.lat, 13);
+      if (pickingMode) {
+        const c = world?.meta.countries[e.id];
+        pickCid = e.id;
+        pickError = '';
+        if (c && c.capital !== null && c.capital !== undefined && world) {
+          const p = world.meta.provinces[c.capital];
+          if (p) map.flyTo(p.lon, p.lat, 18);
+        } else map.flyTo(e.lon, e.lat, 14);
+      } else {
+        map.flyTo(e.lon, e.lat, 13);
+      }
     } else {
       map.flyTo(e.lon, e.lat, 32);
     }
@@ -521,24 +567,23 @@
 
   // ---- auth ----
   function openAuth(mode: 'login' | 'register' = 'login') {
-    authMode = mode; authError = ''; showAuth = true;
+    authMode = mode; showAuth = true;
   }
-  async function submitAuth() {
-    authError = ''; authBusy = true;
-    try {
-      const res = authMode === 'register'
-        ? await apiRegister(authName.trim(), authPass)
-        : await apiLogin(authName.trim(), authPass);
-      setToken(res.token);
-      user = res.user;
-      showAuth = false;
-      authPass = '';
-      reconnectSocket();
-    } catch (e: any) {
-      authError = errorText(lang, e?.message || e?.code || 'generic');
-    } finally {
-      authBusy = false;
-    }
+  async function handleLogin(mode: 'login' | 'register', username: string, password: string) {
+    const res = mode === 'register'
+      ? await apiRegister(username, password)
+      : await apiLogin(username, password);
+    setToken(res.token);
+    user = res.user;
+    showAuth = false;
+    reconnectSocket();
+  }
+  async function handleGuest(name: string) {
+    const res = await apiGuest(name);
+    setToken(res.token);
+    user = res.user;
+    showAuth = false;
+    reconnectSocket();
   }
   function logout() {
     setToken(null);
@@ -546,6 +591,7 @@
     selectedPid = null;
     selectedUnitId = null;
     pickCid = null;
+    pickError = '';
     showDiplomacy = false;
     showPlans = false;
     planMode = null;
@@ -553,11 +599,23 @@
     draftFrom = null;
     reconnectSocket();
   }
+  function openFromMenu(panel: string) {
+    if (panel === 'diplomacy') showDiplomacy = true;
+    else if (panel === 'plans') showPlans = true;
+    else if (panel === 'tech') showTech = true;
+    else if (panel === 'chat') showChat = true;
+    else if (panel === 'profile') openProfile();
+    else if (panel === 'replay') openReplay();
+    else if (panel === 'layers') showLayers = true;
+    else if (panel === 'search') showSearch = true;
+    else if (panel === 'about') showAbout = true;
+  }
 
   // ---- pick / orders ----
   async function pickCountry() {
     if (pickCid === null || picking) return;
     picking = true;
+    pickError = '';
     try {
       await apiPickCountry(pickCid);
       showToast(tr('saved'));
@@ -569,7 +627,9 @@
       pickCid = null;
       selectedPid = null;
     } catch (e: any) {
-      showToast(errorText(lang, e?.message || 'generic'));
+      const code = e?.message || e?.code || 'generic';
+      pickError = errorText(lang, code);
+      showToast(pickError);
     } finally {
       picking = false;
     }
@@ -648,7 +708,16 @@
   }
   function respondPeace(from: number, accept: boolean) { sendOrder({ type: 'respond_peace', from_country: from, accept }); }
   function respondAlliance(from: number, accept: boolean) { sendOrder({ type: 'respond_alliance', from_country: from, accept }); }
-  function closePicking() { pickCid = null; selectedPid = null; }
+  function closePicking() { pickCid = null; selectedPid = null; pickError = ''; }
+  function pickSuggestion(cid: number) {
+    pickCid = cid; pickError = '';
+    const c = metaCountry(world, cid);
+    const cap = c?.capital;
+    if (cap !== null && cap !== undefined && world && map) {
+      const p = world.meta.provinces[cap];
+      if (p) map.flyTo(p.lon, p.lat, 18);
+    }
+  }
 
   function makeBuildOptions(prov: any) {
     const factory = { key: 'factory', cost: 480 };
@@ -675,26 +744,6 @@
     return [base, { kind: 'armor', money: 620, manpower: 1400 }, { kind: 'artillery', money: 380, manpower: 700 }];
   }
   $: recruitOptions = makeRecruitOptions(selectedProv);
-  function iconSvg(name: string): string {
-    const p: Record<string, string> = {
-      factory: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V11l5 2.4V11l5 2.4V7h5v13H3z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M6 17h3M12 17h3M18 10v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
-      port: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17h16l-2 3H6l-2-3zM12 17V6l5 5M12 9L7 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-      refinery: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V9l5 3V9l5 3V5h4v15H5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 17h2M14 17h2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
-      airbase: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14l18-5-6 9-3-3-3 3 1-4H3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M4 20h16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
-      airdefense: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
-      recruitment: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5 20c.6-4 3.4-6 7-6s6.4 2 7 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
-      infrastructure: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18L16 6M8 18l10-10M6 20h12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
-      fortification: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 2.6v5.6c0 4.4-2.9 7.8-7 9.8-4.1-2-7-5.4-7-9.8V5.6L12 3z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 8v6M9.5 10.5h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
-      farm: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M12 11c-3 .2-5-1.4-5.3-4.2 3-.2 5 1.5 5.3 4.2zm0 5c3 .2 5-1.4 5.3-4.2-3-.2-5 1.5-5.3 4.2zm0-5c2.4-1 3.6-2.7 3.6-5.3-2.4.7-3.4 2.4-3.6 5.3z" fill="currentColor" opacity=".8"/></svg>',
-      infantry: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
-      armor: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="10" width="15" height="6" rx="2" fill="currentColor"/><path d="M7 10V7h8l2 3M5 16v2M16 16v2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>',
-      artillery: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="16" r="3" fill="currentColor"/><path d="M10 14l7-6M15 8l3 2M5 20h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>',
-      air: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13l18-7-5 14-4-5-5 3 1-4-5-1z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>',
-      navy: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15h16l-2 4H6l-2-4z" fill="currentColor"/><path d="M12 15V5l5 6h-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>',
-      missile: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c2.4 2.4 3.4 5.4 3.4 9.4V17h-6.8v-4.6C8.6 8.4 9.6 5.4 12 3z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8.6 17l-2.4 3M15.4 17l2.4 3M10.2 20h3.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
-    };
-    return p[name] || p.infantry;
-  }
   function focusOnMount(node: HTMLElement) {
     setTimeout(() => node.focus(), 0);
   }
@@ -708,6 +757,9 @@
 
   <header class="topbar">
     <div class="brand">
+      <button class="menu-trigger" on:click={() => (showMenu = true)} aria-label={tr('openMenu')} data-testid="menu-open">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h11M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="18.5" cy="12" r="2" fill="currentColor"/></svg>
+      </button>
       <div class="brand-mark" aria-hidden="true">
         <svg viewBox="0 0 24 24"><path d="M12 2l8 3v6c0 5.2-3.4 9-8 11-4.6-2-8-5.8-8-11V5l8-3z" fill="url(#g1)"/><path d="M12 6.2l1.5 3.1 3.4.5-2.5 2.4.6 3.4-3-1.6-3 1.6.6-3.4-2.5-2.4 3.4-.5L12 6.2z" fill="#0a1726"/><defs><linearGradient id="g1" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffd98a"/><stop offset="1" stop-color="#b97e2d"/></linearGradient></defs></svg>
       </div>
@@ -853,120 +905,18 @@
   {/if}
 
   {#if showReplay && view}
-    <div class="replay-panel" data-testid="replay-panel">
-      <div class="plans-panel-head">
-        <span class="mini-title">{tr('replay')}</span>
-        <button class="x-btn" on:click={() => (showReplay = false)} aria-label={tr('close')}>×</button>
-      </div>
-      {#if replayLoading}
-        <div class="empty-note">{tr('loadingWorld')}</div>
-      {:else if replayData}
-        <div class="replay-summary">
-          <span>{tr('tick')} <b>{fmtNum(replayData.tick, lang)}</b></span>
-          <span>{tr('replayOrders')} <b>{fmtNum(replayData.orders_count, lang)}</b></span>
-        </div>
-        {#if replayData.matches_current !== undefined}
-          <div class="replay-status" class:ok={replayData.matches_current} data-testid="replay-status">
-            {replayData.matches_current ? tr('replayMatch') : tr('replayMismatch')}
-          </div>
-        {/if}
-        <button class="small-btn" on:click={verifyReplay} data-testid="replay-verify">{tr('verifyReplay')}</button>
-        <div class="mini-title">{tr('replayEvents')}</div>
-        <div class="replay-list" data-testid="replay-list">
-          {#each (replayData.events || []).slice(-12).reverse() as ev}
-            <div class="mini-row"><span>{eventText(ev)}</span><b>{fmtNum(ev.tick, lang)}</b></div>
-          {/each}
-        </div>
-      {:else}
-        <div class="empty-note">{tr('none')}</div>
-      {/if}
-    </div>
+    <ReplayPanel {lang} data={replayData} loading={replayLoading} {eventText} onClose={() => (showReplay = false)} onVerify={verifyReplay} />
   {/if}
 
   {#if showProfile && view && view.your_country !== null}
-    <div class="profile-panel" data-testid="profile-panel">
-      <div class="plans-panel-head">
-        <span class="mini-title">{tr('profile')}</span>
-        <button class="x-btn" on:click={() => (showProfile = false)} aria-label={tr('close')}>×</button>
-      </div>
-      {#if profileLoading}
-        <div class="empty-note">{tr('loadingWorld')}</div>
-      {:else if profileData}
-        <div class="profile-head">
-          <span class="sheet-flag">{myFlag(myCountryCid)}</span>
-          <div class="grow"><b>{profileData.username}</b><small>{tr('rank')} {fmtNum(profileData.rank, lang)} · {tr('score')} {fmtNum(profileData.score, lang)}</small></div>
-        </div>
-        <div class="profile-stats">
-          <span>{tr('provinces')} <b>{fmtNum(profileData.provinces_controlled, lang)}</b></span>
-          <span>{tr('capitalsTaken')} <b>{fmtNum(profileData.capitals_taken, lang)}</b></span>
-          <span>{tr('battlesWon')} <b>{fmtNum(profileData.battles_won, lang)}</b></span>
-        </div>
-        {#if profileData.coalition}
-          <div class="coalition-chip" data-testid="profile-coalition">
-            ⚠ {profileData.coalition.hegemon === view.your_country ? tr('hegemon') : tr('coalitionVs')}
-          </div>
-        {/if}
-        <div class="mini-title">{tr('medals')}</div>
-        <div class="medals-list" data-testid="medals-list">
-          {#if !profileData.medals || profileData.medals.length === 0}
-            <div class="empty-note">{tr('noMedals')}</div>
-          {:else}
-            {#each profileData.medals as m}
-              <span class="medal-chip">🏅 {tr('medal_' + m)}</span>
-            {/each}
-          {/if}
-        </div>
-        <div class="mini-title">{tr('intelReports')}</div>
-        <div class="intel-list" data-testid="intel-list">
-          {#if !profileData.intel_reports || profileData.intel_reports.length === 0}
-            <div class="empty-note">{tr('intelEmpty')}</div>
-          {:else}
-            {#each profileData.intel_reports.slice(-4) as r}
-              <div class="intel-row"><b>{tr(r.mission)}</b><span>{lang === 'fa' ? r.text_fa : r.text_en}</span></div>
-            {/each}
-          {/if}
-        </div>
-        <div class="mini-title">{tr('seasonHistory')}</div>
-        {#if !profileData.season_history || profileData.season_history.length === 0}
-          <div class="empty-note">{tr('noHistory')}</div>
-        {:else}
-          {#each profileData.season_history as h}
-            <div class="mini-row"><span>{tr('tick')} {fmtNum(h.season, lang)}</span><b>{fmtNum(h.top_score, lang)}</b></div>
-          {/each}
-        {/if}
-      {:else}
-        <div class="empty-note">{tr('none')}</div>
-      {/if}
-    </div>
+    <ProfilePanel {lang} {view} data={profileData} loading={profileLoading} {myCountryCid} {myFlag} onClose={() => (showProfile = false)} />
   {/if}
 
   {#if showChat && view && view.your_country !== null}
-    <div class="chat-panel" data-testid="chat-panel">
-      <div class="plans-panel-head">
-        <span class="mini-title">{tr('chat')}</span>
-        <button class="x-btn" on:click={() => (showChat = false)} aria-label={tr('close')}>×</button>
-      </div>
-      <div class="chat-tabs">
-        <button class:active={chatChannel === 'world'} on:click={() => (chatChannel = 'world')} data-testid="chat-tab-world">{tr('worldChat')}</button>
-        <button class:active={chatChannel === 'alliance'} on:click={() => (chatChannel = 'alliance')} data-testid="chat-tab-alliance">{tr('allianceChat')}</button>
-      </div>
-      <div class="chat-messages" data-testid="chat-messages">
-        {#if chatMessages.length === 0}
-          <div class="empty-note">{tr('chatEmpty')}</div>
-        {:else}
-          {#each chatMessages.slice(-24) as m}
-            <div class="chat-msg" class:mine={m.from === view.your_country}>
-              <b>{countryLabel(m.from)}</b>
-              <span>{m.text}</span>
-            </div>
-          {/each}
-        {/if}
-      </div>
-      <div class="chat-input-row">
-        <input type="text" maxlength="200" placeholder={tr('chatPlaceholder')} bind:value={chatText} data-testid="chat-input" on:keydown={(e) => { if (e.key === 'Enter') sendChat(); }} />
-        <button class="primary small-btn" on:click={sendChat} data-testid="chat-send">{tr('send')}</button>
-      </div>
-    </div>
+    <ChatPanel {lang} {view} {chatMessages} {chatChannel} {countryLabel}
+      onClose={() => (showChat = false)}
+      onChannel={(ch) => (chatChannel = ch)}
+      onSend={(text) => { if (sendOrder({ type: 'chat', channel: chatChannel, text })) showToast(tr('orderSent')); }} />
   {/if}
 
   {#if showTech && view && view.your_country !== null}
@@ -1095,33 +1045,15 @@
   {/if}
 
   <!-- First-run / picking hint -->
-  {#if pickingMode && !pickedCountry}
-    <div class="pick-hint" data-testid="pick-hint">
-      <span class="pulse-ring"></span>{tr('pickPrompt')}
+  {#if pickingMode}
+    <div class="pick-stage" data-testid="pick-hint">
+      <span class="pick-pulse"></span>
+      <div><b>{tr('pickPrompt')}</b><small>{tr('pickLiveHint')}</small></div>
     </div>
-  {/if}
-
-  <!-- Picked country sheet -->
-  {#if pickedCountry && pickingMode}
-    <aside class="sheet pick-sheet" data-testid="pick-sheet">
-      <div class="sheet-head">
-        <span class="sheet-flag">{flagEmoji(pickedCountry.iso2)}</span>
-        <div class="grow">
-          <b class="sheet-title">{countryName(pickedCountry, lang)}</b>
-          <small class="sheet-sub">{tr('province')} {fmtNum(pickedCountry.provinceCount, lang)} · {tr('military')} {fmtNum(pickedCountry.military, lang)}</small>
-        </div>
-        <button class="close-btn" on:click={closePicking} aria-label={tr('close')} data-testid="close-sheet">×</button>
-      </div>
-      <div class="sheet-body">
-        <div class="pick-stats">
-          <div><small>{tr('provinces')}</small><b>{fmtNum(pickedCountry.provinceCount, lang)}</b></div>
-          <div><small>{tr('military')}</small><b>{fmtNum(pickedCountry.military, lang)}</b></div>
-        </div>
-        <button class="primary big-btn" on:click={pickCountry} disabled={picking} data-testid="pick-country-btn">
-          {picking ? tr('picking') : tr('pickThisCountry')}
-        </button>
-      </div>
-    </aside>
+    {#if pickedCountry && world}
+      <PickSheet {lang} {pickedCountry} {pickedTaken} {pickError} {picking} {freeSuggestions} {pickCid}
+        onPick={pickCountry} onClose={closePicking} onSuggestion={pickSuggestion} />
+    {/if}
   {/if}
 
   <!-- Province card (map-first bottom sheet on mobile) -->
@@ -1384,62 +1316,56 @@
     <div class="toast" data-testid="toast">{toast}</div>
   {/if}
 
-  {#if !ready}
-    <div class="loading-overlay">
-      <div class="loading-card">
-        <div class="loading-emblem">
-          <svg viewBox="0 0 64 64"><path d="M32 4l22 8v18c0 15-9.4 25.7-22 30C19.4 55.7 10 45 10 30V12l22-8z" fill="url(#lg)"/><path d="M32 16l4.6 9.3 10.2 1.5-7.4 7.2 1.8 10.2L32 39.4l-9.2 4.8 1.8-10.2-7.4-7.2 10.2-1.5L32 16z" fill="#071522"/><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffe1a0"/><stop offset="1" stop-color="#b77a26"/></linearGradient></defs></svg>
-        </div>
-        <h1>{tr('appTitle')}</h1>
-        <p>{tr(progressKey)}</p>
-        <div class="progress-track"><div class="progress-fill" style="width: {Math.max(8, progress)}%"></div></div>
-      </div>
+  {#if !world}
+    <div class="map-loading-pill" role="status" aria-live="polite">
+      <span class="mlp-ring" aria-hidden="true"></span>
+      <div><b>{tr('appTitle')}</b><small>{tr(progressKey)} · {fmtNum(progress, lang)}%</small></div>
+      <span class="mlp-bar"><i style="width: {Math.max(6, progress)}%"></i></span>
     </div>
   {/if}
 
   {#if showAuth}
-    <div class="modal-backdrop" on:click|self={() => (showAuth = false)} role="presentation">
-      <div class="modal auth-modal" role="dialog" aria-label={tr('account')}>
-        <button class="close-btn modal-close" on:click={() => (showAuth = false)} aria-label={tr('close')}>×</button>
-        <div class="modal-flag">⚔</div>
-        <h2>{tr('account')}</h2>
-        <p class="modal-sub">{tr('authHint')}</p>
-        <div class="auth-tabs">
-          <button class:active={authMode === 'login'} on:click={() => { authMode = 'login'; authError = ''; }}>{tr('login')}</button>
-          <button class:active={authMode === 'register'} on:click={() => { authMode = 'register'; authError = ''; }}>{tr('register')}</button>
-        </div>
-        {#if authError}<div class="form-error">{authError}</div>{/if}
-        <input type="text" placeholder={tr('namePh')} bind:value={authName} data-testid="auth-name" autocomplete="username" />
-        <input type="password" placeholder={tr('passPh')} bind:value={authPass} data-testid="auth-pass" autocomplete="current-password" on:keydown={(e) => { if (e.key === 'Enter') submitAuth(); }} />
-        <button class="primary big-btn" on:click={submitAuth} disabled={authBusy} data-testid="auth-submit">
-          {authMode === 'register' ? tr('register') : tr('login')}
-        </button>
-      </div>
-    </div>
+    <AuthMenu
+      {lang}
+      {world}
+      {view}
+      initialMode={authMode}
+      onLogin={handleLogin}
+      onGuest={handleGuest}
+      onClose={() => (showAuth = false)}
+    />
+  {/if}
+
+  {#if showMenu}
+    <LiveMenu
+      {lang}
+      {user}
+      {view}
+      {world}
+      {myCountry}
+      {myCountryPub}
+      {soundOn}
+      {colorBlind}
+      {reduceMotionUI}
+      {canInstall}
+      {updateReady}
+      onClose={() => (showMenu = false)}
+      onAuth={(mode) => openAuth(mode)}
+      onLogout={logout}
+      onOpen={openFromMenu}
+      onToggleLang={toggleLang}
+      onToggleSound={toggleSound}
+      onToggleColorBlind={toggleColorBlind}
+      onToggleReducedMotion={toggleReducedMotion}
+      onInstall={installApp}
+      onShare={shareMap}
+      onAbout={() => (showAbout = true)}
+      onApplyUpdate={applyUpdate}
+    />
   {/if}
 
   {#if showAbout}
-    <div class="modal-backdrop" on:click|self={() => (showAbout = false)} role="presentation">
-      <div class="modal" role="dialog" aria-label={tr('about')}>
-        <button class="close-btn modal-close" on:click={() => (showAbout = false)} aria-label={tr('close')}>×</button>
-        <h2>{tr('about')}</h2>
-        <p>{tr('attribution')}</p>
-        <p class="small muted">{tr('creator')} · v{APP_VERSION}</p>
-        <div class="a11y-row">
-          <button class="small-btn" class:active={colorBlind} on:click={toggleColorBlind} data-testid="colorblind-toggle">{tr('colorBlind')}: {colorBlind ? tr('on') : tr('off')}</button>
-          <button class="small-btn" class:active={reduceMotionUI} on:click={toggleReducedMotion} data-testid="reduced-motion-toggle">{tr('reducedMotion')}: {reduceMotionUI ? tr('on') : tr('off')}</button>
-        </div>
-        <p class="small muted">{tr('shortcutsHelp')}</p>
-        <button class="small-btn install-btn" on:click={installApp} data-testid="install-app">{tr('installApp')}</button>
-        <button class="primary big-btn" on:click={shareMap} data-testid="share-map">{tr('shareMap')}</button>
-        {#if world}
-          <div class="about-stats">
-            <span><b>{fmtNum(world.meta.countries.length, lang)}</b> {tr('countries')}</span>
-            <span><b>{fmtNum(world.meta.provinces.length || world.meta.counts.provinces || 0, lang)}</b> {tr('provinces')}</span>
-            <span><b>{fmtNum(world.graph.straits.length || world.meta.counts.straits || 0, lang)}</b> {tr('straits')}</span>
-          </div>
-        {/if}
-      </div>
-    </div>
+    <AboutModal {lang} {world} appVersion={APP_VERSION} {colorBlind} {reduceMotionUI}
+      onClose={() => (showAbout = false)} onToggleColorBlind={toggleColorBlind} onToggleReducedMotion={toggleReducedMotion} onInstall={installApp} onShare={shareMap} />
   {/if}
 </div>

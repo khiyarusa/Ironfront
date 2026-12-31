@@ -42,18 +42,27 @@ await cdp.send('Network.emulateNetworkConditions', {
   uploadThroughput: (1.5 * 1024 * 1024) / 8,
 });
 await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+let initialTransferBytes = 0;
+let totalTransferBytes = 0;
+cdp.on('Network.loadingFinished', (ev) => {
+  const n = Number(ev.encodedDataLength || 0);
+  totalTransferBytes += n;
+  initialTransferBytes += n;
+});
 await page.addInitScript(() => { window.__t0 = performance.now(); });
 const t0 = Date.now();
 await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' });
 await page.waitForSelector('.loading-overlay', { state: 'detached', timeout: 30000 });
 await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 const firstMapPaintMs = Date.now() - t0;
+const initialTransferKb = +(initialTransferBytes / 1024).toFixed(1);
 const navTiming = await page.evaluate(() => {
   const n = performance.getEntriesByType('navigation')[0];
   return { domContentLoaded: n ? n.domContentLoadedEventEnd : null, now: performance.now() };
 });
 await page.waitForFunction(() => window.__ironfrontWorld?.loaded?.detail === true, null, { timeout: 60000 });
 await page.waitForTimeout(800);
+const fullWorldTransferKb = +(totalTransferBytes / 1024).toFixed(1);
 
 // Pan and zoom with 4x CPU throttle; measure real rAF pacing.
 const perf = await page.evaluate(async () => {
@@ -96,10 +105,13 @@ const perf = await page.evaluate(async () => {
 
 const report = {
   profile: 'mobile 390x844 dpr2, 4G 4Mbps/80ms RTT, CPU 4x throttle',
-  initialPayloadGzipKb: +(totalGzip / 1024).toFixed(1),
-  worldGzipKb: +(worldGzip / 1024).toFixed(1),
+  initialPayloadGzipKb: initialTransferKb,
+  initialTransferKb,
+  firstLoadLimitKb: 1024,
+  fullWorldDownloadKb: fullWorldTransferKb,
+  worldFilesGzipKb: +(worldGzip / 1024).toFixed(1),
   appGzipKb: +(appGzip / 1024).toFixed(1),
-  gzipLimitKb: 1536,
+  gzipLimitKb: 1024,
   firstMapPaintMs,
   firstMapPaintBudgetMs: 2000,
   navNowMs: Math.round(navTiming.now || 0),
@@ -112,7 +124,7 @@ const outPath = process.env.PERF_OUT || '/tmp/opencode/perf-report.json';
 fs.writeFileSync(path.isAbsolute(outPath) ? outPath : path.join(root, outPath), JSON.stringify(report, null, 2));
 await browser.close();
 const failures = [];
-if (report.initialPayloadGzipKb >= report.gzipLimitKb) failures.push(`gzip ${report.initialPayloadGzipKb}KB >= 1536KB`);
+if (report.initialTransferKb >= report.firstLoadLimitKb) failures.push(`first load ${report.initialTransferKb}KB >= ${report.firstLoadLimitKb}KB`);
 if (report.firstMapPaintMs >= report.firstMapPaintBudgetMs) failures.push(`first paint ${report.firstMapPaintMs}ms >= 2000ms`);
 if (report.fps < report.fpsFloor) failures.push(`fps ${report.fps} < 30`);
 if (report.heapMb === null) failures.push('heap not measured');

@@ -1,0 +1,19 @@
+[Unit]
+Description=Ironfront v2 shared-world authoritative server
+After=network.target mysql.service
+Wants=mysql.service
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/root/Ironfront-v2
+EnvironmentFile=/etc/ironfront-v2.env
+ExecStart=/root/Ironfront-v2/server/target/release/ironfront-server
+Restart=always
+RestartSec=3
+StandardOutput=append:/var/log/ironfront-v2/server.log
+StandardError=append:/var/log/ironfront-v2/server.err.log
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

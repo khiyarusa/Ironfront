@@ -14,6 +14,12 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     target: 'es2020',
-    sourcemap: false
+    sourcemap: false,
+    rollupOptions: {
+      input: {
+        main: './index.html',
+        admin: './admin.html'
+      }
+    }
   }
 });
