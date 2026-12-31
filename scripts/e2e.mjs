@@ -831,6 +831,61 @@ await page.click('[data-testid=layers-toggle]');
   await page.click('[data-testid=replay-toggle]');
 }
 
+// ---- Stage 17: accessibility, protocol fuzzing, security headers ----
+{
+  const h17 = await fetch(BASE + '/api/health');
+  ok('security headers on responses', h17.headers.get('x-content-type-options') === 'nosniff' && h17.headers.get('x-frame-options') === 'DENY' && !!h17.headers.get('referrer-policy') && h17.headers.get('x-ironfront-world') === 'shared');
+  const wsFuzz = await page.evaluate(async () => {
+    return await new Promise((resolve) => {
+      const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+      let opened = false, pong = false, msgs = 0;
+      const finish = () => { try { ws.close(); } catch {} resolve({ opened, pong, msgs }); };
+      const timer = setTimeout(finish, 1800);
+      ws.onopen = () => {
+        opened = true;
+        ws.send('not json');
+        ws.send('[1,2,');
+        ws.send(JSON.stringify({ type: 'unknown_type' }));
+        ws.send(JSON.stringify({ type: 'order', order: { type: 'bogus', x: 1 } }));
+        ws.send(JSON.stringify({ type: 'order', order: { type: 'move', unit_id: 'x', target: null } }));
+        ws.send(JSON.stringify({ type: 'ping' }));
+      };
+      ws.onmessage = (ev) => {
+        msgs++;
+        try { const m = JSON.parse(ev.data); if (m.type === 'pong') pong = true; } catch { /* ignore */ }
+        if (pong) { clearTimeout(timer); setTimeout(finish, 120); }
+      };
+      ws.onerror = () => finish();
+    });
+  });
+  ok('protocol fuzz keeps server alive and answers ping', wsFuzz.opened && wsFuzz.pong && wsFuzz.msgs >= 1, JSON.stringify(wsFuzz));
+  ok('server healthy after fuzz', (await api('/api/health')).status === 200);
+  await page.click('.about-btn');
+  await page.waitForSelector('[data-testid=colorblind-toggle]', { timeout: 3000 });
+  await page.click('[data-testid=colorblind-toggle]');
+  ok('color-blind palette toggles map', await page.evaluate(() => window.__ironfrontMap?.colorBlindMode === true && document.querySelector('.map-root')?.classList.contains('cb-mode')));
+  await page.click('[data-testid=reduced-motion-toggle]');
+  ok('reduced motion toggles map + UI', await page.evaluate(() => window.__ironfrontMap?.reducedMotion === true && document.querySelector('.map-root')?.classList.contains('reduce-motion')));
+  await page.locator('.modal-close').click();
+  const kb = await page.evaluate(async () => {
+    const m = window.__ironfrontMap;
+    m.flyTo(10, 20, 5, 0);
+    await new Promise((r) => setTimeout(r, 60));
+    return { lon: m.centerLon, ppd: m.ppd };
+  });
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('+');
+  await page.waitForTimeout(80);
+  const kb2 = await page.evaluate(() => ({ lon: window.__ironfrontMap.centerLon, ppd: window.__ironfrontMap.ppd }));
+  ok('keyboard pan + zoom controls work', kb2.lon !== kb.lon && kb2.ppd > kb.ppd, JSON.stringify({ kb, kb2 }));
+  // restore accessibility defaults for following runs
+  await page.click('.about-btn');
+  await page.waitForSelector('[data-testid=colorblind-toggle]', { timeout: 3000 });
+  await page.click('[data-testid=colorblind-toggle]');
+  await page.click('[data-testid=reduced-motion-toggle]');
+  await page.locator('.modal-close').click();
+}
+
 ok('no page errors', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));
 
 await browser.close();

@@ -1,0 +1,88 @@
+{
+  "iran": 92,
+  "load": {
+    "players": 8,
+    "ws": {
+      "opened": 8,
+      "hello": 8,
+      "deltas": 43,
+      "errors": 0,
+      "pongs": 8
+    },
+    "durationMs": 6284,
+    "tickBefore": 4,
+    "tickAfter": 17,
+    "ticksAdvanced": 13,
+    "snapshotMs": {
+      "avg": 128.9,
+      "max": 192
+    },
+    "limits": {
+      "maxSnapshotMs": 800,
+      "minPlayers": 4
+    }
+  },
+  "security": {
+    "ok": true,
+    "headers": {
+      "nosniff": true,
+      "frame": true,
+      "referrer": true,
+      "permissions": true,
+      "sharedMarker": true
+    },
+    "rateLimit": {
+      "limitedResponses": 9,
+      "ok": true
+    }
+  },
+  "seen-desktop-fa": {
+    "colorBlind": true,
+    "reducedMotion": true,
+    "cbClass": true,
+    "rmClass": true,
+    "palette0": "#0072B2",
+    "footer": "۴,۵۶۲  ۱,۹۰۳  ۱,۹۶۷  ۸۶,۴۹۳  ◈",
+    "keyboard": {
+      "moved": true,
+      "zoomed": true
+    }
+  },
+  "seen-desktop-en": {
+    "colorBlind": true,
+    "reducedMotion": true,
+    "cbClass": true,
+    "rmClass": true,
+    "palette0": "#0072B2",
+    "footer": "5,072  1,908  1,986  86,527  ◈",
+    "keyboard": {
+      "moved": true,
+      "zoomed": true
+    }
+  },
+  "seen-mobile-fa": {
+    "colorBlind": true,
+    "reducedMotion": true,
+    "cbClass": true,
+    "rmClass": true,
+    "palette0": "#0072B2",
+    "footer": "۵,۰۷۲  ۱,۹۰۸  ۱,۹۸۶  ۸۶,۵۲۷  ◈",
+    "keyboard": {
+      "moved": true,
+      "zoomed": true
+    }
+  },
+  "seen-mobile-en": {
+    "colorBlind": true,
+    "reducedMotion": true,
+    "cbClass": true,
+    "rmClass": true,
+    "palette0": "#0072B2",
+    "footer": "5,586  1,912  2,006  86,560  ◈",
+    "keyboard": {
+      "moved": true,
+      "zoomed": true
+    }
+  },
+  "errors": []
+}

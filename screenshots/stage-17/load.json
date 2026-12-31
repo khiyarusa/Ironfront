@@ -1,0 +1,22 @@
+{
+  "players": 8,
+  "ws": {
+    "opened": 8,
+    "hello": 8,
+    "deltas": 43,
+    "errors": 0,
+    "pongs": 8
+  },
+  "durationMs": 6284,
+  "tickBefore": 4,
+  "tickAfter": 17,
+  "ticksAdvanced": 13,
+  "snapshotMs": {
+    "avg": 128.9,
+    "max": 192
+  },
+  "limits": {
+    "maxSnapshotMs": 800,
+    "minPlayers": 4
+  }
+}
