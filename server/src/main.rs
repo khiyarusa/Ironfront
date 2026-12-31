@@ -15,7 +15,7 @@ use rand::RngCore;
 use rusqlite::{params, Connection};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -44,6 +44,12 @@ struct SharedWorld {
     tick_ms: u64,
 }
 
+#[derive(Default)]
+struct Moderation {
+    muted: HashSet<String>,
+    banned: HashSet<String>,
+}
+
 struct AppState {
     world: Arc<World>,
     db: Mutex<Connection>,
@@ -51,6 +57,17 @@ struct AppState {
     game: Mutex<SharedWorld>,
     started: Instant,
     ip_users: Mutex<HashMap<String, Vec<String>>>,
+    admin_token: String,
+    moderation: Mutex<Moderation>,
+}
+
+fn is_admin(state: &AppState, headers: &HeaderMap) -> bool {
+    if state.admin_token.is_empty() { return false; }
+    headers.get("x-admin-token").and_then(|v| v.to_str().ok()).map(|t| t == state.admin_token).unwrap_or(false)
+}
+
+fn admin_guard(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
+    if is_admin(state, headers) { Ok(()) } else { Err(err(StatusCode::FORBIDDEN, "admin_forbidden")) }
 }
 
 fn client_ip(headers: &HeaderMap) -> String {
@@ -168,6 +185,9 @@ async fn register(State(state): State<Arc<AppState>>, headers: HeaderMap, Json(b
     if b.password.len() < 4 {
         return Err(err(StatusCode::BAD_REQUEST, "weak_password"));
     }
+    if state.moderation.lock().unwrap().banned.contains(&username) {
+        return Err(err(StatusCode::FORBIDDEN, "banned"));
+    }
     let db = state.db.lock().unwrap();
     let exists: bool = db
         .query_row("SELECT count(*) FROM users WHERE username=?1", params![username], |r| r.get::<_, i64>(0))
@@ -203,6 +223,9 @@ async fn login(State(state): State<Arc<AppState>>, headers: HeaderMap, Json(b): 
     let (id, hash) = row.map_err(|_| err(StatusCode::UNAUTHORIZED, "bad_credentials"))?;
     if !verify_password(&b.password, &hash) {
         return Err(err(StatusCode::UNAUTHORIZED, "bad_credentials"));
+    }
+    if state.moderation.lock().unwrap().banned.contains(&username) {
+        return Err(err(StatusCode::FORBIDDEN, "banned"));
     }
     let user = User { id, username, guest: false };
     note_ip(&state, &headers, &user.id);
@@ -396,6 +419,90 @@ async fn world_profile(State(state): State<Arc<AppState>>, headers: HeaderMap) -
     })))
 }
 
+#[derive(Deserialize)]
+struct ReplayQuery { verify: Option<u8> }
+
+async fn world_replay(State(state): State<Arc<AppState>>, Query(q): Query<ReplayQuery>) -> Json<Value> {
+    let g = state.game.lock().unwrap();
+    let st = &g.state;
+    let mut out = json!({
+        "tick": st.tick,
+        "orders_count": st.order_log.len(),
+        "orders": st.order_log.iter().rev().take(100).cloned().collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>(),
+        "events": st.events.iter().rev().take(80).cloned().collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>(),
+        "spectator": true,
+    });
+    if q.verify == Some(1) {
+        match st.replay_from_log(&state.world) {
+            Ok(replayed) => {
+                let rh = replayed.state_hash();
+                let ch = st.state_hash();
+                out["reproduced_hash"] = json!(rh);
+                out["current_hash"] = json!(ch);
+                out["matches_current"] = json!(rh == ch);
+            }
+            Err(e) => { out["replay_error"] = json!(e); }
+        }
+    }
+    Json(out)
+}
+
+async fn admin_overview(State(state): State<Arc<AppState>>, headers: HeaderMap) -> ApiResult {
+    admin_guard(&state, &headers)?;
+    let g = state.game.lock().unwrap();
+    let sessions = state.sessions.lock().unwrap();
+    let modr = state.moderation.lock().unwrap();
+    let (anomalies, anomaly_count) = {
+        let start = g.state.anomalies.len().saturating_sub(30);
+        (g.state.anomalies[start..].to_vec(), g.state.anomalies.len())
+    };
+    let log: Vec<_> = g.state.order_log.iter().rev().take(50).cloned().collect::<Vec<_>>().into_iter().rev().collect();
+    let mut multi: Vec<(String, usize)> = state.ip_users.lock().unwrap().iter()
+        .filter(|(_, users)| users.len() > 1).map(|(ip, u)| (ip.clone(), u.len())).collect();
+    multi.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    Ok(Json(json!({
+        "tick": g.state.tick,
+        "finished": g.state.finished,
+        "players_online": sessions.len(),
+        "countries_alive": g.state.countries.iter().filter(|c| c.alive).count(),
+        "wars": g.state.wars.len(),
+        "anomaly_count": anomaly_count,
+        "anomalies": anomalies,
+        "order_log": log,
+        "multi_account_ips": multi.iter().take(20).map(|(ip, n)| json!({"ip": ip, "accounts": n})).collect::<Vec<_>>(),
+        "muted": modr.muted.iter().cloned().collect::<Vec<_>>(),
+        "banned": modr.banned.iter().cloned().collect::<Vec<_>>(),
+    })))
+}
+
+#[derive(Deserialize)]
+struct ModerateBody {
+    action: String,
+    username: Option<String>,
+    text: Option<String>,
+}
+
+async fn admin_moderate(State(state): State<Arc<AppState>>, headers: HeaderMap, Json(b): Json<ModerateBody>) -> ApiResult {
+    admin_guard(&state, &headers)?;
+    let name = b.username.unwrap_or_default().trim().to_string();
+    match b.action.as_str() {
+        "mute" => { if name.is_empty() { return Err(err(StatusCode::BAD_REQUEST, "username_required")); } state.moderation.lock().unwrap().muted.insert(name.clone()); }
+        "unmute" => { state.moderation.lock().unwrap().muted.remove(&name); }
+        "ban" => { if name.is_empty() { return Err(err(StatusCode::BAD_REQUEST, "username_required")); } state.moderation.lock().unwrap().banned.insert(name.clone()); state.moderation.lock().unwrap().muted.remove(&name); }
+        "unban" => { state.moderation.lock().unwrap().banned.remove(&name); }
+        "clear_anomalies" => { let mut g = state.game.lock().unwrap(); g.state.anomalies.clear(); }
+        "end_season" => { let mut g = state.game.lock().unwrap(); g.state.end_game(); g.last_persist = Instant::now(); }
+        "broadcast" => {
+            let text = b.text.unwrap_or_default().trim().to_string();
+            if text.is_empty() { return Err(err(StatusCode::BAD_REQUEST, "text_required")); }
+            let mut g = state.game.lock().unwrap();
+            g.state.push_event("admin_broadcast", &text, &text, None, None, 2);
+        }
+        _ => return Err(err(StatusCode::BAD_REQUEST, "invalid_action")),
+    }
+    Ok(Json(json!({"ok": true, "action": b.action})))
+}
+
 async fn api_not_found() -> ApiError {
     err(StatusCode::NOT_FOUND, "not_found")
 }
@@ -436,10 +543,18 @@ async fn ws_loop(mut socket: WebSocket, state: Arc<AppState>, user: Option<User>
                             "ping" => { ws_send(&mut socket, &json!({"type":"pong"})).await; }
                             "order" => {
                                 let order_val = v.get("order").cloned().unwrap_or(Value::Null);
+                                let order_type = order_val.get("type").and_then(|x| x.as_str()).unwrap_or("").to_string();
                                 let order: Result<Order, _> = serde_json::from_value(order_val);
-                                let resp = match (&user, order) {
-                                    (None, _) => json!({"type":"ack","ok":false,"error":"login_first"}),
-                                    (Some(u), Ok(o)) => {
+                                let moderation_err = user.as_ref().and_then(|u| {
+                                    let m = state.moderation.lock().unwrap();
+                                    if m.banned.contains(&u.username) { Some("banned") }
+                                    else if m.muted.contains(&u.username) && order_type == "chat" { Some("muted") }
+                                    else { None }
+                                });
+                                let resp = match (&user, moderation_err, order) {
+                                    (None, _, _) => json!({"type":"ack","ok":false,"error":"login_first"}),
+                                    (Some(_), Some(e), _) => json!({"type":"ack","ok":false,"error":e}),
+                                    (Some(u), None, Ok(o)) => {
                                         let outcome = {
                                             let mut g = state.game.lock().unwrap();
                                             match country_of_user(&g.state, u) {
@@ -457,7 +572,7 @@ async fn ws_loop(mut socket: WebSocket, state: Arc<AppState>, user: Option<User>
                                             Some(Err(e)) => json!({"type":"ack","ok":false,"error":e}),
                                         }
                                     }
-                                    (Some(_), Err(_e)) => json!({"type":"ack","ok":false,"error":"bad_order"}),
+                                    (Some(_), None, Err(_e)) => json!({"type":"ack","ok":false,"error":"bad_order"}),
                                 };
                                 ws_send(&mut socket, &resp).await;
                                 let _ = &v;
@@ -596,6 +711,8 @@ async fn main() {
         }),
         started: Instant::now(),
         ip_users: Mutex::new(HashMap::new()),
+        admin_token: std::env::var("IRONFRONT_ADMIN_TOKEN").unwrap_or_default(),
+        moderation: Mutex::new(Moderation::default()),
     });
     let tick_state = state.clone();
     tokio::spawn(async move { tick_loop(tick_state).await; });
@@ -618,6 +735,9 @@ async fn main() {
         .route("/api/world/share", get(world_share))
         .route("/api/world/audit", get(world_audit))
         .route("/api/world/profile", get(world_profile))
+        .route("/api/world/replay", get(world_replay))
+        .route("/api/admin/overview", get(admin_overview))
+        .route("/api/admin/moderate", post(admin_moderate))
         .route("/api/world/pick", post(pick_country))
         .route("/api/auth/register", post(register))
         .route("/api/auth/login", post(login))

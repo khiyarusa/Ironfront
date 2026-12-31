@@ -206,6 +206,7 @@ pub fn initialize_game(
         next_intel_id: 1,
         food_price: 20.0,
         goods_price: 30.0,
+        initial_picks: picks.to_vec(),
     };
     // Starting defending units for every country (AI garrisons for the slice).
     for cid in 0..ncountry {
@@ -3235,10 +3236,28 @@ impl GameState {
             "coalitions": self.coalitions, "season_history": self.season_history,
             "guarantees": self.guarantees, "intel_reports": self.intel_reports, "next_intel_id": self.next_intel_id,
             "food_price": self.food_price, "goods_price": self.goods_price,
+            "initial_picks": self.initial_picks,
         });
         let mut h = Sha256::new();
         h.update(canonical.to_string().as_bytes());
         hex::encode(h.finalize())
+    }
+
+    /// Deterministic spectator/audit replay from the persistent order log.
+    pub fn replay_from_log(&self, world: &World) -> Result<GameState, String> {
+        let mut st = initialize_game(world, &self.kind, self.speed, self.seed, &self.initial_picks);
+        let mut records = self.order_log.clone();
+        records.sort_by_key(|r| r.seq);
+        for rec in records {
+            let guard = 0u32;
+            let _ = guard;
+            while st.tick < rec.tick { st.tick(world); }
+            if let Ok(order) = serde_json::from_value::<Order>(rec.order.clone()) {
+                let _ = st.apply_order(world, rec.actor, order);
+            }
+        }
+        while st.tick < self.tick { st.tick(world); }
+        Ok(st)
     }
 }
 
@@ -4678,6 +4697,27 @@ mod tests {
         let offer = &st3.alliance_offers[0];
         assert!(matches!(st3.countries[offer.from as usize].ai_personality.as_str(), "defensive" | "trader" | "opportunist"));
         assert!(!st3.countries[offer.to as usize].grudges.contains(&offer.from));
+    }
+
+    #[test]
+    fn replay_from_order_log_reproduces_state_hash() {
+        let w = world();
+        let mut st = initialize_game(&w, "season", 1.0, 1601, &test_picks());
+        let iran = w.country_by_code["IRN"] as Cid;
+        let iraq = w.country_by_code["IRQ"] as Cid;
+        let cap = w.meta.countries[iran as usize].capital.unwrap() as Pid;
+        let uid = *st_units_ground(&st, iran).first().unwrap();
+        assert!(st.apply_order(w, iran, Order::Recruit { province: cap, kind: UnitKind::Infantry }).is_ok());
+        assert!(st.apply_order(w, iran, Order::Build { province: cap, building: "highway".into() }).is_ok());
+        assert!(st.apply_order(w, iran, Order::Chat { channel: "world".into(), to: None, text: "replay test".into() }).is_ok());
+        for _ in 0..3 { st.tick(&w); }
+        assert!(st.apply_order(w, iran, Order::DeclareWar { target_country: iraq }).is_ok());
+        assert!(st.apply_order(w, iran, Order::Defend { unit_id: uid }).is_ok());
+        for _ in 0..4 { st.tick(&w); }
+        let replayed = st.replay_from_log(&w).expect("replay");
+        assert_eq!(replayed.tick, st.tick);
+        assert_eq!(replayed.state_hash(), st.state_hash(), "order log replay must reproduce identical world state");
+        assert!(st.order_log.len() >= 5);
     }
 
         proptest! {

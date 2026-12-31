@@ -688,6 +688,8 @@ pub struct GameState {
     pub food_price: f64,
     #[serde(default = "default_goods_price")]
     pub goods_price: f64,
+    #[serde(default)]
+    pub initial_picks: Vec<(Cid, String, String)>,
 }
 
 fn default_oil_price() -> f64 { 60.0 }
