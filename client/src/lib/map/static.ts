@@ -1,28 +1,38 @@
 import type { WorldData, Lang, PlayerView, Battle, ProvinceState, UnitView, LineFeature } from '../types';
 import { countryName } from '../i18n';
-import { TERRAIN_COLORS, hexToRgba, pointInFlatPoly, pointInRings, type LabelCandidate } from './geometry';
+import { hexToRgba, pointInFlatPoly, pointInRings, type LabelCandidate } from './geometry';
 
 export function drawOcean(self: any, ctx: CanvasRenderingContext2D) {
   const { width: w, height: h } = self;
-  const g = ctx.createLinearGradient(0, 0, w * 0.32, h);
-  g.addColorStop(0, '#08243d');
-  g.addColorStop(0.34, '#0b3150');
-  g.addColorStop(0.68, '#071f36');
-  g.addColorStop(1, '#03111f');
+  // Rich layered ocean: sunlit turquoise shelf fading into deep navy basins.
+  const g = ctx.createLinearGradient(0, 0, w * 0.42, h);
+  g.addColorStop(0, '#187aa5');
+  g.addColorStop(0.28, '#126890');
+  g.addColorStop(0.6, '#0d5379');
+  g.addColorStop(0.86, '#093f61');
+  g.addColorStop(1, '#062d48');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, w, h);
-  // Soft theatrical glow over the center of the viewport and a darker deep-sea rim.
-  const glow = ctx.createRadialGradient(w * 0.48, h * 0.40, 8, w * 0.48, h * 0.40, Math.max(w, h) * 0.78);
-  glow.addColorStop(0, 'rgba(42,132,194,0.30)');
-  glow.addColorStop(0.46, 'rgba(18,72,116,0.16)');
-  glow.addColorStop(0.82, 'rgba(4,20,36,0.10)');
-  glow.addColorStop(1, 'rgba(2,8,15,0.30)');
+  // Real bathymetry texture: basins, mid-ocean ridges and shelf gradients under the
+  // moving light layer (no flat solid sea).
+  self.drawOceanDepth(ctx);
+  const glow = ctx.createRadialGradient(w * 0.42, h * 0.30, 8, w * 0.42, h * 0.30, Math.max(w, h) * 0.82);
+  glow.addColorStop(0, 'rgba(126,226,255,0.34)');
+  glow.addColorStop(0.4, 'rgba(52,164,215,0.17)');
+  glow.addColorStop(0.78, 'rgba(10,58,94,0.06)');
+  glow.addColorStop(1, 'rgba(3,22,40,0.26)');
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, w, h);
-  // Deep basin veil at the bottom rim gives the ocean depth without adding grid lines.
-  const depth = ctx.createLinearGradient(0, h * 0.55, 0, h);
-  depth.addColorStop(0, 'rgba(2,10,18,0)');
-  depth.addColorStop(1, 'rgba(2,8,14,0.34)');
+  // Warm tropical sun band near the equator (soft, no lines or circles).
+  const band = ctx.createLinearGradient(0, h * 0.28, 0, h * 0.78);
+  band.addColorStop(0, 'rgba(88,210,230,0)');
+  band.addColorStop(0.45, 'rgba(88,210,230,0.10)');
+  band.addColorStop(1, 'rgba(6,40,66,0.02)');
+  ctx.fillStyle = band;
+  ctx.fillRect(0, 0, w, h);
+  const depth = ctx.createLinearGradient(0, h * 0.56, 0, h);
+  depth.addColorStop(0, 'rgba(4,24,42,0)');
+  depth.addColorStop(1, 'rgba(3,20,36,0.30)');
   ctx.fillStyle = depth;
   ctx.fillRect(0, 0, w, h);
 }
@@ -43,7 +53,7 @@ export function drawSeas(self: any, ctx: CanvasRenderingContext2D) {
       ctx.closePath();
     }
     // Soft sea tone only — no permanent grid/line overlays on the water.
-    ctx.fillStyle = sea.class === 'ocean' ? 'rgba(24,104,160,0.12)' : 'rgba(30,120,172,0.10)';
+    ctx.fillStyle = sea.class === 'ocean' ? 'rgba(44,148,198,0.14)' : 'rgba(56,166,208,0.11)';
     ctx.fill('evenodd');
   }
   ctx.restore();
@@ -56,17 +66,31 @@ export function drawLand(self: any, ctx: CanvasRenderingContext2D) {
   const provinces = w.meta.provinces;
   const n = provinces.length;
   const detailLoaded = w.loaded.detail && w.lod1.length === n;
+  let landLightPath: Path2D | null = null;
   if (!detailLoaded) {
-    // Fast first paint before province geometry arrives.
+    // Fast first paint before province geometry arrives — still textured, never flat.
+    const landPath = self.buildRingsPath(w.lod0);
+    landLightPath = landPath;
     for (let cid = 0; cid < w.meta.countries.length; cid++) {
       const b = w.countryBBox;
       if (!self.inViewBBox(b[cid * 4], b[cid * 4 + 1], b[cid * 4 + 2], b[cid * 4 + 3])) continue;
       const rings = w.lod0[cid];
       if (!rings || !rings.length) continue;
       self.traceRings(ctx, rings);
-      ctx.fillStyle = self.colorFill[cid] || 'rgba(90,130,180,0.82)';
+      ctx.strokeStyle = 'rgba(130,232,252,0.16)';
+      ctx.lineWidth = 7;
+      ctx.stroke();
+    }
+    self.drawTerrainDepth(ctx, landPath);
+    for (let cid = 0; cid < w.meta.countries.length; cid++) {
+      const b = w.countryBBox;
+      if (!self.inViewBBox(b[cid * 4], b[cid * 4 + 1], b[cid * 4 + 2], b[cid * 4 + 3])) continue;
+      const rings = w.lod0[cid];
+      if (!rings || !rings.length) continue;
+      self.traceRings(ctx, rings);
+      ctx.fillStyle = (self.layers.terrain ? self.colorTint[cid] : self.colorFill[cid]) || 'rgba(90,130,180,0.82)';
       ctx.fill('evenodd');
-      ctx.strokeStyle = 'rgba(4,11,20,0.72)';
+      ctx.strokeStyle = 'rgba(7,20,36,0.82)';
       ctx.lineWidth = 0.9;
       ctx.stroke();
     }
@@ -74,30 +98,44 @@ export function drawLand(self: any, ctx: CanvasRenderingContext2D) {
   }
   const useLod2 = ppd >= 16 && w.lod2.length === n;
   const lod = useLod2 ? w.lod2 : w.lod1;
-  // Province lines are deliberately faint and fade in only when zoomed in; small/dense provinces get fainter still.
+  // Province lines stay much fainter and thinner than country borders, fading in with zoom.
   const showProvinceBorders = self.layers.provinces && ppd >= 6.6;
   const provFade = showProvinceBorders ? Math.min(1, (ppd - 6.6) / 12) : 0;
-  const provAlpha = 0.14 * provFade;
-  // Fast world view: at low zoom province borders are hidden anyway, so draw visible country
-  // outlines once and only overlay provinces whose controller/owner changed (war/occupation).
-  // This cuts weak-phone world redraws from ~1000 province paths to a few dozen country paths.
+  const provAlpha = 0.095 * provFade;
+  // Fast world view: country outlines once; only changed/occupied provinces are overlaid.
   const fastWorld = ppd < 6.5 && w.lod0.length >= w.meta.countries.length;
   if (fastWorld) {
     ctx.save();
     ctx.lineJoin = 'round';
+    // Soft sunlit coastal shelf behind land.
     for (let cid = 0; cid < w.meta.countries.length; cid++) {
       const b = w.countryBBox;
       if (!self.inViewBBox(b[cid * 4], b[cid * 4 + 1], b[cid * 4 + 2], b[cid * 4 + 3])) continue;
       const rings = w.lod0[cid];
       if (!rings || !rings.length) continue;
       self.traceRings(ctx, rings);
-      ctx.strokeStyle = 'rgba(104,198,236,0.12)';
-      ctx.lineWidth = 5.5;
+      ctx.strokeStyle = 'rgba(122,228,250,0.15)';
+      ctx.lineWidth = 8.5;
       ctx.stroke();
-      ctx.fillStyle = self.colorFill[cid] || 'rgba(90,130,180,0.82)';
+      ctx.strokeStyle = 'rgba(176,240,255,0.22)';
+      ctx.lineWidth = 3.4;
+      ctx.stroke();
+    }
+    const landPath = self.buildRingsPath(w.lod0);
+    landLightPath = landPath;
+    self.drawTerrainDepth(ctx, landPath);
+    const tint = self.layers.terrain ? self.colorTint : self.colorFill;
+    for (let cid = 0; cid < w.meta.countries.length; cid++) {
+      const b = w.countryBBox;
+      if (!self.inViewBBox(b[cid * 4], b[cid * 4 + 1], b[cid * 4 + 2], b[cid * 4 + 3])) continue;
+      const rings = w.lod0[cid];
+      if (!rings || !rings.length) continue;
+      self.traceRings(ctx, rings);
+      ctx.fillStyle = tint[cid] || 'rgba(90,130,180,0.82)';
       ctx.fill('evenodd');
-      ctx.strokeStyle = self.colorFill[cid] || 'rgba(90,130,180,0.82)';
-      ctx.lineWidth = 0.45;
+      // Soft inner rim light adds slight depth inside the strong dark border.
+      ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+      ctx.lineWidth = 0.55;
       ctx.stroke();
     }
     ctx.restore();
@@ -113,7 +151,7 @@ export function drawLand(self: any, ctx: CanvasRenderingContext2D) {
         const controller = Math.min(ps.controller, w.meta.countries.length - 1);
         const owner = Math.min(ps.owner, w.meta.countries.length - 1);
         self.traceRings(ctx, rings);
-        ctx.fillStyle = self.colorFill[controller] || 'rgba(70,120,170,0.82)';
+        ctx.fillStyle = tint[controller] || 'rgba(70,120,170,0.82)';
         ctx.fill('evenodd');
         if (owner !== controller) {
           ctx.save();
@@ -122,7 +160,7 @@ export function drawLand(self: any, ctx: CanvasRenderingContext2D) {
           const y0 = self.toScreen(pbb[pid * 4], pbb[pid * 4 + 3])[1];
           const x1 = self.toScreen(pbb[pid * 4 + 2], pbb[pid * 4 + 1])[0];
           const y1 = self.toScreen(pbb[pid * 4 + 2], pbb[pid * 4 + 1])[1];
-          ctx.strokeStyle = hexToRgba(self.colorHex[owner] || '#ffffff', 0.6);
+          ctx.strokeStyle = hexToRgba(self.colorHex[owner] || '#ffffff', 0.64);
           ctx.lineWidth = Math.max(1.2, Math.min(2.8, ppd / 12));
           ctx.beginPath();
           for (let d = x0 - (y1 - y0); d < x1 + 30; d += 5) { ctx.moveTo(d, y1); ctx.lineTo(d + (y1 - y0), y0); }
@@ -130,13 +168,13 @@ export function drawLand(self: any, ctx: CanvasRenderingContext2D) {
           ctx.restore();
         }
         self.traceRings(ctx, rings);
-        ctx.strokeStyle = hexToRgba(self.colorHex[controller] || '#ffffff', 0.88);
-        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = hexToRgba(self.colorHex[controller] || '#ffffff', 0.9);
+        ctx.lineWidth = 1.3;
         ctx.stroke();
       }
     }
   } else {
-    // Shallow coastal water glow: two soft strokes behind the land fill (cheap, no shadows).
+    // Shallow coastal water glow behind the land fill (cheap layered strokes, no shadows).
     if (w.lod0.length >= w.meta.countries.length) {
       ctx.save();
       ctx.lineJoin = 'round';
@@ -147,15 +185,28 @@ export function drawLand(self: any, ctx: CanvasRenderingContext2D) {
         const rings = w.lod0[cid];
         if (!rings || !rings.length) continue;
         self.traceRings(ctx, rings);
-        ctx.strokeStyle = 'rgba(92,190,232,0.075)';
-        ctx.lineWidth = 9;
+        ctx.strokeStyle = 'rgba(106,226,248,0.11)';
+        ctx.lineWidth = 10;
         ctx.stroke();
-        ctx.strokeStyle = 'rgba(128,216,246,0.10)';
-        ctx.lineWidth = 4;
+        ctx.strokeStyle = 'rgba(166,240,255,0.16)';
+        ctx.lineWidth = 4.5;
         ctx.stroke();
       }
       ctx.restore();
     }
+    // Draw the biome/relief texture once clipped to all visible provinces, then wash
+    // each province with its owner/controller color so relief stays visible underneath.
+    const visibleRings: number[][][] = [];
+    for (let pid = 0; pid < n; pid++) {
+      const b = w.provinceBBox;
+      if (!self.inViewBBox(b[pid * 4], b[pid * 4 + 1], b[pid * 4 + 2], b[pid * 4 + 3])) continue;
+      const rings = lod[pid];
+      if (rings && rings.length) visibleRings.push(rings);
+    }
+    const visibleLandPath = self.buildRingsPath(visibleRings);
+    landLightPath = visibleLandPath;
+    self.drawTerrainDepth(ctx, visibleLandPath);
+    const tint = self.layers.terrain ? self.colorTint : self.colorFill;
     let front: Uint8Array | null = null;
     if (v && ppd >= 4.5 && v.provinces.length === n) {
       const ctrl = new Uint8Array(n);
@@ -187,11 +238,11 @@ export function drawLand(self: any, ctx: CanvasRenderingContext2D) {
       const controller = ps ? Math.min(ps.controller, w.meta.countries.length - 1) : m.c;
       const owner = ps ? Math.min(ps.owner, w.meta.countries.length - 1) : m.c;
       self.traceRings(ctx, rings);
-      ctx.fillStyle = self.colorFill[controller] || 'rgba(70,120,170,0.82)';
+      ctx.fillStyle = tint[controller] || 'rgba(70,120,170,0.84)';
       ctx.fill('evenodd');
       if (self.qualityLevel > 0) {
         const tone = ((pid * 2654435761) >>> 0) % 1000;
-        ctx.fillStyle = tone > 520 ? 'rgba(255,246,226,0.032)' : 'rgba(3,10,20,0.045)';
+        ctx.fillStyle = tone > 520 ? 'rgba(255,246,226,0.045)' : 'rgba(3,10,20,0.05)';
         ctx.fill('evenodd');
       }
       if (!showProvinceBorders) {
@@ -207,7 +258,7 @@ export function drawLand(self: any, ctx: CanvasRenderingContext2D) {
         const y0 = self.toScreen(b[pid * 4], b[pid * 4 + 3])[1];
         const x1 = self.toScreen(b[pid * 4 + 2], b[pid * 4 + 1])[0];
         const y1 = self.toScreen(b[pid * 4 + 2], b[pid * 4 + 1])[1];
-        ctx.strokeStyle = hexToRgba(self.colorHex[owner] || '#ffffff', 0.62);
+        ctx.strokeStyle = hexToRgba(self.colorHex[owner] || '#ffffff', 0.64);
         ctx.lineWidth = Math.max(1.4, Math.min(3.2, ppd / 14));
         const gap = ppd > 12 ? 7 : 5;
         ctx.beginPath();
@@ -217,27 +268,21 @@ export function drawLand(self: any, ctx: CanvasRenderingContext2D) {
         ctx.stroke();
         ctx.restore();
       }
-      if (self.layers.terrain && ppd >= 2.6) {
-        const tc = TERRAIN_COLORS[m.terrain] || 'rgba(110,160,80,0.14)';
-        self.traceRings(ctx, rings);
-        ctx.fillStyle = tc;
-        ctx.fill('evenodd');
-      }
       if (showProvinceBorders) {
         const area = Math.max(0.02, m.area || 0.5);
         const smallFaint = Math.max(0.28, Math.min(1, Math.pow(area / 2.2, 0.34)));
         const alpha = provAlpha * smallFaint;
-        if (alpha > 0.008) {
+        if (alpha > 0.006) {
           self.traceRings(ctx, rings);
           ctx.strokeStyle = `rgba(6,15,26,${alpha.toFixed(3)})`;
-          ctx.lineWidth = 0.35 + Math.min(0.28, ppd / 120);
+          ctx.lineWidth = 0.28 + Math.min(0.22, ppd / 160);
           ctx.stroke();
         }
       }
       if (ps && ps.controller !== m.c) {
         const c = Math.min(ps.controller, w.meta.countries.length - 1);
         self.traceRings(ctx, rings);
-        ctx.strokeStyle = hexToRgba(self.colorHex[c] || '#ffffff', 0.92);
+        ctx.strokeStyle = hexToRgba(self.colorHex[c] || '#ffffff', 0.94);
         ctx.lineWidth = ppd >= 12 ? 2.1 : 1.5;
         ctx.stroke();
       }
@@ -250,7 +295,11 @@ export function drawLand(self: any, ctx: CanvasRenderingContext2D) {
       }
     }
   }
-  // Clear, zoom-adaptive country borders (dynamic: changed provinces above carry the new controller outline).
+  // Directional sun/shadow wash over the ownership colors (soft-light, clipped to land)
+  // keeps the political map rich and dimensional instead of flat fills.
+  self.drawLandLighting(ctx, landLightPath);
+  // Crisp, strong country borders over the soft terrain (dynamic: changed provinces above
+  // carry their new controller outline; province borders remain much fainter).
   if (ppd >= 0.85) {
     const controlled = new Uint8Array(w.meta.countries.length);
     if (v && v.provinces.length === n) {
@@ -272,16 +321,26 @@ export function drawLand(self: any, ctx: CanvasRenderingContext2D) {
       if (!rings || !rings.length) continue;
       self.traceRings(ctx, rings);
       if (ownCid === cid) {
-        ctx.strokeStyle = 'rgba(255,238,190,0.88)';
-        ctx.lineWidth = Math.max(1.1, Math.min(2.2, 0.8 + ppd * 0.06));
-        ctx.shadowColor = 'rgba(255,205,105,0.45)';
-        ctx.shadowBlur = ppd >= 6 ? 5 : 0;
-      } else {
-        ctx.strokeStyle = 'rgba(4,11,20,0.72)';
-        ctx.lineWidth = Math.max(0.75, Math.min(1.9, 0.6 + ppd * 0.055));
+        ctx.strokeStyle = 'rgba(255,198,84,0.28)';
+        ctx.lineWidth = Math.max(2.6, Math.min(4.4, 2.0 + ppd * 0.08));
+        ctx.shadowColor = 'rgba(255,198,84,0.55)';
+        ctx.shadowBlur = ppd >= 6 ? 7 : 2;
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(255,246,206,0.98)';
+        ctx.lineWidth = Math.max(1.25, Math.min(2.3, 0.9 + ppd * 0.065));
         ctx.shadowBlur = 0;
+        ctx.stroke();
+      } else {
+        // Slight depth: a wider soft dark halo under the crisp country border.
+        const baseW = Math.max(0.95, Math.min(2.35, 0.82 + ppd * 0.065));
+        ctx.strokeStyle = 'rgba(2,12,24,0.28)';
+        ctx.lineWidth = baseW + 1.7;
+        ctx.shadowBlur = 0;
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(5,18,34,0.92)';
+        ctx.lineWidth = baseW;
+        ctx.stroke();
       }
-      ctx.stroke();
     }
     ctx.restore();
   }
@@ -335,7 +394,99 @@ export function drawGraphRoads(self: any, ctx: CanvasRenderingContext2D) {
   ctx.lineJoin = 'round';
   if (ppd >= 8.5) drawLines(w.roads, ppd > 20 ? 1.05 : 0.55, `rgba(250,214,142,${ppd > 18 ? 0.34 : 0.20})`);
   if (ppd >= 11) drawLines(w.rails, ppd > 20 ? 0.85 : 0.5, `rgba(150,210,245,${ppd > 20 ? 0.26 : 0.15})`, ppd > 18 ? [4, 3] : []);
-  if (ppd >= 12 && w.rivers.length) drawLines(w.rivers, ppd > 20 ? 0.9 : 0.55, 'rgba(88,168,225,0.30)');
+  if (ppd >= 9 && w.rivers.length) drawLines(w.rivers, ppd > 20 ? 1.25 : 0.85, 'rgba(96,182,238,0.46)');
+  ctx.restore();
+}
+
+function drawCityMarker(ctx: CanvasRenderingContext2D, x: number, y: number, capital: boolean, quality: number) {
+  ctx.save();
+  const s = capital ? (quality > 0 ? 1.05 : 0.95) : (quality > 0 ? 0.82 : 0.72);
+  // Soft drop shadow under the marker so it lifts off the relief.
+  ctx.fillStyle = 'rgba(3,12,24,0.34)';
+  ctx.beginPath();
+  ctx.moveTo(x + 0.6, y - 8.4 * s); ctx.lineTo(x + 6.4 * s + 0.6, y + 0.6); ctx.lineTo(x + 0.6, y + 6.2 * s); ctx.lineTo(x - 5.2 * s + 0.6, y + 0.6); ctx.closePath();
+  ctx.fill();
+  if (capital) {
+    // Four-point command star with beveled facets (designed icon, not a dot).
+    const R = 7.4 * s, r = 2.5 * s;
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const ang = -Math.PI / 2 + (i * Math.PI) / 4;
+      const rad = i % 2 === 0 ? R : r;
+      const px = x + Math.cos(ang) * rad, py = y + Math.sin(ang) * rad;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    const g = ctx.createLinearGradient(x - R, y - R, x + R, y + R);
+    g.addColorStop(0, '#fff8d8'); g.addColorStop(0.5, '#ffd37c'); g.addColorStop(1, '#e98d3a');
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(54,28,6,0.9)';
+    ctx.lineWidth = 1.15;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x, y - R * 0.7); ctx.lineTo(x, y + R * 0.6);
+    ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+    ctx.lineWidth = 0.85;
+    ctx.stroke();
+  } else {
+    // City crest: faceted diamond with light top facet.
+    const R = 5.4 * s;
+    ctx.beginPath();
+    ctx.moveTo(x, y - R); ctx.lineTo(x + R * 0.82, y); ctx.lineTo(x, y + R); ctx.lineTo(x - R * 0.82, y); ctx.closePath();
+    ctx.fillStyle = '#e9f6ff';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(x, y - R); ctx.lineTo(x + R * 0.82, y); ctx.lineTo(x, y); ctx.closePath();
+    ctx.fillStyle = 'rgba(105,190,238,0.72)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(15,58,92,0.9)';
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(x, y - R); ctx.lineTo(x + R * 0.82, y); ctx.lineTo(x, y + R); ctx.lineTo(x - R * 0.82, y); ctx.closePath();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawPortIcon(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(4,20,34,0.72)';
+  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(x - 6, y + 3); ctx.lineTo(x + 6, y + 3); ctx.lineTo(x + 4, y + 6.5); ctx.lineTo(x - 4, y + 6.5); ctx.closePath();
+  ctx.stroke();
+  ctx.fillStyle = '#8fe6ff';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(10,40,62,0.9)';
+  ctx.lineWidth = 0.9;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x, y + 2); ctx.lineTo(x, y - 4.5);
+  ctx.moveTo(x, y - 4.5); ctx.lineTo(x + 3.4, y - 2.2); ctx.lineTo(x, y - 1);
+  ctx.strokeStyle = '#d9f6ff';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawAirportIcon(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(4,20,34,0.72)';
+  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+  ctx.lineWidth = 2.6;
+  // Angular delta-wing aircraft glyph.
+  ctx.beginPath();
+  ctx.moveTo(x, y - 6.5); ctx.lineTo(x + 1.7, y - 1.2); ctx.lineTo(x + 6.2, y + 2.2);
+  ctx.lineTo(x + 1.6, y + 2.4); ctx.lineTo(x, y + 6); ctx.lineTo(x - 1.6, y + 2.4);
+  ctx.lineTo(x - 6.2, y + 2.2); ctx.lineTo(x - 1.7, y - 1.2); ctx.closePath();
+  ctx.stroke();
+  ctx.fillStyle = '#fff0bf';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(62,40,10,0.9)';
+  ctx.lineWidth = 0.85;
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -543,8 +694,31 @@ export function drawLabels(self: any, ctx: CanvasRenderingContext2D) {
       const th = size + 6;
       if (!fits(x, y - 11, tw, th, 2)) continue;
       boxes.push({ x0: x - tw / 2, y0: y - 11 - th / 2, x1: x + tw / 2, y1: y - 11 + th / 2 });
+      drawCityMarker(ctx, x, y, c.cap, self.qualityLevel);
       self.drawPill(ctx, x, y - 11, text, c.cap ? '#ffe2a4' : 'rgba(232,241,250,0.92)', size, c.cap ? 'rgba(255,205,105,0.48)' : 'rgba(130,180,225,0.18)');
       cityCount++;
+    }
+    // Ports and airports as designed glyphs only at close zoom, decluttered by
+    // facility weight and label collision boxes.
+    if (ppd >= 18 && (w.points.ports.length || w.points.airports.length)) {
+      const iconCap = self.qualityTier === 'low' ? 6 : 12;
+      const drawFacility = (list: Array<{ lat: number; lon: number; p?: number }>, kind: 'port' | 'air'): void => {
+        let drawn = 0;
+        const sorted = list
+          .filter((f) => self.inViewBBox(f.lon - 0.5, f.lat - 0.5, f.lon + 0.5, f.lat + 0.5))
+          .sort((a, b) => (b.p || 0) - (a.p || 0));
+        for (const f of sorted) {
+          if (drawn >= iconCap) break;
+          const [ix, iy] = self.toScreen(f.lon, f.lat);
+          if (!self.pointNearView(ix, iy)) continue;
+          if (!fits(ix, iy, 14, 14, 1)) continue;
+          boxes.push({ x0: ix - 7, y0: iy - 7, x1: ix + 7, y1: iy + 7 });
+          if (kind === 'port') drawPortIcon(ctx, ix, iy); else drawAirportIcon(ctx, ix, iy);
+          drawn++;
+        }
+      };
+      drawFacility(w.points.ports, 'port');
+      drawFacility(w.points.airports, 'air');
     }
   }
 

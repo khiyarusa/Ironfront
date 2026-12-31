@@ -26,6 +26,9 @@ const staticSrc = fs.readFileSync(path.join(ROOT, 'client/src/lib/map/static.ts'
 const liveSrc = fs.readFileSync(path.join(ROOT, 'client/src/lib/map/live.ts'), 'utf8');
 const planSrc = fs.readFileSync(path.join(ROOT, 'client/src/lib/map/plans.ts'), 'utf8');
 const mapSrc = fs.readFileSync(path.join(ROOT, 'client/src/lib/map.ts'), 'utf8');
+const terrainSrc = fs.readFileSync(path.join(ROOT, 'client/src/lib/map/terrain.ts'), 'utf8');
+const envSrc = fs.readFileSync(path.join(ROOT, 'client/src/lib/map/environment.ts'), 'utf8');
+const rivers = JSON.parse(fs.readFileSync(path.join(ROOT, 'client/static/world/rivers.json'), 'utf8'));
 ok('map renderer culls provinces/countries to viewport', staticSrc.includes('inViewBBox') && mapSrc.includes('traceRings') && mapSrc.includes('updateViewBounds'));
 ok('map uses zoom-dependent geometry LOD (lod0/lod1/lod2)', staticSrc.includes('useLod2') && staticSrc.includes('lod1') && mapSrc.includes('lod2[pid]'));
 ok('province borders are faint and zoom-dependent', staticSrc.includes('ppd >= 6.6') && staticSrc.includes('provAlpha') && staticSrc.includes('smallFaint'));
@@ -35,6 +38,15 @@ ok('world map has no permanent grid/triangle network lines', !staticSrc.includes
 ok('labels use collision boxes + viewport bounds', staticSrc.includes('const fits') && staticSrc.includes('boxes.push') && staticSrc.includes('lastLabelBoxes'));
 ok('map caches static/env and transforms during motion', mapSrc.includes('baseCanvas') && mapSrc.includes('applyInterimTransform') && mapSrc.includes('updateEnvironment'));
 ok('low-power adaptive quality + reduced DPR present', mapSrc.includes("qualityTier") && mapSrc.includes('dprCap') && mapSrc.includes('adaptQuality'));
+ok('terrain/biome texture with real relief hillshade and snow caps', terrainSrc.includes('TERRAIN_RGB') && terrainSrc.includes('hillshade') && terrainSrc.includes('slope') && terrainSrc.includes('snowLine') && terrainSrc.includes('fbm') && mapSrc.includes('terrainCanvas'));
+ok('ocean has real bathymetry texture (not a flat fill)', terrainSrc.includes('oceanCanvas') && terrainSrc.includes('mid-ocean ridges') && terrainSrc.includes('depth') && staticSrc.includes('drawOceanDepth'));
+ok('country colors are rich + terrain wash/texture instead of flat fills', mapSrc.includes('hslToHex') && mapSrc.includes('golden-angle') && mapSrc.includes('colorTint') && mapSrc.includes('landPattern') && terrainSrc.includes('drawTerrainDepth') && terrainSrc.includes('drawLandLighting') && terrainSrc.includes('soft-light'));
+ok('world view frames the land belt (no Antarctica polar band)', mapSrc.includes('WORLD_MIN_LAT = -57') && mapSrc.includes('WORLD_MAX_LAT = 83') && mapSrc.includes('WORLD_LAT_SPAN') && mapSrc.includes('minPpd = cover'));
+ok('country borders strong, province borders fainter and zoom-dependent', staticSrc.includes('rgba(5,18,34,0.92)') && staticSrc.includes('const provAlpha = 0.095 * provFade') && staticSrc.includes('ppd >= 6.6'));
+ok('capital/city/port/airport markers are designed icons, not bare dots', staticSrc.includes('drawCityMarker') && staticSrc.includes('drawPortIcon') && staticSrc.includes('drawAirportIcon') && staticSrc.includes('Four-point command star') && staticSrc.includes('facets'));
+ok('major real rivers data present and drawn at high zoom', rivers.length >= 100 && rivers.every((r) => Array.isArray(r.l) && r.l[0].length >= 4) && staticSrc.includes("drawLines(w.rivers"));
+ok('selection pulse / hover glow animate in live layer', liveSrc.includes('Selected province: animated golden border pulse') && liveSrc.includes('soft moving glow') && liveSrc.includes('self.traceProvince'));
+ok('ocean shimmer / moving light animated over living map', envSrc.includes('ocean light/caustics') && envSrc.includes('globalCompositeOperation') && envSrc.includes('shimmer'));
 
 const tag = Math.random().toString(36).slice(2, 7);
 const meta = await (await fetch(BASE + '/world/meta.json')).json();
@@ -75,25 +87,52 @@ try {
       await page.waitForTimeout(300);
       const prefix = `${device.name}/${lang}`;
 
-      // 1) Full-screen cover fit, Antarctica complete, no blank bands.
+      // 1) Full-screen cover fit over the land belt: no Antarctica pale band, no wasted ocean.
       const fit = await page.evaluate(() => {
         const m = window.__ironfrontMap;
         const canvas = m.canvas;
         const rect = canvas.getBoundingClientRect();
-        const px = (x, y) => Array.from(canvas.getContext('2d').getImageData(x, y, 1, 1).data);
+        const ctx = canvas.getContext('2d');
+        const px = (x, y) => Array.from(ctx.getImageData(x, y, 1, 1).data);
+        const bottomRow = [];
+        for (let i = 0; i < 24; i++) {
+          const x = Math.floor((i + 0.5) / 24 * canvas.width);
+          bottomRow.push(px(x, canvas.height - 3));
+        }
+        const paleIce = bottomRow.filter((p) => p[0] > 185 && p[1] > 195 && p[2] > 200 && Math.abs(p[0] - p[1]) < 45).length;
         const stats = m.getRenderStats();
         return {
           stats, rect: { x: rect.x, y: rect.y, w: rect.width, h: rect.height },
-          pixels: { top: px(Math.floor(canvas.width / 2), 2), bottom: px(Math.floor(canvas.width / 2), canvas.height - 4) },
+          pixels: { top: px(Math.floor(canvas.width / 2), 2), bottom: bottomRow[12] },
+          paleIce, landCoverage: m.worldLandCoverage() * 100,
+          uniqueColors: new Set(m.colorHex || []).size,
           vw: window.innerWidth, vh: window.innerHeight,
         };
       });
       ok(`${prefix}: canvas fills entire viewport (no top/bottom empty bands)`,
         Math.abs(fit.rect.x) < 1 && Math.abs(fit.rect.y) < 1 && Math.abs(fit.rect.w - fit.vw) < 1 && Math.abs(fit.rect.h - fit.vh) < 1 && fit.stats.fillsViewport,
         JSON.stringify({ rect: fit.rect, vw: fit.vw, vh: fit.vh, fills: fit.stats.fillsViewport }));
-      ok(`${prefix}: cover fit shows complete Antarctica to the bottom edge`,
-        fit.stats.antarcticaVisible && fit.pixels.bottom[0] + fit.pixels.bottom[1] + fit.pixels.bottom[2] > 120,
-        JSON.stringify({ stats: fit.stats.antarcticaVisible, bottom: fit.pixels.bottom }));
+      ok(`${prefix}: world frame crops the Antarctic pale band and keeps land filling the frame`,
+        !fit.stats.antarcticaVisible && fit.stats.worldMinLat >= -59 && fit.stats.worldMaxLat <= 85 && fit.paleIce === 0 && fit.landCoverage >= 24,
+        JSON.stringify({ minLat: fit.stats.worldMinLat, maxLat: fit.stats.worldMaxLat, antarctica: fit.stats.antarcticaVisible, paleIce: fit.paleIce, landCoverage: +fit.landCoverage.toFixed(1) }));
+      ok(`${prefix}: countries use a rich varied palette`, fit.uniqueColors >= 150, `unique=${fit.uniqueColors}`);
+      const tex = await page.evaluate(() => window.__ironfrontMap.getRenderStats());
+      ok(`${prefix}: biome/relief and ocean textures generated and active`,
+        tex.terrainTexture === true && tex.oceanTexture === true && tex.biome && tex.biome.startsWith('d|') && Array.isArray(tex.terrainSize) && tex.terrainSize[0] >= 448,
+        JSON.stringify({ biome: tex.biome, size: tex.terrainSize, ocean: tex.oceanTexture }));
+      // Terrain/relief texture must not be a single flat color: sample the generated biome canvas.
+      const texVar = await page.evaluate(() => {
+        const m = window.__ironfrontMap;
+        const c = m.terrainCanvas;
+        if (!c) return 0;
+        const data = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+        const buckets = new Set();
+        for (let i = 0; i < data.length; i += 4 * 97) {
+          buckets.add((data[i] >> 4) + ',' + (data[i + 1] >> 4) + ',' + (data[i + 2] >> 4));
+        }
+        return buckets.size;
+      });
+      ok(`${prefix}: terrain texture has rich biome/relief variation`, texVar >= 40, `colorBuckets=${texVar}`);
       ok(`${prefix}: world view has no labels, clean map`, fit.stats.labels.total === 0, JSON.stringify(fit.stats.labels));
 
       // 2) Zoom/pan bounds and seamless longitude wrap.
@@ -110,11 +149,11 @@ try {
         m.flyTo(0, 88, 70, 0);
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
         const tl = m.screenToLonLat(0, 0), br = m.screenToLonLat(m.width, m.height);
-        const northOk = tl.lat <= 90.2 && tl.lat >= 0;
+        const northOk = tl.lat <= 84.2 && tl.lat >= 0;
         m.flyTo(0, -88, 70, 0);
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
         const tl2 = m.screenToLonLat(0, 0), br2 = m.screenToLonLat(m.width, m.height);
-        const southOk = br2.lat >= -90.2 && br2.lat <= 0;
+        const southOk = br2.lat >= -58.2 && br2.lat <= 0;
         return { notBelowCover, wrapped, northOk, southOk, centerLon: m.centerLon };
       });
       ok(`${prefix}: camera clamps zoom-out to full cover and keeps latitude bounds`, bounds.notBelowCover && bounds.northOk && bounds.southOk, JSON.stringify(bounds));

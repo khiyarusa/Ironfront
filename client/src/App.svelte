@@ -2,7 +2,7 @@
   import { onMount, onDestroy } from 'svelte';
   import { MapRenderer, defaultLayers } from './lib/map';
   import { loadWorldBase, loadWorldDetail } from './lib/world';
-  import { t, fmtNum, countryName, countryBadge, errorText } from './lib/i18n';
+  import { t, fmtNum, countryName, countryBadge, errorText, cleanDisplayName } from './lib/i18n';
   import {
     getToken, setToken, apiMe, apiRegister, apiLogin, apiLogout, apiPickCountry, apiSnapshot,
     GameSocket, applyDelta, searchWorld, apiProfile, apiReplay, type SearchEntry,
@@ -118,6 +118,7 @@
   $: myCountryCid = view ? view.your_country : null;
   $: myCountry = metaCountry(world, myCountryCid);
   $: myCountryPub = view && myCountryCid !== null ? view.countries[myCountryCid] : null;
+  $: myDisplayName = cleanDisplayName(user?.username, myCountry ? countryName(myCountry, lang) : null, lang);
   $: pickingMode = !!user && !!view && view.your_country === null;
   $: pickedCountry = pickingMode && pickCid !== null ? metaCountry(world, pickCid) : null;
   $: pickedCountryPub = pickingMode && pickCid !== null && view ? view.countries[pickCid] : null;
@@ -875,7 +876,7 @@
       {#if user}
         <button class="user-chip" on:click={() => (showDiplomacy = !showDiplomacy)} title={tr('myCountry')}>
           {#if myCountry}<span class="flag">{countryBadge(myCountry.iso2)}</span>{/if}
-          <span class="user-name">{user.username}</span>
+          <span class="user-name">{myDisplayName}</span>
         </button>
         <button class="icon-btn" on:click={logout} aria-label={tr('logout')} title={tr('logout')} data-testid="logout-btn">
           <svg viewBox="0 0 20 20"><path d="M8 4H4v12h4M12.5 6.5L16 10l-3.5 3.5M16 10H8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>

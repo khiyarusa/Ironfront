@@ -8,6 +8,7 @@ import * as StaticMap from './map/static';
 import * as LiveMap from './map/live';
 import * as EnvMap from './map/environment';
 import * as PlanMap from './map/plans';
+import * as TerrainMap from './map/terrain';
 export { defaultLayers };
 export type { Layers, MapCallbacks };
 
@@ -25,6 +26,32 @@ function ringMeta(ring: number[]): RingMeta {
   m = { minLon, maxLon, minLat, maxLat };
   ringMetaCache.set(ring, m);
   return m;
+}
+
+// World framing: exclude the empty polar ocean/Antarctica band and frame the
+// inhabited land belt so land fills the screen sensibly on mobile and desktop.
+const WORLD_MIN_LAT = -57;
+const WORLD_MAX_LAT = 83;
+const WORLD_LAT_SPAN = WORLD_MAX_LAT - WORLD_MIN_LAT;
+const WORLD_CENTER_LAT = (WORLD_MIN_LAT + WORLD_MAX_LAT) / 2;
+const WORLD_CENTER_LON = 20;
+
+function hslToHex(h: number, s: number, l: number): string {
+  const hue = ((h % 360) + 360) % 360;
+  const sat = Math.max(0, Math.min(100, s)) / 100;
+  const lig = Math.max(0, Math.min(100, l)) / 100;
+  const c = (1 - Math.abs(2 * lig - 1)) * sat;
+  const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
+  const m = lig - c / 2;
+  let r = 0, g = 0, b = 0;
+  if (hue < 60) { r = c; g = x; }
+  else if (hue < 120) { r = x; g = c; }
+  else if (hue < 180) { g = c; b = x; }
+  else if (hue < 240) { g = x; b = c; }
+  else if (hue < 300) { r = x; b = c; }
+  else { r = c; b = x; }
+  const hex = (v: number) => Math.round((v + m) * 255).toString(16).padStart(2, '0');
+  return `#${hex(r)}${hex(g)}${hex(b)}`;
 }
 
 export class MapRenderer {
@@ -48,8 +75,8 @@ export class MapRenderer {
   reducedMotion = false;
   colorBlindMode = false;
 
-  centerLon = 10;
-  centerLat = 20;
+  centerLon = WORLD_CENTER_LON;
+  centerLat = WORLD_CENTER_LAT;
   ppd = 4;
   minPpd = 1;
   maxPpd = 130;
@@ -95,8 +122,14 @@ export class MapRenderer {
   private labelWidthCache = new Map<string, number>();
   private colorHex: string[] = [];
   private colorFill: string[] = [];
+  private colorTint: string[] = [];
   private colorLow: string[] = [];
   private colorLine: string[] = [];
+  private colorHi: string[] = [];
+  private landPattern: CanvasPattern | null = null;
+  terrainCanvas: HTMLCanvasElement | null = null;
+  oceanCanvas: HTMLCanvasElement | null = null;
+  terrainKey = '';
   private lastProvSig = '';
   private lastCountrySig = '';
   private pulses = new Map<number, number>();
@@ -132,6 +165,7 @@ export class MapRenderer {
     this.baseCanvas = document.createElement('canvas');
     this.baseCtx = this.baseCanvas.getContext('2d', { alpha: false })!;
     this.callbacks = callbacks;
+    this.landPattern = this.makeLandPattern();
     this.eventTarget = canvas.parentElement || canvas;
     this.rootEl = canvas.closest('.map-root') as HTMLElement | null;
     try { this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { this.reducedMotion = false; }
@@ -140,6 +174,32 @@ export class MapRenderer {
     this.attachEvents();
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(canvas.parentElement || canvas);
+  }
+
+  private makeLandPattern(): CanvasPattern | null {
+    try {
+      const c = document.createElement('canvas');
+      c.width = 72; c.height = 72;
+      const p = c.getContext('2d');
+      if (!p) return null;
+      let seed = 20261231;
+      const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+      // Subtle grain + soft relief strokes give every country a printed-map texture
+      // instead of a flat fill. The tile is tiny and generated once at startup.
+      for (let i = 0; i < 230; i++) {
+        const x = rnd() * 72, y = rnd() * 72, r = 0.35 + rnd() * 0.95;
+        const light = rnd() > 0.46;
+        p.fillStyle = light ? `rgba(255,255,255,${(0.07 + rnd() * 0.09).toFixed(3)})` : `rgba(4,18,34,${(0.06 + rnd() * 0.09).toFixed(3)})`;
+        p.beginPath(); p.arc(x, y, r, 0, Math.PI * 2); p.fill();
+      }
+      p.lineWidth = 0.6;
+      for (let i = 0; i < 26; i++) {
+        const x = rnd() * 72, y = rnd() * 72, len = 5 + rnd() * 12;
+        p.strokeStyle = rnd() > 0.5 ? 'rgba(255,255,255,0.055)' : 'rgba(5,20,36,0.065)';
+        p.beginPath(); p.moveTo(x, y); p.lineTo(x + len * 0.55, y - len); p.stroke();
+      }
+      return this.staticCtx.createPattern(c, 'repeat');
+    } catch { return null; }
   }
 
   detectCapability() {
@@ -173,10 +233,14 @@ export class MapRenderer {
       ppd: +this.ppd.toFixed(3),
       centerLon: +this.centerLon.toFixed(3), centerLat: +this.centerLat.toFixed(3),
       minPpd: +this.minPpd.toFixed(3),
-      worldHeightPx: Math.round(180 * this.ppd),
+      worldHeightPx: Math.round(WORLD_LAT_SPAN * this.ppd),
       worldWidthPx: Math.round(360 * this.ppd),
-      fillsViewport: 180 * this.ppd >= this.height - 1 && (360 * this.ppd >= this.width - 1),
-      antarcticaVisible: this.centerLat - (this.height / 2) / this.ppd <= -89.5,
+      fillsViewport: WORLD_LAT_SPAN * this.ppd >= this.height - 1 && (360 * this.ppd >= this.width - 1),
+      antarcticaVisible: this.viewMinLat <= -60,
+      worldMinLat: +this.viewMinLat.toFixed(2),
+      worldMaxLat: +this.viewMaxLat.toFixed(2),
+      worldCenterLat: +this.centerLat.toFixed(2),
+      worldFrameSpan: WORLD_LAT_SPAN,
       labels: { ...this.lastLabelStats },
       frameEmaMs: +this.frameEma.toFixed(2),
       renderFrames: this.renderFrames,
@@ -184,6 +248,7 @@ export class MapRenderer {
       liveMs: +this.liveMsEma.toFixed(2),
       envMs: +this.envMsEma.toFixed(2),
       drawMs: +this.drawMsEma.toFixed(2),
+      ...TerrainMap.terrainTextureStats(this),
     };
   }
 
@@ -229,17 +294,41 @@ export class MapRenderer {
     const n = w.meta.countries.length;
     this.colorHex = new Array(n);
     this.colorFill = new Array(n);
+    this.colorTint = new Array(n);
     this.colorLow = new Array(n);
     this.colorLine = new Array(n);
+    this.colorHi = new Array(n);
+    // Rich, varied political palette: each country gets its own stable hue from a golden-angle
+    // spread + saturation/lightness jitter, so the 258 countries never collapse to a small
+    // repeated swatch set and no fill is flat.
     const CB = ['#0072B2', '#E69F00', '#009E73', '#CC79A7', '#56B4E9', '#D55E00', '#F0E442', '#8C8C8C'];
     for (let i = 0; i < n; i++) {
       const metaC = w.meta.countries[i] as any;
-      let c = this.colorBlindMode ? CB[i % CB.length] : (metaC.color || '#3f7fbf');
-      if (!this.colorBlindMode && (metaC.id === 'ATA' || metaC.iso2 === 'AQ')) c = '#b8d7e4';
+      let c: string;
+      if (this.colorBlindMode) {
+        c = CB[i % CB.length];
+      } else if (metaC.id === 'ATA' || metaC.iso2 === 'AQ') {
+        // Antarctica stays a muted icy slate if a player pans far south; the default
+        // world frame keeps it out of view, so no pale band sits under the map.
+        c = '#7fa3b5';
+      } else {
+        const key = `${metaC.id || ''}|${metaC.iso2 || ''}|${metaC.name || i}`;
+        let h = 2166136261 >>> 0;
+        for (let k = 0; k < key.length; k++) { h ^= key.charCodeAt(k); h = Math.imul(h, 16777619) >>> 0; }
+        // Golden-angle spread keeps neighbours distinct; hash adds stable per-country variation.
+        const hue = (i * 137.508 + (h % 29) - 14 + 360) % 360;
+        const sat = 50 + ((h >>> 7) % 21);
+        const lig = 45 + ((h >>> 15) % 17);
+        c = hslToHex(hue, sat, lig);
+      }
       this.colorHex[i] = c;
-      this.colorFill[i] = hexToRgba(c, 0.82);
-      this.colorLow[i] = hexToRgba(c, 0.30);
-      this.colorLine[i] = shadeHex(c, 0.62);
+      this.colorFill[i] = hexToRgba(c, 0.95);
+      // Translucent political wash drawn over the biome/relief texture: ownership colors
+      // stay distinct while the terrain underneath remains visible.
+      this.colorTint[i] = hexToRgba(c, 0.58);
+      this.colorLow[i] = hexToRgba(c, 0.32);
+      this.colorLine[i] = shadeHex(c, 0.54);
+      this.colorHi[i] = hexToRgba(shadeHex(c, 1.26), 0.74);
     }
   }
 
@@ -361,32 +450,34 @@ export class MapRenderer {
     this.envKey = '';
     this.clearInterimTransform();
     this.hasRendered = false;
-    // Cover fit: the map always fills the whole viewport (no letterbox bars), latitude
-    // completes Antarctica, and longitude wraps seamlessly on narrow portrait screens.
-    const cover = Math.max(w / 360, h / 180);
+    // Cover fit over the inhabited land belt (no Antarctica band / polar ocean waste):
+    // the map always fills the whole viewport, latitude is clamped to the land frame,
+    // and longitude wraps seamlessly on narrow portrait screens.
+    const cover = Math.max(w / 360, h / WORLD_LAT_SPAN);
     this.minPpd = cover;
     this.maxPpd = Math.max(120, cover * 46);
     if (first || this.ppd < this.minPpd || this.ppd > this.maxPpd || !Number.isFinite(this.ppd)) {
       this.ppd = cover;
-      this.centerLon = 10;
-      this.centerLat = 0;
+      this.centerLon = WORLD_CENTER_LON;
+      this.centerLat = WORLD_CENTER_LAT;
     }
     this.clampCamera();
     this.dirtyStatic();
   }
 
   fitWorld(animated = true) {
-    // Cover the viewport exactly: full latitude (including Antarctica), horizontal wrap.
-    const target = Math.max(this.width / 360, this.height / 180);
+    // Frame the land belt edge-to-edge: full width cover, latitude cropped above
+    // Antarctica and below the high Arctic, with seamless longitude wrap.
+    const target = Math.max(this.width / 360, this.height / WORLD_LAT_SPAN);
     if (animated && !this.reducedMotion) {
-      this.flyTo(10, 0, target, 520);
+      this.flyTo(WORLD_CENTER_LON, WORLD_CENTER_LAT, target, 520);
     } else {
       this.anim = null;
       this.inertia.active = false;
       this.interacting = false;
       if (this.settleTimer) { clearTimeout(this.settleTimer); this.settleTimer = null; }
-      this.centerLon = 10;
-      this.centerLat = 0;
+      this.centerLon = WORLD_CENTER_LON;
+      this.centerLat = WORLD_CENTER_LAT;
       this.ppd = target;
       this.clampCamera();
       this.clearInterimTransform();
@@ -444,14 +535,38 @@ export class MapRenderer {
 
   clampCamera() {
     this.ppd = Math.max(this.minPpd, Math.min(this.maxPpd, this.ppd));
-    // Keep the viewport inside latitude bounds when zoomed in; at cover fit the full
-    // -90..90 span is visible with Antarctica complete.
+    // Bounded pan: the viewport stays inside the framed land belt (no polar emptiness).
     const halfLat = this.height / (2 * this.ppd);
-    const maxCenter = Math.max(0, 90 - halfLat);
-    this.centerLat = Math.max(-maxCenter, Math.min(maxCenter, this.centerLat));
+    const minCenter = WORLD_MIN_LAT + halfLat;
+    const maxCenter = WORLD_MAX_LAT - halfLat;
+    if (minCenter <= maxCenter) this.centerLat = Math.max(minCenter, Math.min(maxCenter, this.centerLat));
+    else this.centerLat = WORLD_CENTER_LAT;
     // Longitude wraps seamlessly; normalizing the center keeps numbers stable.
     this.centerLon = ((this.centerLon + 180) % 360 + 360) % 360 - 180;
     this.updateViewBounds();
+  }
+
+  // Used by the audit to prove land fills the framed world view on every device.
+  worldLandCoverage(samplesX = 16, samplesY = 22): number {
+    const w = this.world;
+    if (!w || !w.lod0 || !w.lod0.length) return 0;
+    let land = 0, total = 0;
+    for (let iy = 0; iy < samplesY; iy++) {
+      for (let ix = 0; ix < samplesX; ix++) {
+        const x = ((ix + 0.5) / samplesX) * this.width;
+        const y = ((iy + 0.5) / samplesY) * this.height;
+        const { lon, lat } = this.screenToLonLat(x, y);
+        let inside = false;
+        for (let cid = 0; cid < w.meta.countries.length && cid < w.lod0.length; cid++) {
+          const b = w.countryBBox;
+          if (lon < b[cid * 4] - 0.1 || lon > b[cid * 4 + 2] + 0.1 || lat < b[cid * 4 + 1] - 0.1 || lat > b[cid * 4 + 3] + 0.1) continue;
+          if (w.lod0[cid] && pointInRings(lon, lat, w.lod0[cid])) { inside = true; break; }
+        }
+        if (inside) land++;
+        total++;
+      }
+    }
+    return +(land / Math.max(1, total)).toFixed(3);
   }
 
   private updateViewBounds() {
@@ -856,26 +971,59 @@ export class MapRenderer {
 
   private traceRings(ctx: CanvasRenderingContext2D, rings: number[][]) {
     ctx.beginPath();
-    const margin = 1.5;
-    for (const ring of rings) {
-      if (ring.length < 6) continue;
-      const m = ringMeta(ring);
-      if (m.maxLat < this.viewMinLat - margin || m.minLat > this.viewMaxLat + margin) continue;
-      const wide = (m.maxLon - m.minLon) >= 349;
-      const mid = (m.minLon + m.maxLon) / 2;
-      const shifts = wide ? [-360, 0, 360] : [360 * Math.round((mid - this.centerLon) / 360)];
-      for (const sh of shifts) {
-        const testMin = m.minLon + sh, testMax = m.maxLon + sh;
-        const testMid = (testMin + testMax) / 2;
-        if (Math.abs(testMid - this.centerLon) > this.viewHalfLon + (testMax - testMin) / 2 + margin) continue;
-        for (let i = 0; i + 1 < ring.length; i += 2) {
-          const x = (ring[i] + sh - this.centerLon) * this.ppd + this.width / 2;
-          const y = (this.centerLat - ring[i + 1]) * this.ppd + this.height / 2;
-          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    const add = (p: Path2D | CanvasRenderingContext2D) => {
+      const margin = 1.5;
+      for (const ring of rings) {
+        if (ring.length < 6) continue;
+        const m = ringMeta(ring);
+        if (m.maxLat < this.viewMinLat - margin || m.minLat > this.viewMaxLat + margin) continue;
+        const wide = (m.maxLon - m.minLon) >= 349;
+        const mid = (m.minLon + m.maxLon) / 2;
+        const shifts = wide ? [-360, 0, 360] : [360 * Math.round((mid - this.centerLon) / 360)];
+        for (const sh of shifts) {
+          const testMin = m.minLon + sh, testMax = m.maxLon + sh;
+          const testMid = (testMin + testMax) / 2;
+          if (Math.abs(testMid - this.centerLon) > this.viewHalfLon + (testMax - testMin) / 2 + margin) continue;
+          for (let i = 0; i + 1 < ring.length; i += 2) {
+            const x = (ring[i] + sh - this.centerLon) * this.ppd + this.width / 2;
+            const y = (this.centerLat - ring[i + 1]) * this.ppd + this.height / 2;
+            if (i === 0) p.moveTo(x, y); else p.lineTo(x, y);
+          }
+          p.closePath();
         }
-        ctx.closePath();
+      }
+    };
+    add(ctx);
+  }
+
+  // Builds a clipped-to-view Path2D for many rings; used to mask the terrain/biome
+  // texture to land with a single clip + one blit instead of per-country clipping.
+  buildRingsPath(ringsList: number[][][]): Path2D {
+    const path = new Path2D();
+    const margin = 1.5;
+    for (const rings of ringsList) {
+      if (!rings || !rings.length) continue;
+      for (const ring of rings) {
+        if (ring.length < 6) continue;
+        const m = ringMeta(ring);
+        if (m.maxLat < this.viewMinLat - margin || m.minLat > this.viewMaxLat + margin) continue;
+        const wide = (m.maxLon - m.minLon) >= 349;
+        const mid = (m.minLon + m.maxLon) / 2;
+        const shifts = wide ? [-360, 0, 360] : [360 * Math.round((mid - this.centerLon) / 360)];
+        for (const sh of shifts) {
+          const testMin = m.minLon + sh, testMax = m.maxLon + sh;
+          const testMid = (testMin + testMax) / 2;
+          if (Math.abs(testMid - this.centerLon) > this.viewHalfLon + (testMax - testMin) / 2 + margin) continue;
+          for (let i = 0; i + 1 < ring.length; i += 2) {
+            const x = (ring[i] + sh - this.centerLon) * this.ppd + this.width / 2;
+            const y = (this.centerLat - ring[i + 1]) * this.ppd + this.height / 2;
+            if (i === 0) path.moveTo(x, y); else path.lineTo(x, y);
+          }
+          path.closePath();
+        }
       }
     }
+    return path;
   }
 
   private traceProvince(ctx: CanvasRenderingContext2D, pid: number) {
@@ -940,6 +1088,9 @@ export class MapRenderer {
 
 
   private drawOcean(ctx: CanvasRenderingContext2D) { StaticMap.drawOcean(this, ctx); }
+  private drawOceanDepth(ctx: CanvasRenderingContext2D) { TerrainMap.drawOceanDepth(this, ctx); }
+  private drawTerrainDepth(ctx: CanvasRenderingContext2D, landPath: Path2D | null) { TerrainMap.drawTerrainDepth(this, ctx, landPath); }
+  private drawLandLighting(ctx: CanvasRenderingContext2D, landPath: Path2D | null) { TerrainMap.drawLandLighting(this, ctx, landPath); }
   private drawSeas(ctx: CanvasRenderingContext2D) { StaticMap.drawSeas(this, ctx); }
   private drawLand(ctx: CanvasRenderingContext2D) { StaticMap.drawLand(this, ctx); }
   private drawGraphRoads(ctx: CanvasRenderingContext2D) { StaticMap.drawGraphRoads(this, ctx); }

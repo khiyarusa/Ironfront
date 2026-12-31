@@ -94,7 +94,9 @@ async function settle(setup) {
 }
 
 async function measureOnce(name, setup, mode, ms) {
+  const settleT0 = performance.now();
   await settle(setup);
+  const settleMs = Math.round(performance.now() - settleT0);
   const res = await page.evaluate(async ({ mode, ms }) => {
     const map = window.__ironfrontMap;
     let step = 0;
@@ -136,14 +138,14 @@ async function measureOnce(name, setup, mode, ms) {
       staticMs: map.getRenderStats().staticMs,
     };
   }, { mode, ms });
-  return { name, mode, ...res };
+  return { name, mode, settleMs, ...res };
 }
 const median = (arr) => { const a = [...arr].sort((x, y) => x - y); return a[Math.floor(a.length / 2)]; };
 async function measureScenario(name, setup, mode, runs = 1, ms = 2400) {
   const list = [];
   for (let i = 0; i < runs; i++) list.push(await measureOnce(name, setup, mode, ms));
   if (list.length === 1) return list[0];
-  const keys = ['fps', 'onePercentLowFps', 'minFps', 'avgFrameMs', 'p95FrameMs', 'p99FrameMs', 'maxFrameMs', 'heapMb', 'staticMs'];
+  const keys = ['fps', 'onePercentLowFps', 'minFps', 'avgFrameMs', 'p95FrameMs', 'p99FrameMs', 'maxFrameMs', 'heapMb', 'staticMs', 'settleMs'];
   const out = { name, mode, runs: list.length, samples: list.map((x) => ({ fps: x.fps, onePercentLowFps: x.onePercentLowFps, p99FrameMs: x.p99FrameMs })) };
   for (const k of keys) out[k] = median(list.map((x) => x[k]));
   out.qualityLevel = list[list.length - 1].qualityLevel;
@@ -153,6 +155,7 @@ async function measureScenario(name, setup, mode, runs = 1, ms = 2400) {
 
 const scenarios = [];
 scenarios.push(await measureScenario('world', () => { const m = window.__ironfrontMap; m.setAutoReduced(false); m.fitWorld(false); }, 'panzoom', 3, 2400));
+scenarios.push(await measureScenario('continent', () => { const m = window.__ironfrontMap; m.setAutoReduced(false); m.flyTo(51, 35, 9, 0); }, 'panzoom', 3, 2400));
 scenarios.push(await measureScenario('country', () => { const m = window.__ironfrontMap; m.setAutoReduced(false); m.flyTo(51, 35, 16, 0); }, 'panzoom', 3, 2400));
 scenarios.push(await measureScenario('province', () => { const m = window.__ironfrontMap; m.setAutoReduced(false); m.flyTo(51, 35, 42, 0); }, 'panzoom', 3, 2400));
 

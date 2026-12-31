@@ -24,6 +24,35 @@ export function renderLive(self: any, ctx: CanvasRenderingContext2D, now: number
       ctx.restore();
     }
   }
+  // Selected province: animated golden border pulse; hover gets a soft moving glow.
+  if (w.loaded.detail && w.lod1) {
+    if (self.selectedPid !== null && w.lod1[self.selectedPid]) {
+      const pulse = self.reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(tSec * 3.4);
+      ctx.save();
+      self.traceProvince(ctx, self.selectedPid);
+      ctx.strokeStyle = `rgba(255,214,112,${(0.5 + pulse * 0.4).toFixed(3)})`;
+      ctx.lineWidth = ppd < 8 ? 1.8 : 2.2 + pulse * 1.2;
+      ctx.shadowColor = 'rgba(255,196,80,0.85)';
+      ctx.shadowBlur = 5 + pulse * 9;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = `rgba(255,248,214,${(0.35 + pulse * 0.35).toFixed(3)})`;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (self.hoverPid !== null && self.hoverPid !== self.selectedPid && w.lod1[self.hoverPid]) {
+      const pulse = self.reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(tSec * 4.2 + 1);
+      ctx.save();
+      self.traceProvince(ctx, self.hoverPid);
+      ctx.strokeStyle = `rgba(255,255,255,${(0.32 + pulse * 0.28).toFixed(3)})`;
+      ctx.lineWidth = 1.4;
+      ctx.shadowColor = 'rgba(190,240,255,0.75)';
+      ctx.shadowBlur = 4 + pulse * 6;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
   // Supply layer: cut-off friendly provinces pulse faint amber; supplied units show a supply bar.
   if (self.layers.supply && v.your_country !== null && w.loaded.detail && ppd >= 4.2) {
     const team = new Set<number>([v.your_country]);
@@ -46,9 +75,11 @@ export function renderLive(self: any, ctx: CanvasRenderingContext2D, now: number
       ctx.restore();
     }
   }
-  // Occupation unrest: visible occupied provinces with growing resistance pulse a warning marker.
-  if (self.ppd >= 5.5 && v.provinces && v.provinces.length && w.loaded.detail) {
+  // Occupation unrest: only when zoomed into a country/province (never clutter the world
+  // view), limited to the strongest visible warnings so the map stays readable.
+  if (ppd >= 10.5 && v.provinces && v.provinces.length && w.loaded.detail) {
     const pulse = self.reducedMotion ? 0.65 : 0.55 + 0.25 * Math.sin(tSec * 3.8);
+    const unrest: Array<{ pid: number; res: number }> = [];
     for (let pid = 0; pid < v.provinces.length; pid++) {
       const ps = v.provinces[pid];
       if (!ps || ps.owner === ps.controller || (ps.resistance || 0) < 25) continue;
@@ -56,7 +87,15 @@ export function renderLive(self: any, ctx: CanvasRenderingContext2D, now: number
       if (!prov) continue;
       const [x, y] = self.toScreen(prov.lon, prov.lat);
       if (!self.pointNearView(x, y)) continue;
-      const r = 4.5 + Math.min(3, (ps.resistance / 100) * 3);
+      unrest.push({ pid, res: ps.resistance || 0 });
+    }
+    unrest.sort((a, b) => b.res - a.res);
+    const limit = ppd >= 24 ? 12 : 7;
+    for (let k = 0; k < Math.min(unrest.length, limit); k++) {
+      const { pid, res } = unrest[k];
+      const prov = w.meta.provinces[pid];
+      const [x, y] = self.toScreen(prov.lon, prov.lat);
+      const r = 3.6 + Math.min(2.4, (res / 100) * 2.4);
       ctx.save();
       ctx.globalAlpha = pulse;
       ctx.fillStyle = 'rgba(255,116,72,0.85)';

@@ -816,6 +816,15 @@ export function countryName(meta: { name: string; fa: string }, lang: Lang): str
   return lang === 'fa' ? (meta.fa || meta.name) : meta.name;
 }
 
+export function cleanDisplayName(username: string | null | undefined, countryLabel: string | null | undefined, lang: Lang): string {
+  // Player-facing identity: country/leader name when a country is held, otherwise a
+  // human chosen name. Generated-looking ids (digits/underscores) fall back to a clean title.
+  if (countryLabel && countryLabel.trim()) return countryLabel.trim();
+  const raw = (username || '').trim();
+  if (raw && /^[A-Za-z\u0600-\u06FF][A-Za-z\u0600-\u06FF ]{1,23}$/.test(raw)) return raw;
+  return lang === 'fa' ? 'فرمانده' : 'Commander';
+}
+
 export function countryBadge(iso2: string | null | undefined): string {
   if (!iso2 || iso2.length !== 2) return '—';
   const code = iso2.toUpperCase();

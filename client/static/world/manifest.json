@@ -56,9 +56,9 @@
     },
     {
       "file": "rivers.json",
-      "bytes": 2,
-      "gzip": 22,
-      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      "bytes": 102000,
+      "gzip": 34712,
+      "sha256": "7c45cd436def9bbc4593cc08402fd37a8eadf55ca4479d2672e1c152481ee1e3"
     },
     {
       "file": "points.json",

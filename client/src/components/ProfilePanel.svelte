@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { t, fmtNum } from '../lib/i18n';
+  import { t, fmtNum, cleanDisplayName } from '../lib/i18n';
   import type { Lang, PlayerView } from '../lib/types';
   export let lang: Lang;
   export let view: PlayerView;
@@ -21,7 +21,7 @@
   {:else if data}
     <div class="profile-head">
       <span class="sheet-flag">{myFlag(myCountryCid)}</span>
-      <div class="grow"><b>{data.username}</b><small>{tr('rank')} {fmtNum(data.rank, lang)} · {tr('score')} {fmtNum(data.score, lang)}</small></div>
+      <div class="grow"><b>{cleanDisplayName(data.username, null, lang)}</b><small>{tr('rank')} {fmtNum(data.rank, lang)} · {tr('score')} {fmtNum(data.score, lang)}</small></div>
     </div>
     <div class="profile-stats">
       <span>{tr('provinces')} <b>{fmtNum(data.provinces_controlled, lang)}</b></span>

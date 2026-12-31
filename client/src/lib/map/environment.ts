@@ -157,6 +157,26 @@ export function drawWeatherOverlay(self: any, ctx: CanvasRenderingContext2D, v: 
   const tSec = performance.now() / 1000;
   const ppd = self.ppd;
   ctx.save();
+  // Subtle animated ocean light/caustics: wide soft sun-glint bands drift with time.
+  // Screen-blended and very low alpha so they read as living water/light, not a line.
+  const shimmer = self.reducedMotion ? 1 : 0.72 + 0.28 * Math.sin(tSec * 0.8);
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  for (let b = 0; b < (self.qualityLevel === 0 ? 2 : 3); b++) {
+    const phase = (tSec * (7 + b * 2.2) + b * 170) % (self.width + 360);
+    const x = phase - 180;
+    const y = self.height * (0.22 + b * 0.27);
+    const g = ctx.createLinearGradient(x - 180, y - 90, x + 180, y + 90);
+    g.addColorStop(0, 'rgba(130,225,255,0)');
+    g.addColorStop(0.5, `rgba(130,225,255,${(0.055 * shimmer).toFixed(3)})`);
+    g.addColorStop(1, 'rgba(130,225,255,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(x - 190, y + 60); ctx.lineTo(x + 40, y - 110); ctx.lineTo(x + 210, y - 80); ctx.lineTo(x - 20, y + 100);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
   // Drifting soft cloud shadows at every zoom (living weather, cheaper on weak phones).
   const cloudCount = self.qualityLevel === 0 ? 2 : self.qualityLevel === 1 ? 4 : 5;
   for (let i = 0; i < cloudCount; i++) {
