@@ -15,6 +15,10 @@ path = "src/bin/worldgen.rs"
 name = "balance-sim"
 path = "src/bin/balance.rs"
 
+[[bin]]
+name = "migrate-sqlite"
+path = "src/bin/migrate_sqlite.rs"
+
 [dependencies]
 axum = { version = "0.7", features = ["ws"] }
 tokio = { version = "1", features = ["full"] }
@@ -27,6 +31,7 @@ hex = "0.4"
 argon2 = "0.5"
 rand = "0.8"
 flate2 = "1"
+mysql = { version = "25", default-features = false, features = ["minimal"] }
 
 [dev-dependencies]
 proptest = "1"

@@ -2,13 +2,33 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, update-v2]
   pull_request:
 
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
+    services:
+      mysql:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: ironfront_ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    env:
+      IRONFRONT_DB_URL: mysql://root:root@127.0.0.1:3306/ironfront_ci
+      IRONFRONT_TRANSFER_DB_URL: mysql://root:root@127.0.0.1:3306/ironfront_transfer
+      IRONFRONT_ADMIN_TOKEN: ci-admin-token
+      IRONFRONT_ADMIN_USER: admin
+      IRONFRONT_ADMIN_PASSWORD: ci-admin-password-123
+      IRONFRONT_BACKUP_DIR: /tmp/ironfront-backups
     steps:
       - uses: actions/checkout@v4
 
@@ -18,8 +38,14 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Install MySQL/MariaDB clients
+        run: sudo apt-get update && sudo apt-get install -y mariadb-client
+
       - name: Verify full-world dataset
         run: node scripts/check_world_data.mjs
+
+      - name: Verify real province centers on land
+        run: node scripts/check_province_centers.mjs
 
       - name: Verify fa/en locale completeness
         run: node scripts/check_i18n.mjs
@@ -34,17 +60,23 @@ jobs:
           npm run check
           npm run build
 
-      - name: Build server binary
-        run: cargo build --manifest-path server/Cargo.toml --release --bin ironfront-server
+      - name: Build server binaries
+        run: cargo build --manifest-path server/Cargo.toml --release --bin ironfront-server --bin migrate-sqlite
+
+      - name: Database migration, restart persistence, backup/restore and transfer test
+        run: node scripts/db-ops-test.mjs
 
       - name: Install Chromium for Playwright
         working-directory: client
         run: npx playwright install --with-deps chromium
 
-      - name: Start authoritative server
+      - name: Start authoritative server on MySQL
         run: |
-          IRONFRONT_DB=/tmp/ironfront-ci.db PORT=8080 IRONFRONT_ADMIN_TOKEN=ci-admin-token nohup server/target/release/ironfront-server > /tmp/ironfront-ci-server.log 2>&1 &
-          for i in $(seq 1 30); do
+          mysql -h127.0.0.1 -P3306 -uroot -proot -e "DROP DATABASE IF EXISTS ironfront_e2e; CREATE DATABASE ironfront_e2e CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+          IRONFRONT_DB_URL="mysql://root:root@127.0.0.1:3306/ironfront_e2e" PORT=8080 BIND=127.0.0.1 IRONFRONT_TICK_MS=2400 \
+            IRONFRONT_BACKUP_FIRST_SECS=3600 IRONFRONT_GUEST_RELEASE_HOURS=0 \
+            nohup server/target/release/ironfront-server > /tmp/ironfront-ci-server.log 2>&1 &
+          for i in $(seq 1 40); do
             if curl -sf http://127.0.0.1:8080/api/health >/dev/null; then exit 0; fi
             sleep 1
           done
@@ -53,6 +85,9 @@ jobs:
 
       - name: End-to-end contracts (API, WS, fog, fa/en UI)
         run: node scripts/e2e.mjs
+
+      - name: Stage 1 admin panel + menus contracts
+        run: node scripts/stage1-check.mjs
 
       - name: Weak-phone performance gate
         env:

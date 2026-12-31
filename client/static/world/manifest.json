@@ -8,9 +8,9 @@
     },
     {
       "file": "meta.json",
-      "bytes": 1397933,
-      "gzip": 205089,
-      "sha256": "e4d3e4c91e70cc68142681a396cb239e432c87797c15a05fcc2de7c7c0b2058f"
+      "bytes": 1323882,
+      "gzip": 219496,
+      "sha256": "d8dba1c09d9c6e0ff5a00e5eb61bc4f5dfc14030bdf8f90c559ecc2ed450875e"
     },
     {
       "file": "lod0.json",
