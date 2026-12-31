@@ -86,7 +86,8 @@ for (const device of devices) {
     await page.waitForSelector('[data-testid=province-card]', { timeout: 6000 }).catch(() => {});
     await page.waitForTimeout(500);
     await saveShot(page, `panel-province-${device.name}-${lang}`);
-    await page.click('[data-testid=close-sheet]').catch(() => {});
+    await page.evaluate(() => document.querySelector('[data-testid=close-sheet]')?.click());
+    await page.waitForTimeout(140);
     // Live command hub + panels
     await page.click('[data-testid=menu-open]');
     await page.waitForSelector('.hub-panel', { timeout: 5000 });
@@ -96,7 +97,7 @@ for (const device of devices) {
       ['q-diplomacy', '[data-testid=diplomacy-panel]', '[data-testid=close-diplomacy]'],
       ['q-layers', '[data-testid=layers-panel]', null],
     ]) {
-      await page.click('.hub-close').catch(() => {});
+      await page.evaluate(() => document.querySelector('.hub-close')?.click());
       await page.waitForTimeout(160);
       await page.click('[data-testid=menu-open]');
       await page.waitForSelector('.hub-panel', { timeout: 5000 });
@@ -105,7 +106,7 @@ for (const device of devices) {
       await page.waitForSelector(sel, { timeout: 5000 });
       await page.waitForTimeout(500);
       await saveShot(page, `panel-${testid.replace('q-', '')}-${device.name}-${lang}`);
-      if (close) await page.locator(close).click().catch(() => {});
+      if (close) await page.locator(close).first().click({ timeout: 1500 }).catch(() => {});
       else await page.evaluate(() => document.querySelector('[data-testid=layers-toggle]')?.click());
       await page.waitForTimeout(160);
     }

@@ -675,7 +675,9 @@ export class MapRenderer {
       }
       const moving = !!(this.anim || this.inertia.active || this.interacting);
       // On weaker devices idle live animation settles at ~25fps while camera motion stays smooth.
-      const liveInterval = this.reducedMotion ? 500 : (this.qualityLevel === 0 && !moving ? 40 : 16);
+      // Pending static/data redraws always run on the very next frame (no skipped input/state tick).
+      const forceDraw = this.staticDirty || this.forceLive || this.pendingOrder !== null;
+      const liveInterval = this.reducedMotion ? 500 : (this.qualityLevel === 0 && !moving && !forceDraw ? 40 : 16);
       if (now - this.lastFrame < liveInterval) return;
       this.lastFrame = now;
       const t0 = performance.now();
