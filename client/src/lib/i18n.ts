@@ -111,14 +111,16 @@ const fa: Dict = {
   ai_player: 'بازیکن',
   aiTrait: 'رفتار',
   supplyCut: 'خط تدارک قطع است',
-  err_unauthorized: 'اول وارد شو.',
-  err_invalid_username: 'نام کاربری ۲ تا ۲۴ حرف.',
-  err_weak_password: 'گذرواژه حداقل ۴ حرف.',
-  err_username_taken: 'این نام گرفته شده.',
-  err_bad_credentials: 'نام یا گذرواژه غلط است.',
-  err_already_picked: 'کشورت را انتخاب کرده‌ای.',
-  err_country_taken: 'این کشور گرفته شده.',
-  err_country_dead: 'این کشور از بین رفته.',
+  err_unauthorized: 'اول وارد شو؛ بعد دوباره تلاش کن.',
+  err_invalid_username: 'نام کاربری باید ۲ تا ۲۴ حرف باشد.',
+  err_weak_password: 'گذرواژه باید حداقل ۴ حرف باشد.',
+  err_username_taken: 'این نام قبلاً ثبت شده؛ یک نام دیگر انتخاب کن یا وارد شو.',
+  err_bad_credentials: 'نام کاربری یا گذرواژه درست نیست؛ دوباره بررسی کن.',
+  err_already_picked: 'کشورت را قبلاً انتخاب کرده‌ای؛ اگر داخل بازی نیامدی صفحه را تازه کن.',
+  err_country_taken: 'این کشور قبلاً انتخاب شده؛ یک کشور آزاد دیگر روی نقشه بزن.',
+  err_country_dead: 'این کشور در دنیای مشترک سقوط کرده؛ یک کشور آزاد دیگر انتخاب کن.',
+  err_invalid_country: 'این کشور قابل انتخاب نیست؛ یک کشور آزاد دیگر انتخاب کن.',
+  err_cid_required: 'کشوری انتخاب نشده؛ اول روی نقشه یک کشور بزن.',
   err_not_your_country: 'این کشور مال تو نیست.',
   err_use_attack: 'برای حمله باید جنگ اعلام کنی.',
   err_no_such_province: 'این استان نیست.',
@@ -142,7 +144,18 @@ const fa: Dict = {
   err_game_over: 'دور تمام شده.',
   err_pick_country_first: 'اول کشورت را انتخاب کن.',
   err_login_first: 'اول وارد شو.',
-  err_generic: 'خطا. دوباره بزن.',
+  err_generic: 'ارتباط با سرور کامل نشد. اتصال اینترنت را بررسی کن و دوباره تلاش کن.',
+  err_network: 'به سرور وصل نشدیم. اینترنت یا فیلترشکن را بررسی کن و دوباره تلاش کن.',
+  err_timeout: 'سرور دیر جواب داد. چند لحظه صبر کن و دوباره تلاش کن.',
+  err_server_unreachable: 'سرور موقتاً در دسترس نیست. چند لحظه صبر کن و صفحه را تازه کن.',
+  err_server_error: 'سرور در این درخواست مشکل داشت. صفحه را تازه کن؛ اگر تکرار شد گزارش بده.',
+  err_request_failed: 'درخواست انجام نشد. اتصال را بررسی کن و دوباره تلاش کن.',
+  err_too_many_requests: 'تعداد تلاش‌ها زیاد شد؛ یک دقیقه صبر کن و دوباره تلاش کن.',
+  err_banned: 'این حساب مسدود شده است. با پشتیبانی تماس بگیر.',
+  err_muted: 'فعلاً نمی‌توانی پیام بفرستی؛ کمی بعد دوباره تلاش کن.',
+  err_not_found: 'این بخش پیدا نشد. صفحه را تازه کن.',
+  countryTakenBy: 'این کشور قبلاً برداشته شده:',
+  chooseAnotherCountry: 'یک کشور آزاد دیگر روی نقشه انتخاب کن.',
   err_not_controlled: 'این استان مال تو نیست.',
   err_invalid_building: 'این ساختنی نیست.',
   err_at_war_target: 'باهاشون جنگ داری.',
@@ -480,14 +493,16 @@ const en: Dict = {
   ai_player: 'Player',
   aiTrait: 'AI style',
   supplyCut: 'Supply line cut',
-  err_unauthorized: 'Log in first.',
-  err_invalid_username: 'Username: 2–24 chars.',
-  err_weak_password: 'Password: 4+ chars.',
-  err_username_taken: 'Name taken.',
-  err_bad_credentials: 'Wrong name or password.',
-  err_already_picked: 'You already picked a country.',
-  err_country_taken: 'Country already taken.',
-  err_country_dead: 'Country is gone.',
+  err_unauthorized: 'Log in first, then try again.',
+  err_invalid_username: 'Username must be 2–24 characters.',
+  err_weak_password: 'Password must be at least 4 characters.',
+  err_username_taken: 'That name is already registered; choose another or log in.',
+  err_bad_credentials: 'Wrong username or password; check and try again.',
+  err_already_picked: 'You already picked a country; if the map did not open, refresh the page.',
+  err_country_taken: 'That country is already taken; tap a free country on the map.',
+  err_country_dead: 'That country fell in the shared world; pick another free country.',
+  err_invalid_country: 'That country cannot be picked; choose another free country.',
+  err_cid_required: 'No country selected; tap a country on the map first.',
   err_not_your_country: 'That is not your country.',
   err_use_attack: 'Declare war before attacking.',
   err_no_such_province: 'No such province.',
@@ -511,7 +526,18 @@ const en: Dict = {
   err_game_over: 'Round over.',
   err_pick_country_first: 'Pick your country first.',
   err_login_first: 'Log in first.',
-  err_generic: 'Error. Try again.',
+  err_generic: 'Could not reach the server. Check your connection and try again.',
+  err_network: 'Could not connect to the server. Check your internet or VPN and try again.',
+  err_timeout: 'The server took too long. Wait a moment and try again.',
+  err_server_unreachable: 'The server is temporarily unreachable. Wait a moment and refresh.',
+  err_server_error: 'The server hit a problem on this request. Refresh; report it if it repeats.',
+  err_request_failed: 'Request failed. Check your connection and try again.',
+  err_too_many_requests: 'Too many attempts; wait a minute and try again.',
+  err_banned: 'This account is blocked. Contact support.',
+  err_muted: 'You cannot send messages right now; try again shortly.',
+  err_not_found: 'That section was not found. Refresh the page.',
+  countryTakenBy: 'This country is already claimed by:',
+  chooseAnotherCountry: 'Pick another free country on the map.',
   err_not_controlled: 'Not your province.',
   err_invalid_building: 'Unknown building.',
   err_at_war_target: 'You are at war with them.',
@@ -747,9 +773,21 @@ export function t(lang: Lang, key: string): string {
 }
 
 export function errorText(lang: Lang, code: string): string {
-  const key = 'err_' + (code || 'generic');
+  const raw = String(code || 'generic').trim();
+  const key = 'err_' + raw;
   const v = dictionaries[lang][key] ?? dictionaries.fa[key];
-  return v || t(lang, 'err_generic');
+  if (v) return v;
+  const http = /^http_(\d{3})$/.exec(raw);
+  if (http) {
+    const status = Number(http[1]);
+    if (status === 429) return t(lang, 'err_too_many_requests');
+    if (status === 404) return t(lang, 'err_not_found');
+    if (status >= 500) return t(lang, 'err_server_unreachable');
+    return t(lang, 'err_request_failed');
+  }
+  if (/failed to fetch|network|load failed/i.test(raw)) return t(lang, 'err_network');
+  const suffix = raw && raw !== 'generic' ? ` (${raw})` : '';
+  return t(lang, 'err_generic') + suffix;
 }
 
 export function fmtNum(n: number | null | undefined, lang: Lang, digits = 0): string {

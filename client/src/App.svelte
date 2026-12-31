@@ -4,7 +4,7 @@
   import { loadWorldBase, loadWorldDetail } from './lib/world';
   import { t, fmtNum, countryName, flagEmoji, errorText } from './lib/i18n';
   import {
-    getToken, setToken, apiMe, apiRegister, apiLogin, apiGuest, apiPickCountry,
+    getToken, setToken, apiMe, apiRegister, apiLogin, apiGuest, apiPickCountry, apiSnapshot,
     GameSocket, applyDelta, searchWorld, apiProfile, apiReplay, type SearchEntry,
   } from './lib/api';
   import type { Lang, WorldData, PlayerView, User, Order, UnitView } from './lib/types';
@@ -41,6 +41,7 @@
   let cardTab: 'main' | 'build' | 'recruit' | 'army' = 'main';
   let pickCid: number | null = null;
   let picking = false;
+  let pickError = '';
   let showDiplomacy = false;
   let showSearch = false;
   let searchQuery = '';
@@ -115,6 +116,7 @@
   $: myCountryPub = view && myCountryCid !== null ? view.countries[myCountryCid] : null;
   $: pickingMode = !!user && !!view && view.your_country === null;
   $: pickedCountry = pickingMode && pickCid !== null ? metaCountry(world, pickCid) : null;
+  $: pickedTakenBy = pickingMode && pickCid !== null && view ? (view.countries[pickCid]?.username || null) : null;
   $: topEvent = view && view.events.length ? view.events[view.events.length - 1] : null;
   $: myOwned = !!(view && view.your_country !== null && selectedState && selectedState.controller === view.your_country);
   $: warWithSelected = isAtWarWith(selectedState ? selectedState.controller : null, view);
@@ -316,6 +318,7 @@
     }
     if (pickingMode) {
       selectedPid = pid;
+      pickError = '';
       const prov = world?.meta.provinces[pid];
       pickCid = prov ? prov.c : null;
       return;
@@ -541,8 +544,12 @@
       showAuth = false;
       authPass = '';
       reconnectSocket();
+      try {
+        const snap = await apiSnapshot();
+        view = { ...snap.view };
+      } catch { /* socket hello will retry the view */ }
     } catch (e: any) {
-      authError = errorText(lang, e?.message || e?.code || 'generic');
+      authError = errorText(lang, e?.code || e?.message || 'generic');
     } finally {
       authBusy = false;
     }
@@ -553,6 +560,7 @@
     selectedPid = null;
     selectedUnitId = null;
     pickCid = null;
+    pickError = '';
     showDiplomacy = false;
     showPlans = false;
     planMode = null;
@@ -564,19 +572,29 @@
   // ---- pick / orders ----
   async function pickCountry() {
     if (pickCid === null || picking) return;
+    const chosen = pickCid;
     picking = true;
+    pickError = '';
     try {
-      await apiPickCountry(pickCid);
+      await apiPickCountry(chosen);
+      // Enter the map immediately from an authoritative snapshot; never sit on the picker if WS lags.
+      try {
+        const snap = await apiSnapshot();
+        view = { ...snap.view };
+      } catch { /* WS hello will still deliver the country view */ }
       showToast(tr('saved'));
-      const cap = metaCountry(world, pickCid)?.capital;
+      const cap = metaCountry(world, chosen)?.capital;
       if (cap !== null && cap !== undefined && world && map) {
         const p = world.meta.provinces[cap];
         if (p) map.flyTo(p.lon, p.lat, 15);
       }
       pickCid = null;
       selectedPid = null;
+      pickError = '';
     } catch (e: any) {
-      showToast(errorText(lang, e?.message || 'generic'));
+      const msg = errorText(lang, e?.code || e?.message || 'generic');
+      pickError = msg;
+      showToast(msg);
     } finally {
       picking = false;
     }
@@ -655,7 +673,7 @@
   }
   function respondPeace(from: number, accept: boolean) { sendOrder({ type: 'respond_peace', from_country: from, accept }); }
   function respondAlliance(from: number, accept: boolean) { sendOrder({ type: 'respond_alliance', from_country: from, accept }); }
-  function closePicking() { pickCid = null; selectedPid = null; }
+  function closePicking() { pickCid = null; selectedPid = null; pickError = ''; }
 
   function makeBuildOptions(prov: any) {
     const factory = { key: 'factory', cost: 480 };
@@ -1125,6 +1143,15 @@
           <div><small>{tr('provinces')}</small><b>{fmtNum(pickedCountry.provinceCount, lang)}</b></div>
           <div><small>{tr('military')}</small><b>{fmtNum(pickedCountry.military, lang)}</b></div>
         </div>
+        {#if pickedTakenBy && pickedTakenBy !== user?.username}
+          <div class="pick-warning" data-testid="pick-taken-hint" role="status">
+            <b>{tr('countryTakenBy')} {pickedTakenBy}</b>
+            <span>{tr('chooseAnotherCountry')}</span>
+          </div>
+        {/if}
+        {#if pickError}
+          <div class="form-error pick-error" data-testid="pick-error" role="alert">{pickError}</div>
+        {/if}
         <button class="primary big-btn" on:click={pickCountry} disabled={picking} data-testid="pick-country-btn">
           {picking ? tr('picking') : tr('pickThisCountry')}
         </button>
@@ -1408,8 +1435,15 @@
   {#if showAuth}
     <div class="modal-backdrop" on:click|self={() => (showAuth = false)} role="presentation">
       <div class="modal auth-modal" role="dialog" aria-label={tr('account')}>
+        <div class="auth-aura" aria-hidden="true"></div>
+        <div class="auth-scan" aria-hidden="true"></div>
         <button class="close-btn modal-close" on:click={() => (showAuth = false)} aria-label={tr('close')}>×</button>
-        <div class="modal-flag">⚔</div>
+        <div class="auth-emblem" aria-hidden="true">
+          <span class="auth-orbit"></span>
+          <span class="auth-orbit o2"></span>
+          <svg viewBox="0 0 64 64"><defs><linearGradient id="ae1" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffe4a8"/><stop offset="1" stop-color="#b97e2d"/></linearGradient></defs><path d="M32 5l21 7.5v17.2c0 14.4-8.9 24.6-21 28.8-12.1-4.2-21-14.4-21-28.8V12.5L32 5z" fill="rgba(8,20,34,.72)" stroke="url(#ae1)" stroke-width="2.2"/><path d="M32 17l4.3 8.8 9.7 1.4-7 6.8 1.7 9.7L32 39.1l-8.7 4.6 1.7-9.7-7-6.8 9.7-1.4L32 17z" fill="url(#ae1)"/></svg>
+        </div>
+        <div class="auth-kicker"><span class="live-dot"></span>{tr('appTitle')}</div>
         <h2>{tr('account')}</h2>
         <p class="modal-sub">{tr('authHint')}</p>
         <div class="auth-tabs">

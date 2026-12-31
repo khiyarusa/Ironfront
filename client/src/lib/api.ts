@@ -16,16 +16,31 @@ export class ApiError extends Error {
   constructor(status: number, code: string) { super(code); this.status = status; this.code = code; }
 }
 
-async function request<T>(path: string, opts: { method?: string; body?: any; auth?: boolean; signal?: AbortSignal } = {}): Promise<T> {
+async function request<T>(path: string, opts: { method?: string; body?: any; auth?: boolean; signal?: AbortSignal; timeoutMs?: number } = {}): Promise<T> {
   const headers: Record<string, string> = {};
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
   if (opts.auth !== false && token) headers['Authorization'] = `Bearer ${token}`;
-  const res = await fetch(path, {
-    method: opts.method || (opts.body !== undefined ? 'POST' : 'GET'),
-    headers,
-    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-    signal: opts.signal,
-  });
+  const controller = new AbortController();
+  const timeoutMs = opts.timeoutMs ?? 15000;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  if (opts.signal) {
+    if (opts.signal.aborted) controller.abort();
+    else opts.signal.addEventListener('abort', () => controller.abort(), { once: true });
+  }
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method: opts.method || (opts.body !== undefined ? 'POST' : 'GET'),
+      headers,
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      signal: controller.signal,
+    });
+  } catch (e: any) {
+    clearTimeout(timer);
+    if (e?.name === 'AbortError') throw new ApiError(0, 'timeout');
+    throw new ApiError(0, 'network');
+  }
+  clearTimeout(timer);
   let data: any = null;
   try { data = await res.json(); } catch { data = null; }
   if (!res.ok) throw new ApiError(res.status, data?.error || `http_${res.status}`);
