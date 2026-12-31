@@ -74,6 +74,7 @@
   let myCountryPub: any = null;
   let chatMessages: any[] = [];
   let rankingTop: any[] = [];
+  let myAlliances: Array<{ other: number }> = [];
   let buildOptions: Array<{ key: string; cost: number }> = [];
 
   let layers = { ...defaultLayers };
@@ -124,6 +125,10 @@
   $: myPlans = view && view.your_country !== null ? (view.plans || []).filter((p) => p.owner === view!.your_country && p.state !== 'cancelled') : [];
   $: chatMessages = view ? (view.chat || []) : [];
   $: rankingTop = view ? view.ranking.slice(0, 5) : [];
+  $: myAlliances = view && view.your_country !== null
+    ? view.alliances.filter(([a, b]) => a === view!.your_country || b === view!.your_country)
+      .map(([a, b]) => ({ other: a === view!.your_country ? b : a }))
+    : [];
   $: if (!tutorialInit && view && view.your_country !== null) {
     tutorialInit = true;
     try { showTutorial = localStorage.getItem('ironfront_tutorial_done') !== '1'; } catch { showTutorial = true; }
@@ -334,6 +339,9 @@
   }
   function researchBranch(branch: string) {
     sendOrder({ type: 'research', branch });
+  }
+  function breakAlliance(cid: number) {
+    sendOrder({ type: 'break_alliance', target_country: cid });
   }
   function spyMission(mission: string) {
     if (!selectedState) return;
@@ -1065,6 +1073,15 @@
           {#if selectedState.demilitarized}<span class="chip-warn">{tr('demilitarized')}</span>{/if}
           {#if selectedState.devastated}<span class="chip-danger">{tr('devastated')}</span>{/if}
         </div>
+        {#if (selectedState.highway || 0) + (selectedState.railway || 0) + (selectedState.bridge || 0) + (selectedState.canal || 0) + (selectedState.shipyard || 0) > 0}
+          <div class="infra-chips" data-testid="infra-chips">
+            {#if selectedState.highway}<span>🛣 {tr('infra_highway')} {fmtNum(selectedState.highway, lang)}</span>{/if}
+            {#if selectedState.railway}<span>🚆 {tr('infra_railway')} {fmtNum(selectedState.railway, lang)}</span>{/if}
+            {#if selectedState.bridge}<span>🌉 {tr('infra_bridge')} {fmtNum(selectedState.bridge, lang)}</span>{/if}
+            {#if selectedState.canal}<span>〰 {tr('infra_canal')} {fmtNum(selectedState.canal, lang)}</span>{/if}
+            {#if selectedState.shipyard}<span>⚓ {tr('infra_shipyard')} {fmtNum(selectedState.shipyard, lang)}</span>{/if}
+          </div>
+        {/if}
         {#if selectedState.owner !== selectedState.controller}
           <div class="control-bar resist-bar" title={tr('resistance')}>
             <div class="resist-fill" style="width: {Math.max(0, Math.min(100, selectedState.resistance || 0))}%"></div>
@@ -1242,6 +1259,14 @@
             {#if view.wars.length === 0}<div class="empty-note">{tr('none')}</div>{:else}
               {#each view.wars.slice(0, 4) as [a, b]}
                 <div class="mini-row"><span>{countryLabel(a)}</span><span class="vs">⚔</span><span>{countryLabel(b)}</span></div>
+              {/each}
+            {/if}
+            <div class="mini-title">{tr('alliances')}</div>
+            {#if myAlliances.length === 0}
+              <div class="empty-note">{tr('none')}</div>
+            {:else}
+              {#each myAlliances.slice(0, 4) as al}
+                <div class="mini-row"><span>{countryLabel(al.other)}</span><button class="tiny-btn danger" on:click={() => breakAlliance(al.other)} data-testid="break-alliance-btn">{tr('breakAlliance')}</button></div>
               {/each}
             {/if}
           </div>

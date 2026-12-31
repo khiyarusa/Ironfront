@@ -79,13 +79,14 @@ export interface ProvinceState {
   industry: number; fort: number; factory: number; farm: number; refinery: number; port: number;
   airbase: number; airdefense: number; recruitment: number; supply: number; collaboration: number; weather: string;
   demilitarized?: boolean; devastated?: boolean;
+  highway?: number; railway?: number; bridge?: number; canal?: number; shipyard?: number;
 }
 export interface CountryPublic {
   cid: number; alive: boolean; is_ai: boolean; username: string | null; score: number;
   provinces: number; controlled: number; at_war: boolean; ai_personality?: string;
   tech_industry?: number; tech_arms?: number; tech_logistics?: number;
   war_weariness?: number; refugees?: number;
-  medals?: string[]; capitals_taken?: number; battles_won?: number; nukes?: number; war_economy?: boolean;
+  medals?: string[]; capitals_taken?: number; battles_won?: number; nukes?: number; war_economy?: boolean; grudges?: number[];
 }
 export interface UnitView {
   id: number; owner: number; kind: 'infantry' | 'armor' | 'artillery' | 'air' | 'navy' | 'missile' | 'special';
@@ -203,4 +204,5 @@ export type Order =
   | { type: 'set_war_economy'; enabled: boolean }
   | { type: 'assign_general'; army_id: number; name: string }
   | { type: 'covert_op'; unit_id: number; target: number; mission: string }
-  | { type: 'amphibious_assault'; unit_id: number; target: number };
+  | { type: 'amphibious_assault'; unit_id: number; target: number }
+  | { type: 'break_alliance'; target_country: number };
