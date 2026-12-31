@@ -1,0 +1,41 @@
+{
+  "iran": 92,
+  "coast": 995,
+  "name": "Khuzestan",
+  "before": {
+    "infra": 6,
+    "defense": 1
+  },
+  "after": {
+    "highway": 1,
+    "railway": 1,
+    "bridge": 1,
+    "canal": 1,
+    "shipyard": 1,
+    "infra": 8.5,
+    "defense": 2,
+    "supply": 100
+  },
+  "noTurnState": true,
+  "seen-desktop-fa": {
+    "infraChips": 5,
+    "card": true,
+    "diplo": true
+  },
+  "seen-desktop-en": {
+    "infraChips": 5,
+    "card": true,
+    "diplo": true
+  },
+  "seen-mobile-fa": {
+    "infraChips": 5,
+    "card": true,
+    "diplo": false
+  },
+  "seen-mobile-en": {
+    "infraChips": 5,
+    "card": true,
+    "diplo": false
+  },
+  "errors": []
+}

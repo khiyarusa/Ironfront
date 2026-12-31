@@ -775,6 +775,39 @@ await page.click('[data-testid=layers-toggle]');
   }
 }
 
+// ---- Stage 15: infrastructure, shipyards/naval production, AI diplomacy/betrayal ----
+{
+  const s15 = (await api('/api/world/snapshot', { token: gA.data.token })).data.view;
+  const iran15 = meta.countries.findIndex((c) => c.id === 'IRN');
+  ok('infrastructure fields on provinces + grudges on countries', s15.provinces.every((p) => typeof p.highway === 'number' && typeof p.railway === 'number' && typeof p.bridge === 'number' && typeof p.canal === 'number' && typeof p.shipyard === 'number') && Array.isArray(s15.countries[iran15].grudges));
+  const coast15 = meta.provinces.findIndex((p, i) => p.c === iran15 && p.port > 0 && s15.provinces[i].controller === iran15);
+  const prof15 = await api('/api/world/profile', { token: gA.data.token });
+  ok('profile includes betrayal memory list', prof15.status === 200 && Array.isArray(prof15.data.grudges));
+  const ws15 = await page.evaluate(async ({ token, coast }) => {
+    return await new Promise((resolve) => {
+      const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?token=${token}`);
+      const orders = [
+        { type: 'build', province: coast, building: 'shipyard' },
+        { type: 'break_alliance', target_country: 0 },
+      ];
+      let started = false, idx = 0; const acks = [];
+      const finish = (reason) => { try { ws.close(); } catch {} resolve({ reason, acks }); };
+      const timer = setTimeout(() => finish('timeout'), 10000);
+      const sendNext = () => { if (idx < orders.length) ws.send(JSON.stringify({ type: 'order', order: orders[idx++] })); else { clearTimeout(timer); setTimeout(() => finish('done'), 150); } };
+      ws.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'hello' && !started) { started = true; sendNext(); }
+        else if (msg.type === 'ack') { acks.push({ ok: msg.ok, error: msg.error || null, result: msg.result || null }); sendNext(); }
+      };
+      ws.onerror = () => finish('ws_error');
+    });
+  }, { token: gA.data.token, coast: coast15 });
+  ok('WS queues shipyard build', ws15.acks.length === 2 && ws15.acks[0].ok && ws15.acks[0].result === 'build:shipyard', JSON.stringify(ws15.acks[0]));
+  ok('breaking a non-alliance rejected', ws15.acks.length === 2 && ws15.acks[1].ok === false, JSON.stringify(ws15.acks[1]));
+  const after15 = (await api('/api/world/snapshot', { token: gA.data.token })).data.view;
+  ok('shipyard build queued or completed', after15.queues.some((q) => q.kind === 'shipyard') || after15.provinces[coast15].shipyard >= 1);
+}
+
 ok('no page errors', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));
 
 await browser.close();
