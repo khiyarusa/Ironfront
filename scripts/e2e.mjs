@@ -578,13 +578,13 @@ await page.click('[data-testid=layers-toggle]');
     const keys = await caches.keys();
     let cachedHome = false, cachedMeta = false;
     try {
-      const c = await caches.open('ironfront-v3');
+      const c = await caches.open('ironfront-v4');
       cachedHome = !!(await c.match('/'));
       cachedMeta = !!(await c.match('/world/meta-base.json'));
     } catch { /* ignore */ }
     return { supported: true, active: !!reg?.active, script: reg?.active?.scriptURL || '', keys, cachedHome, cachedMeta };
   });
-  ok('service worker active and offline shell cached', swInfo.supported && swInfo.active === true && swInfo.script.endsWith('/sw.js') && swInfo.keys.includes('ironfront-v3') && swInfo.cachedHome === true, JSON.stringify(swInfo).slice(0, 220));
+  ok('service worker active and offline shell cached', swInfo.supported && swInfo.active === true && swInfo.script.endsWith('/sw.js') && swInfo.keys.includes('ironfront-v4') && swInfo.cachedHome === true, JSON.stringify(swInfo).slice(0, 220));
   const soundBefore = await page.locator('[data-testid=sound-toggle]').getAttribute('aria-pressed');
   await page.click('[data-testid=sound-toggle]');
   const soundAfter = await page.locator('[data-testid=sound-toggle]').getAttribute('aria-pressed');
@@ -924,6 +924,39 @@ await page.click('[data-testid=layers-toggle]');
   await page.waitForSelector('.about-stats', { timeout: 3000 });
   ok('about modal shows v1.0.0', (await page.locator('.modal').innerText()).includes('v1.0.0'));
   await page.locator('.modal-close').click();
+}
+
+// ---- Entry fix: guest UI entry reaches map resources on a clean browser ----
+{
+  const gctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const gp = await gctx.newPage();
+  gp.on('pageerror', (e) => consoleErrors.push(String(e)));
+  gp.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
+  await gp.goto(BASE + '/', { waitUntil: 'networkidle' });
+  await gp.waitForFunction(() => window.__ironfrontWorld?.loaded?.detail === true, null, { timeout: 45000 });
+  await gp.click('[data-testid=guest-open]');
+  await gp.waitForSelector('.auth-modal', { timeout: 5000 });
+  ok('guest auth tab is available', (await gp.locator('[data-testid=auth-tab-guest]').count()) === 1 && (await gp.locator('[data-testid=guest-name]').count()) === 1);
+  await gp.fill('[data-testid=guest-name]', `مهمان ${tag}`);
+  await gp.click('[data-testid=auth-submit]');
+  await gp.waitForSelector('[data-testid=pick-hint]', { timeout: 8000 });
+  const gtok = await gp.evaluate(() => localStorage.getItem('ironfront_token_v2'));
+  const gme = await api('/api/me', { token: gtok });
+  ok('guest login creates a guest session', gme.status === 200 && gme.data.user.guest === true && !!gtok);
+  await gp.click('[data-testid=search-toggle]');
+  await gp.fill('[data-testid=search-input]', 'Brazil');
+  await gp.waitForTimeout(400);
+  ok('guest search returns a country', (await gp.locator('.search-item').count()) > 0);
+  await gp.locator('.search-item').first().click();
+  await gp.waitForTimeout(700);
+  const gbox = await gp.locator('canvas').boundingBox();
+  await gp.mouse.click(gbox.x + gbox.width / 2, gbox.y + gbox.height / 2);
+  await gp.waitForSelector('[data-testid=pick-sheet]', { timeout: 6000 });
+  await gp.click('[data-testid=pick-country-btn]');
+  await gp.waitForSelector('[data-testid=resources]', { timeout: 12000 });
+  await gp.waitForTimeout(500);
+  ok('guest login reaches the map with resources', (await gp.locator('[data-testid=resources]').innerText()).length > 4 && (await gp.locator('.user-chip').innerText()).includes('مهمان'));
+  await gctx.close();
 }
 
 ok('no page errors', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));
