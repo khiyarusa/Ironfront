@@ -80,6 +80,7 @@ impl GameState {
             battles_won: c.battles_won,
             nukes: c.nukes,
             war_economy: c.war_economy,
+            grudges: c.grudges.clone(),
         }
     }
 

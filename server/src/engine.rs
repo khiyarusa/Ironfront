@@ -61,6 +61,11 @@ pub fn building_spec(building: &str) -> Option<(f64, u32)> {
         "refinery" => Some((560.0, 7)),
         "farm" => Some((260.0, 4)),
         "recruitment" => Some((340.0, 5)),
+        "highway" => Some((380.0, 5)),
+        "railway" => Some((440.0, 6)),
+        "bridge" => Some((300.0, 5)),
+        "canal" => Some((520.0, 7)),
+        "shipyard" => Some((700.0, 9)),
         _ => None,
     }
 }
@@ -116,6 +121,7 @@ pub fn initialize_game(
             weather: weather_for(seed, 0, provinces.len(), &p.terrain),
             demilitarized: false,
             devastated: false,
+            highway: 0, railway: 0, bridge: 0, canal: 0, shipyard: 0,
         });
     }
     let pick_map: HashMap<Cid, (&String, &String)> = picks.iter().map(|(c, u, n)| (*c, (u, n))).collect();
@@ -145,6 +151,7 @@ pub fn initialize_game(
             tech_industry: 0, tech_arms: 0, tech_logistics: 0,
             war_weariness: 0.0, refugees: 0.0, last_active_tick: 0,
             medals: Vec::new(), capitals_taken: 0, battles_won: 0, nukes: 0, war_economy: false,
+            grudges: Vec::new(),
         });
         let _ = c;
     }
@@ -646,6 +653,12 @@ impl GameState {
             }
             if let Some(um) = self.units.get_mut(id) {
                 um.supply = (um.supply - 0.4).max(5.0);
+                let loc = um.location as usize;
+                if loc < nprov && self.provinces[loc].controller == um.owner && self.provinces[loc].shipyard > 0 {
+                    let sy = self.provinces[loc].shipyard as f32;
+                    um.strength = (um.strength + 0.3 * sy).min(100.0);
+                    um.supply = (um.supply + 0.6 * sy).min(100.0);
+                }
             }
         }
         // Contact-driven naval combat: hostile fleets at the same port fight each tick.
@@ -1118,7 +1131,8 @@ impl GameState {
             let supply_factor = 0.55 + 0.45 * ((u.supply / 100.0).clamp(0.15, 1.0) as f64);
             let tech_log = self.countries.get(u.owner as usize).map(|c| c.tech_logistics as f64).unwrap_or(0.0);
             let wfac = self.provinces.get(u.location as usize).map(|p| weather_move_factor(&p.weather) as f64).unwrap_or(1.0);
-            let step_km = u.kind.speed_km() * (0.65 + 0.35 * ((u.morale / 100.0).clamp(0.2, 1.0) as f64)) * supply_factor * (1.0 + tech_log * 0.035) * wfac;
+            let road_fac = self.provinces.get(u.location as usize).map(|p| 1.0 + p.highway as f64 * 0.045 + p.railway as f64 * 0.035).unwrap_or(1.0);
+            let step_km = u.kind.speed_km() * (0.65 + 0.35 * ((u.morale / 100.0).clamp(0.2, 1.0) as f64)) * supply_factor * (1.0 + tech_log * 0.035) * wfac * road_fac;
             let mut guard = 0;
             while u.route_idx + 1 < u.route.len() && guard < 64 {
                 guard += 1;
@@ -1167,7 +1181,8 @@ impl GameState {
         for (pid, p) in self.provinces.iter_mut().enumerate() {
             let ctrl_tech = self.countries.get(p.controller as usize).map(|c| c.tech_logistics as f32).unwrap_or(0.0);
             if supplied[pid] {
-                p.supply = (p.supply + 22.0 + p.infra * 0.6 + ctrl_tech * 1.2).min(100.0);
+                p.supply = (p.supply + 22.0 + p.infra * 0.6 + ctrl_tech * 1.2
+                    + p.highway as f32 * 1.2 + p.railway as f32 * 1.5 + p.canal as f32 * 1.8).min(100.0);
             } else {
                 p.supply = (p.supply - 16.0).max(0.0);
             }
@@ -1315,9 +1330,15 @@ impl GameState {
             }
         }
         // Expansion: occasionally declare war on a weaker neighbour (deterministic, throttled).
-        if !at_war && matches!(personality.as_str(), "expansionist" | "opportunist")
+        let can_expand = match personality.as_str() {
+            "expansionist" => true,
+            "opportunist" => !self.wars.is_empty(),
+            _ => false,
+        };
+        let expand_mod = if personality == "expansionist" { 61 } else { 113 };
+        if !at_war && can_expand
             && self.tick >= 16 && money >= 140.0 && self.wars.len() < 60
-            && stable_hash(self.seed ^ 0xA11CE, cid as u64, self.tick) % 97 == 0
+            && stable_hash(self.seed ^ 0xA11CE, cid as u64, self.tick) % expand_mod == 0
         {
             let own_count = owned.len();
             let mut cands: Vec<usize> = world.country_adj.get(cidx).into_iter().flatten().copied()
@@ -1475,7 +1496,8 @@ impl GameState {
             // Active battle with defenders.
             let p = &self.provinces[pidx];
             let defense_mult = Self::terrain_defense(world, pidx)
-                * (1.0 + p.defense / 28.0 + p.fort as f32 * 0.09 + p.airdefense as f32 * 0.07 + p.control / 260.0);
+                * (1.0 + p.defense / 28.0 + p.fort as f32 * 0.09 + p.airdefense as f32 * 0.07 + p.control / 260.0
+                    + p.bridge as f32 * 0.035);
             let defender_power: f32 = defender_ids.iter().filter_map(|id| self.units.get(id)).map(|u| {
                 let stance_mult = match u.stance.as_str() { "hold" => 1.20, "push" => 1.10, "fallback" => 0.9, "reserve" => 0.8, _ => 1.0 };
                 let xp_mult = 1.0 + (u.xp.min(100.0) / 100.0) * 0.25;
@@ -2048,6 +2070,11 @@ impl GameState {
                             "refinery" => { p.refinery = p.refinery.saturating_add(1); }
                             "farm" => { p.farm = p.farm.saturating_add(1); }
                             "recruitment" => { p.recruitment = p.recruitment.saturating_add(1); }
+                            "highway" => { p.highway = p.highway.saturating_add(1); p.infra = (p.infra + 1.5).min(20.0); }
+                            "railway" => { p.railway = p.railway.saturating_add(1); p.infra = (p.infra + 1.0).min(20.0); }
+                            "bridge" => { p.bridge = p.bridge.saturating_add(1); p.defense += 1.0; }
+                            "canal" => { p.canal = p.canal.saturating_add(1); p.supply = (p.supply + 5.0).min(100.0); }
+                            "shipyard" => { p.shipyard = p.shipyard.saturating_add(1); }
                             _ => {}
                         }
                         let pfa = world.meta.provinces[pidx].fa.clone();
@@ -2094,8 +2121,21 @@ impl GameState {
             .cloned().collect();
         for offer in alliance_decisions {
             self.alliance_offers.retain(|o| o.id != offer.id);
+            let ai = &self.countries[offer.to as usize];
+            let grudge = ai.grudges.contains(&offer.from);
+            let common_enemy = self.wars.iter().any(|&(a, b)| (a == offer.from || b == offer.from) && (a == offer.to || b == offer.to));
+            let ai_provs = self.provinces.iter().filter(|p| p.controller == offer.to).count() as u32;
+            let from_provs = self.provinces.iter().filter(|p| p.controller == offer.from).count() as u32;
+            let personality_ok = match ai.ai_personality.as_str() {
+                "defensive" => true,
+                "trader" => true,
+                "expansionist" => common_enemy || from_provs >= ai_provs,
+                "opportunist" => common_enemy || from_provs > ai_provs,
+                _ => true,
+            };
             let accepts = !self.at_war(offer.from, offer.to)
-                && !self.sanctions.contains(&pair(offer.from, offer.to));
+                && !self.sanctions.contains(&pair(offer.from, offer.to))
+                && !grudge && personality_ok;
             if accepts {
                 self.alliances.insert(pair(offer.from, offer.to));
                 let a_fa = world.meta.countries[offer.from as usize].fa.clone();
@@ -2113,6 +2153,29 @@ impl GameState {
                     &format!("{to_fa} اتحاد را نپذیرفت."),
                     &format!("{to_en} declined alliance."),
                     None, Some(offer.to), 1);
+            }
+        }
+        // AI personalities proactively seek allies (defensive/trader/opportunist), avoiding grudges.
+        if self.tick > 0 && self.tick % 16 == 0 && self.alliance_offers.len() < 12 {
+            let actors: Vec<Cid> = (0..self.countries.len())
+                .filter(|&i| self.countries[i].alive && self.countries[i].is_ai
+                    && matches!(self.countries[i].ai_personality.as_str(), "defensive" | "trader" | "opportunist"))
+                .map(|i| i as Cid).collect();
+            for cid in actors {
+                let h = stable_hash(self.seed ^ 0xA11, cid as u64, self.tick);
+                if h % 3 != 0 { continue; }
+                let mut cands: Vec<Cid> = world.country_adj.get(cid as usize).into_iter().flatten().copied()
+                    .filter(|&t| t != cid as usize && t < self.countries.len() && self.countries[t].alive
+                        && !self.are_allied(cid, t as Cid) && !self.at_war(cid, t as Cid)
+                        && !self.countries[t].grudges.contains(&cid) && !self.countries[cid as usize].grudges.contains(&(t as Cid)))
+                    .map(|t| t as Cid).collect();
+                cands.sort_unstable(); cands.dedup();
+                if cands.is_empty() { continue; }
+                if self.alliance_offers.iter().any(|o| o.from == cid) { continue; }
+                let to = cands[(h as usize) % cands.len()];
+                let id = self.next_offer_id; self.next_offer_id += 1;
+                let ai_target = self.countries[to as usize].is_ai;
+                self.alliance_offers.push(AllianceOffer { id, from: cid, to, created_tick: self.tick, ai_decide_tick: if ai_target { Some(self.tick + 3) } else { None } });
             }
         }
     }
@@ -2369,7 +2432,8 @@ impl GameState {
                     UnitKind::Navy => "recruit_navy", UnitKind::Missile => "recruit_missile",
                     UnitKind::Special => "recruit_special",
                 };
-                let ticks = kind.recruit_ticks();
+                let shipyard = self.provinces[province as usize].shipyard as u32;
+                let ticks = if kind.is_naval() { kind.recruit_ticks().saturating_sub(shipyard * 2).max(2) } else { kind.recruit_ticks() };
                 let id = self.next_queue_id; self.next_queue_id += 1;
                 let c = &mut self.countries[aidx];
                 c.money = (c.money - cm).max(0.0);
@@ -2386,6 +2450,9 @@ impl GameState {
                 }
                 if self.provinces[province as usize].devastated && matches!(building.as_str(), "fortification" | "airbase" | "airdefense" | "port") {
                     return Err("devastated".into());
+                }
+                if building == "shipyard" && self.provinces[province as usize].port == 0 && world.port_zones[province as usize].is_empty() {
+                    return Err("need_port".into());
                 }
                 if self.countries[aidx].queues.len() >= 6 { return Err("queue_full".into()); }
                 if self.countries[aidx].money < cost { return Err("insufficient_money".into()); }
@@ -2762,6 +2829,23 @@ impl GameState {
                     &format!("Amphibious landing at {pname}."),
                     Some(target), Some(actor), 3);
                 Ok(format!("amphibious:{}km", km.round()))
+            }
+            Order::BreakAlliance { target_country } => {
+                let tidx = target_country as usize;
+                if tidx >= self.countries.len() || tidx == aidx || !self.countries[tidx].alive { return Err("invalid_target".into()); }
+                let pr = pair(actor, target_country);
+                if !self.alliances.contains(&pr) { return Err("not_allied".into()); }
+                self.alliances.remove(&pr);
+                if !self.countries[tidx].grudges.contains(&actor) { self.countries[tidx].grudges.push(actor); }
+                let a_fa = world.meta.countries[aidx].fa.clone();
+                let t_fa = world.meta.countries[tidx].fa.clone();
+                let a_en = world.meta.countries[aidx].name.clone();
+                let t_en = world.meta.countries[tidx].name.clone();
+                self.push_event("alliance_broken",
+                    &format!("{a_fa} اتحاد با {t_fa} را شکست."),
+                    &format!("{a_en} broke the alliance with {t_en}."),
+                    None, Some(actor), 2);
+                Ok("alliance_broken".into())
             }
             Order::SetWarEconomy { enabled } => {
                 let at_war = self.wars.iter().any(|&(a, b)| a == actor || b == actor);
@@ -4521,9 +4605,84 @@ mod tests {
         assert!(st.apply_order(w, iran, Order::AirMission { unit_id: air, target: target as Pid, kind: "nope".into() }).is_err());
     }
 
+    #[test]
+    fn infrastructure_buildings_and_deep_naval_production() {
+        let w = world();
+        let mut st = initialize_game(&w, "season", 1.0, 1501, &test_picks());
+        let iran = w.country_by_code["IRN"] as Cid;
+        st.countries[iran as usize].money = 20000.0;
+        let coast = w.country_provinces(iran as usize).iter().copied().find(|&p| st.provinces[p].port > 0).expect("Iran port");
+        let land = (0..w.meta.provinces.len()).find(|&p| st.provinces[p].controller == iran && w.port_zones[p].is_empty() && w.meta.provinces[p].port == 0);
+        let infra0 = st.provinces[coast].infra;
+        let def0 = st.provinces[coast].defense;
+        for b in ["highway", "railway", "bridge", "canal", "shipyard", "shipyard"] {
+            let r = st.apply_order(w, iran, Order::Build { province: coast as Pid, building: b.into() });
+            assert!(r.is_ok(), "build {b}: {r:?}");
+            for _ in 0..10 { st.tick(&w); }
+        }
+        let p = &st.provinces[coast];
+        assert!(p.highway >= 1 && p.railway >= 1 && p.bridge >= 1 && p.canal >= 1 && p.shipyard >= 2);
+        assert!(p.infra > infra0 && p.defense > def0, "roads and bridges add infra/defense");
+        if let Some(lp) = land {
+            let bad = st.apply_order(w, iran, Order::Build { province: lp as Pid, building: "shipyard".into() });
+            assert!(bad.is_err(), "landlocked province cannot build shipyard");
+        }
+        // Shipyard reduces naval production time.
+        let r = st.apply_order(w, iran, Order::Recruit { province: coast as Pid, kind: UnitKind::Navy });
+        assert!(r.is_ok(), "{r:?}");
+        let item = st.countries[iran as usize].queues.last().unwrap().clone();
+        assert!(item.total_ticks < UnitKind::Navy.recruit_ticks(), "shipyard speeds naval production: {}", item.total_ticks);
+        // Shipyards repair and resupply a damaged fleet in port.
+        let navy = st.spawn_unit(iran, UnitKind::Navy, coast as Pid, 60.0);
+        st.units.get_mut(&navy).unwrap().strength = 40.0;
+        st.units.get_mut(&navy).unwrap().supply = 40.0;
+        st.tick_navy(&w);
+        assert!(st.units[&navy].strength > 40.0 && st.units[&navy].supply > 40.0, "shipyard repairs navy");
+        for c in &st.countries { assert!(c.money >= 0.0 && c.oil >= 0.0 && c.food >= 0.0 && c.manpower >= 0.0); }
+    }
+
+    #[test]
+    fn ai_personalities_betrayal_memory_and_alliance_offers() {
+        let w = world();
+        let mut st = initialize_game(&w, "season", 1.0, 1502, &test_picks());
+        let iran = w.country_by_code["IRN"] as Cid;
+        let usa = w.country_by_code["USA"] as Cid;
+        let arm = w.country_by_code["ARM"] as Cid;
+        st.alliances.insert(pair(iran, usa));
+        let r = st.apply_order(w, iran, Order::BreakAlliance { target_country: usa });
+        assert!(r.is_ok(), "{r:?}");
+        assert!(!st.are_allied(iran, usa));
+        assert!(st.countries[usa as usize].grudges.contains(&iran), "betrayed country remembers");
+        assert!(st.apply_order(w, iran, Order::BreakAlliance { target_country: usa }).is_err());
+        assert!(st.events.iter().any(|e| e.kind == "alliance_broken"));
+        // Grudge makes AI reject a new alliance even with no common enemy.
+        let mut st2 = initialize_game(&w, "season", 1.0, 1503, &test_picks());
+        let id = st2.next_offer_id; st2.next_offer_id += 1;
+        st2.alliance_offers.push(AllianceOffer { id, from: iran, to: arm, created_tick: 0, ai_decide_tick: Some(0) });
+        st2.tick_ai_diplomacy(&w);
+        assert!(st2.are_allied(iran, arm), "no-grudge AI accepts");
+        assert!(st2.apply_order(w, iran, Order::BreakAlliance { target_country: arm }).is_ok());
+        let id = st2.next_offer_id; st2.next_offer_id += 1;
+        st2.alliance_offers.push(AllianceOffer { id, from: iran, to: arm, created_tick: 0, ai_decide_tick: Some(0) });
+        st2.tick_ai_diplomacy(&w);
+        assert!(!st2.are_allied(iran, arm), "grudge blocks new alliance");
+        assert!(st2.events.iter().any(|e| e.kind == "alliance_rejected"));
+        // Proactive AI personality diplomacy creates offers.
+        let mut st3 = initialize_game(&w, "season", 1.0, 1504, &test_picks());
+        for t in [16u64, 32, 48, 64] {
+            st3.tick = t;
+            st3.tick_ai_diplomacy(&w);
+            if !st3.alliance_offers.is_empty() { break; }
+        }
+        assert!(!st3.alliance_offers.is_empty(), "AI personalities send alliance offers");
+        let offer = &st3.alliance_offers[0];
+        assert!(matches!(st3.countries[offer.from as usize].ai_personality.as_str(), "defensive" | "trader" | "opportunist"));
+        assert!(!st3.countries[offer.to as usize].grudges.contains(&offer.from));
+    }
+
         proptest! {
         #[test]
-        fn random_orders_never_crash_or_negative(seed in any::<u64>(), ops in prop::collection::vec(0u8..48, 1..40)) {
+        fn random_orders_never_crash_or_negative(seed in any::<u64>(), ops in prop::collection::vec(0u8..49, 1..40)) {
             let w = world();
             let picks = test_picks();
             let mut st = initialize_game(w, "quick", 1.0, seed, &picks);
@@ -4534,7 +4693,7 @@ mod tests {
                 let unit_ids: Vec<u64> = st.units.values().filter(|u| u.owner == iran).map(|u| u.id).collect();
                 let uid = unit_ids.get(i % unit_ids.len().max(1)).copied().unwrap_or(1);
                 let seed_pid = ((seed.wrapping_add(i as u64 * 7919)) % nprov as u64) as u32;
-                let order = match op % 48 {
+                let order = match op % 49 {
                     0 => Order::Move { unit_id: uid, target: seed_pid },
                     1 => Order::Attack { unit_id: uid, target: seed_pid },
                     2 => Order::Defend { unit_id: uid },
@@ -4582,6 +4741,7 @@ mod tests {
                     45 => Order::AmphibiousAssault { unit_id: uid, target: seed_pid },
                     46 => Order::AirMission { unit_id: uid, target: seed_pid, kind: "sead".into() },
                     47 => Order::AirMission { unit_id: uid, target: seed_pid, kind: "strategic".into() },
+                    48 => Order::BreakAlliance { target_country: other },
                     _ => Order::DeclareWar { target_country: other },
                 };
                 let _ = st.apply_order(w, iran, order);

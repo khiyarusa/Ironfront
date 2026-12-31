@@ -36,6 +36,16 @@ pub struct ProvinceState {
     pub demilitarized: bool,
     #[serde(default)]
     pub devastated: bool,
+    #[serde(default)]
+    pub highway: u8,
+    #[serde(default)]
+    pub railway: u8,
+    #[serde(default)]
+    pub bridge: u8,
+    #[serde(default)]
+    pub canal: u8,
+    #[serde(default)]
+    pub shipyard: u8,
 }
 
 fn default_weather() -> String { "clear".to_string() }
@@ -86,6 +96,8 @@ pub struct CountryState {
     pub nukes: u32,
     #[serde(default)]
     pub war_economy: bool,
+    #[serde(default)]
+    pub grudges: Vec<Cid>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -120,6 +132,8 @@ pub struct CountryPublic {
     pub nukes: u32,
     #[serde(default)]
     pub war_economy: bool,
+    #[serde(default)]
+    pub grudges: Vec<Cid>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -554,6 +568,8 @@ pub enum Order {
         #[serde(default)]
         execute_tick: Option<u64>,
     },
+    /// Break an alliance; the betrayed country remembers the betrayal.
+    BreakAlliance { target_country: Cid },
     /// Toggle war economy (conversion) while at war.
     SetWarEconomy { enabled: bool },
     /// Assign a general to an army.
