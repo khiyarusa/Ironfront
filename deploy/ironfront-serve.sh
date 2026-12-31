@@ -91,14 +91,17 @@ start_server() {
 }
 
 local_healthy() {
-  curl -fsS --max-time 3 "$LOCAL_HEALTH" 2>/dev/null | grep -q '"status":"ok"'
+  local body
+  body="$(curl -fsS --max-time 4 "$LOCAL_HEALTH" 2>/dev/null)" || return 1
+  case "$body" in *'"status":"ok"'*) return 0;; *) return 1;; esac
 }
 
 external_healthy() {
-  local url="$1"
+  local url="$1" body
   [ -n "$url" ] || return 1
-  curl -fsS --max-time 8 --connect-timeout 5 -H 'Cache-Control: no-cache' \
-    "${url}/api/health" 2>/dev/null | grep -q '"status":"ok"'
+  body="$(curl -fsS --max-time 12 --connect-timeout 5 -H 'Cache-Control: no-cache' \
+    "${url}/api/health" 2>/dev/null)" || return 1
+  case "$body" in *'"status":"ok"'*) return 0;; *) return 1;; esac
 }
 
 tunnel_candidate() {
