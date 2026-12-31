@@ -137,8 +137,13 @@ fi
 # HTTP-only tunnels are rejected by the WebSocket upgrade check above.
 # Every published URL is verified from outside (health + WSS) first.
 PROVIDERS="${IRONFRONT_TUNNEL_PROVIDERS:-cloudflare,pinggy,localhostrun}"
-BACKOFF=5
+# Exponential provisioning backoff with jitter. Cloudflare quick-tunnel rate limits
+# (HTTP 429) are sticky: retrying every few seconds keeps the limit alive. Start at
+# >=60s, grow to a 5-15 minute cap, and reset ONLY after a tunnel is verified healthy.
+BACKOFF=60
+BACKOFF_CAP="${IRONFRONT_TUNNEL_BACKOFF_CAP:-720}"
 FAIL_THIS_ROUND=0
+RATE_LIMITED=0
 IFS=',' read -r -a PROVIDER_LIST <<< "$PROVIDERS"
 [ "${#PROVIDER_LIST[@]}" -gt 0 ] || PROVIDER_LIST=(cloudflare localhostrun)
 
@@ -200,7 +205,12 @@ while true; do
       sleep 1
     done
     if [ -z "$URL" ]; then
-      log "$PROVIDER did not produce a URL (provisioning failed/rate-limited); trying next provider"
+      if [ "$PROVIDER" = "cloudflare" ] && grep -Eq '429|Too Many Requests|rate.?limit' "$RUN_LOG" 2>/dev/null; then
+        RATE_LIMITED=1
+        log "cloudflare quick-tunnel rate limited (429); backing off before retrying"
+      else
+        log "$PROVIDER did not produce a URL (provisioning failed/rate-limited); trying next provider"
+      fi
       stop_provider
       FAIL_THIS_ROUND=$(( FAIL_THIS_ROUND + 1 ))
       continue
@@ -212,7 +222,8 @@ while true; do
       continue
     fi
     publish_url "$URL"
-    BACKOFF=5
+    BACKOFF=60
+    RATE_LIMITED=0
     FAILS=0
     while kill -0 "$CPID" 2>/dev/null; do
       sleep "$CHECK_SECS"
@@ -238,8 +249,14 @@ while true; do
     break
   done
   if [ "$FAIL_THIS_ROUND" -ge "${#PROVIDER_LIST[@]}" ]; then
-    log "all tunnel providers failed in this round; backing off ${BACKOFF}s"
-    sleep "$BACKOFF"
-    BACKOFF=$(( BACKOFF * 2 )); [ "$BACKOFF" -gt 60 ] && BACKOFF=60
+    # Jitter avoids synchronized retries: 0..25% of the current backoff.
+    JITTER=$(( (RANDOM % (BACKOFF / 4 + 1)) ))
+    WAIT=$(( BACKOFF + JITTER ))
+    [ "$RATE_LIMITED" = "1" ] && [ "$BACKOFF" -lt 60 ] && BACKOFF=60
+    log "all tunnel providers failed in this round (rate_limited=$RATE_LIMITED); backing off ${WAIT}s (base ${BACKOFF}s cap ${BACKOFF_CAP}s)"
+    sleep "$WAIT"
+    BACKOFF=$(( BACKOFF * 2 ))
+    [ "$BACKOFF" -gt "$BACKOFF_CAP" ] && BACKOFF=$BACKOFF_CAP
+    RATE_LIMITED=0
   fi
 done
