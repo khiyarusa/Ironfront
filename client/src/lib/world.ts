@@ -1,9 +1,22 @@
 import type { WorldData, WorldMeta, GraphFile, PointsFile, SeaZone, LineFeature, Rings } from './types';
 
-async function fetchJSON<T>(url: string): Promise<T> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url}: ${res.status}`);
-  return (await res.json()) as T;
+async function fetchJSON<T>(url: string, attempts = 3): Promise<T> {
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 20000) : null;
+    try {
+      const res = await fetch(url, ctrl ? { signal: ctrl.signal, cache: 'no-store' } : undefined);
+      if (!res.ok) throw new Error(`${url}: ${res.status}`);
+      return (await res.json()) as T;
+    } catch (err) {
+      lastError = err;
+      if (attempt + 1 < attempts) await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(`${url}: failed`);
 }
 
 function bboxesFor(rings: Rings): Float32Array {
@@ -66,31 +79,29 @@ export async function loadWorldBase(onProgress?: (pct: number, key: string) => v
 }
 
 export async function loadWorldDetail(world: WorldData, onProgress?: (pct: number, key: string) => void): Promise<void> {
-  // Progressive, cacheable chunks: gameplay core first, then heavy geometry/points/lines.
+  // ONE parallel wave for every detail chunk: no sequential round-trip waves, so the
+  // full real map is ready quickly even on slow links / busy shared hosts. Optional
+  // layers degrade safely instead of blocking the whole world.
   onProgress?.(46, 'loadingDetail');
-  const [meta, lod1, graph] = await Promise.all([
+  const emptyPoints: PointsFile = { cities: [], ports: [], airports: [], curated: [] };
+  const [meta, lod1, graph, lod2, seas, points, roads, rails, rivers] = await Promise.all([
     fetchJSON<WorldMeta>('/world/meta.json'),
     fetchJSON<Rings>('/world/lod1.json'),
     fetchJSON<GraphFile>('/world/graph.json'),
-  ]);
-  world.meta = meta;
-  world.lod1 = lod1;
-  world.graph = graph;
-  onProgress?.(58, 'loadingDetail');
-  world.lod2 = await fetchJSON<Rings>('/world/lod2.json');
-  onProgress?.(72, 'loadingDetail');
-  const [seas, points] = await Promise.all([
-    fetchJSON<SeaZone[]>('/world/seas.json'),
-    fetchJSON<PointsFile>('/world/points.json'),
-  ]);
-  world.seas = seas;
-  world.points = points;
-  onProgress?.(86, 'loadingDetail');
-  const [roads, rails, rivers] = await Promise.all([
-    fetchJSON<LineFeature[]>('/world/roadslines.json'),
+    fetchJSON<Rings>('/world/lod2.json'),
+    fetchJSON<SeaZone[]>('/world/seas.json').catch(() => [] as SeaZone[]),
+    fetchJSON<PointsFile>('/world/points.json').catch(() => emptyPoints),
+    fetchJSON<LineFeature[]>('/world/roadslines.json').catch(() => [] as LineFeature[]),
     fetchJSON<LineFeature[]>('/world/raillines.json').catch(() => [] as LineFeature[]),
     fetchJSON<LineFeature[]>('/world/rivers.json').catch(() => [] as LineFeature[]),
   ]);
+  onProgress?.(78, 'loadingDetail');
+  world.meta = meta;
+  world.lod1 = lod1;
+  world.lod2 = lod2;
+  world.graph = graph;
+  world.seas = seas;
+  world.points = points;
   world.roads = roads;
   world.rails = rails;
   world.rivers = rivers;

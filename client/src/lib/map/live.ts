@@ -212,10 +212,19 @@ export function renderLive(self: any, ctx: CanvasRenderingContext2D, now: number
   // Layer information only appears at a useful zoom (keeps the world view clean and fast
   // on weak phones; selected units still render their temporary range arc).
   const showUnits = ppd >= 4.6;
+  const unitZoom = ppd >= 8.4;
+  const unitCap = unitZoom ? 260 : 44;
+  let drawnUnits = 0;
   const liveDt = Math.min(120, Math.max(8, now - (self.lastLiveAt || now - 16)));
   self.lastLiveAt = now;
   const liveAlive = new Set<number>();
   for (const u of showUnits ? v.units : []) {
+    const own = v.your_country !== null && u.owner === v.your_country;
+    const allied = v.your_country !== null && v.alliances.some(([a, b]) => (a === v.your_country && b === u.owner) || (b === v.your_country && a === u.owner));
+    // Declutter world/continent views: only the player's own/allied counters and the
+    // selected unit are drawn there (full army detail fades in at country/province zoom).
+    if (!unitZoom && u.id !== self.selectedUnitId && !own && !allied) continue;
+    if (drawnUnits >= unitCap && u.id !== self.selectedUnitId) continue;
     liveAlive.add(u.id);
     const [tx, ty] = self.unitPos(u);
     let sm = self.unitSmooth.get(u.id);
@@ -228,8 +237,8 @@ export function renderLive(self: any, ctx: CanvasRenderingContext2D, now: number
     self.unitSmooth.set(u.id, sm);
     const x = sm.x, y = sm.y;
     if (!self.pointNearView(x, y)) continue;
-    const own = v.your_country !== null && u.owner === v.your_country;
-    const allied = v.your_country !== null && v.alliances.some(([a, b]) => (a === v.your_country && b === u.owner) || (b === v.your_country && a === u.owner));
+    if (drawnUnits >= unitCap && u.id !== self.selectedUnitId) continue;
+    drawnUnits++;
     const col = self.colorHex[u.owner] || '#ccd6e4';
     const r = own ? 8.2 : 6.8;
     ctx.save();

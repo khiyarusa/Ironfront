@@ -288,14 +288,22 @@
         // Load the heavy detail layers after the living base map is already usable;
         // first paint stays far below the 1 MB budget and weak phones paint instantly.
         const loadRest = async () => {
-          await loadWorldDetail(w, (p) => { progress = p; });
-          map?.refreshWorldData();
-          progress = 100;
+          for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+              await loadWorldDetail(w, (p) => { progress = p; });
+              map?.refreshWorldData();
+              progress = 100;
+              return;
+            } catch (e) {
+              if (attempt === 1) console.error('world detail load failed', e);
+              await new Promise((r) => setTimeout(r, 1200));
+            }
+          }
         };
-        if (typeof (window as any).requestIdleCallback === 'function') {
-          (window as any).requestIdleCallback(() => setTimeout(loadRest, 900), { timeout: 1600 });
+        if (typeof setTimeout === 'function') {
+          setTimeout(() => { void loadRest(); }, 1400);
         } else {
-          setTimeout(loadRest, 1200);
+          void loadRest();
         }
       } catch (e) {
         console.error('world load failed', e);

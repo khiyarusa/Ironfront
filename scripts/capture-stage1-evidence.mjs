@@ -21,16 +21,45 @@ async function api(pathname, opts = {}) {
   return { status: r.status, data };
 }
 
-const tag = Math.random().toString(36).slice(2, 7);
-// Real permanent account (guest entry was removed) owning a free country.
-const reg = await api('/api/auth/register', { body: { username: `Arman${tag}`, password: 'secret123' } });
-if (reg.status !== 200 || !reg.data?.token) throw new Error('register failed for evidence account');
-const token = reg.data.token;
-const snap = await api('/api/world/snapshot', { token });
+// Real permanent account with a clean human display name (guest entry was removed)
+// owning a free country. Re-runs pick the next clean name if one already exists.
+const CLEAN_NAMES = [
+  'Arman', 'Sara', 'Navid', 'Laleh', 'Kaveh', 'Mina', 'Reza', 'Parisa', 'Arya', 'Nika',
+  'Omid', 'Shirin', 'Pouya', 'Tara', 'Behnam', 'Mahsa', 'Sohrab', 'Leila', 'Farid', 'Neda',
+  'Darius', 'Yasmin', 'Bardia', 'Roxana', 'Kian', 'Ava', 'Hamed', 'Sepideh', 'Arash', 'Mitra',
+  'Babak', 'Elham', 'Sina', 'Hasti', 'Kamran', 'Setareh', 'Mehdi', 'Bahar', 'Amir', 'Golnaz',
+  'Aria', 'Darya', 'Nima', 'Sahar', 'Ehsan', 'Ramin', 'Kiana', 'Sepehr', 'Anahita', 'Pouria',
+  'Mani', 'Yalda', 'Danial', 'Negin', 'Hooman', 'Roya', 'Keyvan', 'Peyman', 'Shadi', 'Vahid',
+  'Maryam', 'Iman', 'Tanaz', 'Kourosh', 'Azita', 'Behzad', 'Sima', 'Yasna', 'Gelareh', 'Shahab',
+];
+let token = null;
+let snap = null;
+let evidenceName = null;
+for (const name of CLEAN_NAMES) {
+  const reg = await api('/api/auth/register', { body: { username: name, password: 'secret123' } });
+  if (reg.status === 200 && reg.data?.token) {
+    token = reg.data.token;
+    snap = await api('/api/world/snapshot', { token });
+    if (snap.data?.view?.your_country === null) { evidenceName = name; break; }
+    token = null; snap = null;
+  }
+}
+if (!token) throw new Error('register failed for clean evidence account');
+if (!evidenceName) evidenceName = CLEAN_NAMES.find((n) => true) || 'Arman';
 const meta = await (await fetch(BASE + '/world/meta.json')).json();
 const free = snap.data.view.countries.map((c, i) => ({ ...c, i })).filter((c) => c.is_ai && !c.username);
-const choice = free.map((c) => ({ c, m: meta.countries[c.i] })).filter((x) => x.m && x.m.provinceCount >= 18 && x.m.provinceCount <= 40)[0]
-  || free.map((c) => ({ c, m: meta.countries[c.i] }))[0];
+const preferred = ['IRN', 'TUR', 'EGY', 'MAR', 'ESP', 'BRA', 'JPN', 'ITA', 'POL', 'UKR'];
+let choice = null;
+for (const id of preferred) {
+  const idx = meta.countries.findIndex((m) => m.id === id);
+  const hit = free.find((c) => c.i === idx);
+  if (hit && meta.countries[idx].provinceCount >= 12 && meta.countries[idx].provinceCount <= 60) { choice = { c: hit, m: meta.countries[idx] }; break; }
+}
+if (!choice) {
+  choice = free.map((c) => ({ c, m: meta.countries[c.i] })).filter((x) => x.m && x.m.provinceCount >= 18 && x.m.provinceCount <= 40)[0]
+    || free.map((c) => ({ c, m: meta.countries[c.i] }))[0];
+}
+if (!choice) throw new Error('no free country for evidence account');
 const pick = await api('/api/world/pick', { token, body: { cid: choice.c.i } });
 if (pick.status !== 200) throw new Error('pick failed for evidence account');
 const ownPid = meta.countries[choice.c.i].capital ?? meta.provinces.findIndex((p) => p.c === choice.c.i);
@@ -53,7 +82,7 @@ for (const device of devices) {
     const authCtx = await browser.newContext({ viewport: device.viewport, isMobile: device.isMobile, hasTouch: device.isMobile, deviceScaleFactor: device.dpr });
     const authPage = await authCtx.newPage();
     await authPage.goto(BASE + '/', { waitUntil: 'domcontentloaded' });
-    await authPage.waitForFunction(() => window.__ironfrontWorld?.loaded?.detail === true, null, { timeout: 45000 });
+    await authPage.waitForFunction(() => window.__ironfrontWorld?.loaded?.detail === true, null, { polling: 250, timeout: 90000 });
     if (lang === 'en') await authPage.click('[data-testid=lang-toggle]');
     await authPage.click('[data-testid=auth-open]');
     await authPage.waitForSelector('.auth-modal', { timeout: 5000 });
@@ -66,14 +95,17 @@ for (const device of devices) {
     await ctx.addInitScript(({ t }) => { try { localStorage.setItem('ironfront_token_v2', t); localStorage.setItem('ironfront_tutorial_done', '1'); } catch {} }, { t: token });
     const page = await ctx.newPage();
     await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(() => window.__ironfrontWorld?.loaded?.detail === true, null, { timeout: 45000 });
+    await page.waitForFunction(() => window.__ironfrontWorld?.loaded?.detail === true, null, { polling: 250, timeout: 90000 });
     await page.evaluate(() => document.fonts.ready);
-    await page.waitForFunction(() => window.__ironfrontMap?.view?.your_country !== null, null, { timeout: 15000 }).catch(() => {});
+    await page.waitForFunction(() => window.__ironfrontMap?.view?.your_country !== null, null, { polling: 250, timeout: 15000 }).catch(() => {});
     if (lang === 'en') await page.click('[data-testid=lang-toggle]');
     await page.waitForTimeout(500);
     await page.evaluate(() => { const m = window.__ironfrontMap; m.setAutoReduced(false); m.fitWorld(false); });
     await page.waitForTimeout(700);
     await saveShot(page, `map-world-${device.name}-${lang}`);
+    await page.evaluate(({ lon, lat }) => { const m = window.__ironfrontMap; m.setAutoReduced(false); m.flyTo(lon, lat, 9, 0); }, { lon: ownProv.lon, lat: ownProv.lat });
+    await page.waitForTimeout(700);
+    await saveShot(page, `map-continent-${device.name}-${lang}`);
     await page.evaluate(({ lon, lat }) => { const m = window.__ironfrontMap; m.setAutoReduced(false); m.flyTo(lon, lat, 13.5, 0); }, { lon: ownProv.lon, lat: ownProv.lat });
     await page.waitForTimeout(700);
     await saveShot(page, `map-country-${device.name}-${lang}`);
@@ -131,7 +163,13 @@ for (const device of devices) {
     await saveShot(page, `admin-dashboard-${device.name}-${lang}`);
     const nav = device.isMobile ? page.locator('.mobile-nav button') : page.locator('.side-nav .nav-item');
     await nav.nth(1).click();
-    await page.waitForTimeout(450);
+    await page.waitForSelector('.search-wrap input', { timeout: 6000 }).catch(() => {});
+    const psearch = page.locator('.search-wrap input').first();
+    if (await psearch.count()) {
+      await psearch.fill(evidenceName);
+      await psearch.press('Enter');
+      await page.waitForTimeout(650);
+    }
     const firstPlayer = page.locator('tbody tr').first();
     if (await firstPlayer.count()) { await firstPlayer.click(); await page.waitForTimeout(400); }
     await saveShot(page, `admin-players-${device.name}-${lang}`);
@@ -154,7 +192,7 @@ for (const device of devices) {
     const page = await ctx.newPage();
     await page.addInitScript(() => { try { localStorage.setItem('ironfront_tutorial_done', '1'); } catch {} });
     await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(() => window.__ironfrontWorld?.loaded?.detail === true, null, { timeout: 45000 });
+    await page.waitForFunction(() => window.__ironfrontWorld?.loaded?.detail === true, null, { polling: 250, timeout: 90000 });
     if (lang === 'en') await page.click('[data-testid=lang-toggle]');
     // Auth live menu motion: open, tab glide, hover/focus, register tab, back, close.
     await page.click('[data-testid=auth-open]');
@@ -166,7 +204,7 @@ for (const device of devices) {
     await page.waitForTimeout(260);
     await page.click('[data-testid=auth-tab-register]');
     await page.waitForTimeout(650);
-    await page.fill('[data-testid=auth-name]', 'motion');
+    await page.fill('[data-testid=auth-name]', 'Nika');
     await page.hover('[data-testid=auth-submit]');
     await page.waitForTimeout(600);
     await page.click('[data-testid=auth-tab-login]');
@@ -176,8 +214,8 @@ for (const device of devices) {
     // Map motion + hub motion as authenticated player.
     await page.evaluate((t) => { try { localStorage.setItem('ironfront_token_v2', t); } catch {} }, token);
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(() => window.__ironfrontWorld?.loaded?.detail === true, null, { timeout: 45000 });
-    await page.waitForFunction(() => window.__ironfrontMap?.view?.your_country !== null, null, { timeout: 15000 }).catch(() => {});
+    await page.waitForFunction(() => window.__ironfrontWorld?.loaded?.detail === true, null, { polling: 250, timeout: 90000 });
+    await page.waitForFunction(() => window.__ironfrontMap?.view?.your_country !== null, null, { polling: 250, timeout: 15000 }).catch(() => {});
     if (lang === 'en') await page.click('[data-testid=lang-toggle]');
     await page.waitForTimeout(500);
     await page.evaluate(({ lon, lat }) => { const m = window.__ironfrontMap; m.setAutoReduced(false); m.flyTo(lon, lat, 16, 0); }, { lon: ownProv.lon, lat: ownProv.lat });
@@ -192,6 +230,13 @@ for (const device of devices) {
       }
     });
     await page.waitForTimeout(350);
+    // Tap a real province so the recording shows selection pulse + province sheet.
+    const mbox = await page.locator('canvas').boundingBox();
+    await page.mouse.click(mbox.x + mbox.width / 2, mbox.y + mbox.height / 2);
+    await page.waitForSelector('[data-testid=province-card]', { timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(850);
+    await page.evaluate(() => document.querySelector('[data-testid=close-sheet]')?.click());
+    await page.waitForTimeout(280);
     await page.click('[data-testid=menu-open]');
     await page.waitForSelector('.hub-panel', { timeout: 5000 });
     await page.waitForTimeout(800);
@@ -204,6 +249,52 @@ for (const device of devices) {
     const video = page.video();
     await ctx.close();
     const target = path.join(OUT, `menu-motion-${device.name}-${lang}.webm`);
+    if (video) { await video.saveAs(target); console.log('video', path.basename(target)); }
+    fs.rmSync(videoDir, { recursive: true, force: true });
+  }
+}
+
+// ---------- dedicated map motion clips: world -> continent -> country -> province,
+// continuous zoom/pan and real province selection ----------
+for (const device of devices) {
+  for (const lang of langs) {
+    const videoDir = path.join(OUT, `_mapvideo_${device.name}_${lang}`);
+    fs.rmSync(videoDir, { recursive: true, force: true });
+    const ctx = await browser.newContext({
+      viewport: device.viewport, isMobile: device.isMobile, hasTouch: device.isMobile, deviceScaleFactor: 1,
+      recordVideo: { dir: videoDir, size: device.video },
+    });
+    await ctx.addInitScript(({ t }) => { try { localStorage.setItem('ironfront_token_v2', t); localStorage.setItem('ironfront_tutorial_done', '1'); } catch {} }, { t: token });
+    const page = await ctx.newPage();
+    await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.__ironfrontWorld?.loaded?.detail === true, null, { polling: 250, timeout: 90000 });
+    await page.waitForFunction(() => window.__ironfrontMap?.view?.your_country !== null, null, { polling: 250, timeout: 20000 }).catch(() => {});
+    if (lang === 'en') await page.click('[data-testid=lang-toggle]');
+    await page.evaluate(() => { const m = window.__ironfrontMap; m.setAutoReduced(false); m.fitWorld(false); });
+    await page.waitForTimeout(1200);
+    await page.evaluate(({ lon, lat }) => window.__ironfrontMap.flyTo(lon, lat, 9, 1500), { lon: ownProv.lon, lat: ownProv.lat });
+    await page.waitForTimeout(2300);
+    await page.evaluate(({ lon, lat }) => window.__ironfrontMap.flyTo(lon, lat, 14, 1300), { lon: ownProv.lon, lat: ownProv.lat });
+    await page.waitForTimeout(2000);
+    await page.evaluate(({ lon, lat }) => window.__ironfrontMap.flyTo(lon, lat, 32, 1300), { lon: ownProv.lon, lat: ownProv.lat });
+    await page.waitForTimeout(2000);
+    await page.evaluate(async () => {
+      const m = window.__ironfrontMap;
+      for (let i = 0; i < 24; i++) {
+        m.zoomBy(i % 6 === 0 ? 1.035 : i % 4 === 0 ? 1 / 1.035 : 1.0);
+        m.panBy(i % 2 === 0 ? 10 : -10, i % 3 === 0 ? 5 : -4);
+        await new Promise((r) => setTimeout(r, 65));
+      }
+    });
+    await page.evaluate(({ lon, lat }) => window.__ironfrontMap.flyTo(lon, lat, 28, 0), { lon: ownProv.lon, lat: ownProv.lat });
+    await page.waitForTimeout(650);
+    const mbox = await page.locator('canvas').boundingBox();
+    await page.mouse.click(mbox.x + mbox.width / 2, mbox.y + mbox.height / 2);
+    await page.waitForSelector('[data-testid=province-card]', { timeout: 6000 }).catch(() => {});
+    await page.waitForTimeout(1100);
+    const video = page.video();
+    await ctx.close();
+    const target = path.join(OUT, `map-motion-${device.name}-${lang}.webm`);
     if (video) { await video.saveAs(target); console.log('video', path.basename(target)); }
     fs.rmSync(videoDir, { recursive: true, force: true });
   }

@@ -9,15 +9,17 @@ use crate::world::{resolve_world_dir, World};
 use crate::ws;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::Argon2;
-use axum::extract::{Request, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::body::{Body, Bytes};
+use axum::extract::{Path as AxPath, Request, State};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
 use axum::{Json, Router};
 use rand::RngCore;
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -70,6 +72,8 @@ pub struct AppState {
     pub maintenance: AtomicBool,
     pub metrics: Mutex<RuntimeMetrics>,
     pub session_ttl_secs: u64,
+    pub world_dir: PathBuf,
+    pub world_cache: Mutex<HashMap<String, Bytes>>,
 }
 
 impl AppState {
@@ -312,6 +316,8 @@ pub async fn run() {
         maintenance: AtomicBool::new(false),
         metrics: Mutex::new(RuntimeMetrics::default()),
         session_ttl_secs: 30 * 86400,
+        world_dir: world_dir.clone(),
+        world_cache: Mutex::new(HashMap::new()),
     });
     let tick_state = state.clone();
     tokio::spawn(async move { tick_loop(tick_state).await; });
@@ -326,7 +332,6 @@ pub async fn run() {
     let index = dist.join("index.html");
     let admin_page = dist.join("admin.html");
     let static_service = ServeDir::new(&dist).fallback(ServeFile::new(&index));
-    let world_service = ServeDir::new(&world_dir);
     let font_service = ServeDir::new(static_dir.join("fonts"));
     let icon_service = ServeDir::new(static_dir.join("icons"));
     let manifest_file = ServeFile::new(static_dir.join("manifest.webmanifest"));
@@ -365,7 +370,7 @@ pub async fn run() {
         .route("/api/admin/action", post(admin_api::admin_action))
         .route("/api/*rest", any(api_not_found))
         .route("/ws", get(ws::ws_handler))
-        .nest_service("/world", world_service)
+        .route("/world/:name", get(serve_world_file))
         .nest_service("/fonts", font_service)
         .nest_service("/icons", icon_service)
         .route_service("/manifest.webmanifest", manifest_file)
@@ -386,6 +391,50 @@ pub async fn run() {
         world.meta.countries.len(), world.meta.provinces.len()
     );
     axum::serve(listener, app).await.expect("serve");
+}
+
+/// Serves world JSON chunks with a pre-gzipped in-memory cache: the 1.4 MB compressed
+/// dataset is generated once per process instead of re-compressing every request, so the
+/// map loads quickly even on a busy shared host or weak phone connection.
+async fn serve_world_file(State(state): State<Arc<AppState>>, AxPath(name): AxPath<String>, headers: HeaderMap) -> Response {
+    let safe = name.ends_with(".json")
+        && !name.contains("..")
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-');
+    if !safe {
+        return (StatusCode::NOT_FOUND, "not found").into_response();
+    }
+    let accepts_gzip = headers.get(header::ACCEPT_ENCODING).and_then(|v| v.to_str().ok()).map(|v| v.contains("gzip")).unwrap_or(false);
+    let bytes: Bytes = if accepts_gzip {
+        let cached = state.world_cache.lock().unwrap().get(&name).cloned();
+        match cached {
+            Some(b) => b,
+            None => {
+                let path = state.world_dir.join(&name);
+                let Ok(raw) = std::fs::read(&path) else { return (StatusCode::NOT_FOUND, "not found").into_response(); };
+                let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::new(6));
+                if enc.write_all(&raw).is_err() { return (StatusCode::INTERNAL_SERVER_ERROR, "encode error").into_response(); }
+                let Ok(out) = enc.finish() else { return (StatusCode::INTERNAL_SERVER_ERROR, "encode error").into_response(); };
+                let bytes = Bytes::from(out);
+                state.world_cache.lock().unwrap().insert(name.clone(), bytes.clone());
+                bytes
+            }
+        }
+    } else {
+        let path = state.world_dir.join(&name);
+        match std::fs::read(&path) {
+            Ok(raw) => Bytes::from(raw),
+            Err(_) => return (StatusCode::NOT_FOUND, "not found").into_response(),
+        }
+    };
+    let mut res = Response::new(Body::from(bytes));
+    let h = res.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json; charset=utf-8"));
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=300"));
+    h.insert(header::VARY, HeaderValue::from_static("accept-encoding"));
+    if accepts_gzip {
+        h.insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+    }
+    res
 }
 
 async fn backup_loop(state: Arc<AppState>) {

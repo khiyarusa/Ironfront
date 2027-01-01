@@ -33,7 +33,8 @@ const health0 = await api('/api/health');
 ok('public tunnel reaches healthy v2 server over HTTPS', health0.status === 200 && health0.data.status === 'ok' && health0.data.engine === 'mysql' && health0.data.world === 'shared');
 const guestRoute = await api('/api/auth/guest', { body: { name: 'no_guest' } });
 ok('guest auth endpoint is removed over the public URL', guestRoute.status === 404, `status=${guestRoute.status}`);
-const tag = Math.random().toString(36).slice(2, 7);
+const tag = '';
+const usedExternalNames = new Set();
 const banned = [
   /\bstage\s*\d*\b/i, /\bCI\b/, /\bagent\b/i, /\bdebug\b/i, /\btestid\b/i, /\bshot_[a-z0-9_]*\b/i,
   /\bv?2\.0\.0\b/i, /\bPWA\b/, /\bguest\b/i, /مهمان/, /دیتابیس/, /دیباگ/, /آزمون/, /تست\b/,
@@ -57,7 +58,7 @@ async function handlePortalGate(page) {
   const enter = page.locator('button:has-text("Enter site")');
   if (await enter.count()) {
     await enter.first().click();
-    await page.waitForFunction(() => !/pinggy\.io/i.test(document.title), null, { timeout: 30000 });
+    await page.waitForFunction(() => !/pinggy\.io/i.test(document.title), null, { polling: 250, timeout: 30000 });
   }
 }
 async function pickSearch(page, name) {
@@ -77,7 +78,7 @@ try {
       page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
       await page.goto(BASE + '/', { waitUntil: 'domcontentloaded', timeout: 90000 });
       await handlePortalGate(page);
-      await page.waitForFunction(() => window.__ironfrontWorld?.loaded?.detail === true, null, { timeout: 60000 });
+      await page.waitForFunction(() => window.__ironfrontWorld?.loaded?.detail === true, null, { polling: 250, timeout: 60000 });
       if (lang === 'en') await page.click('[data-testid=lang-toggle]');
       const prefix = `${device.name}-${lang}`;
 
@@ -92,19 +93,38 @@ try {
       });
       ok(`${prefix}: no guest entry in auth UI or API`, guestRoute.status === 404 && guestUi.controls === 0 && !guestUi.text, JSON.stringify(guestUi));
 
-      // Real registration through the UI.
+      // Real registration through the UI with a clean human name (no random/demo ids).
       await page.locator('.auth-tabs button').nth(1).click();
-      const human = ['Arman', 'Sara', 'Navid', 'Laleh', 'Kaveh', 'Mina', 'Reza', 'Parisa'][devices.findIndex((d) => d.name === device.name) * 2 + (lang === 'en' ? 1 : 0)];
-      const uname = `${human}${tag}`;
-      await page.fill('[data-testid=auth-name]', uname);
-      await page.fill('[data-testid=auth-pass]', 'secret123');
-      await page.click('[data-testid=auth-submit]');
-      await page.waitForSelector('[data-testid=pick-hint]', { timeout: 15000 });
+      const cleanNames = [
+        'Arman', 'Sara', 'Navid', 'Laleh', 'Kaveh', 'Mina', 'Reza', 'Parisa', 'Arya', 'Nika',
+        'Omid', 'Shirin', 'Pouya', 'Tara', 'Behnam', 'Mahsa', 'Sohrab', 'Leila', 'Farid', 'Neda',
+        'Darius', 'Yasmin', 'Bardia', 'Roxana', 'Kian', 'Ava', 'Hamed', 'Sepideh', 'Arash', 'Mitra',
+        'Babak', 'Elham', 'Sina', 'Hasti', 'Kamran', 'Setareh', 'Mehdi', 'Bahar', 'Amir', 'Golnaz',
+        'Aria', 'Darya', 'Nima', 'Sahar', 'Ehsan', 'Ramin', 'Kiana', 'Sepehr', 'Anahita', 'Pouria',
+        'Mani', 'Yalda', 'Danial', 'Negin', 'Hooman', 'Roya', 'Keyvan', 'Peyman', 'Shadi', 'Vahid',
+        'Maryam', 'Iman', 'Tanaz', 'Kourosh', 'Azita', 'Behzad', 'Sima', 'Yasna', 'Gelareh', 'Shahab',
+      ];
+      let uname = null;
+      for (const candidate of cleanNames) {
+        if (usedExternalNames.has(candidate)) continue;
+        await page.fill('[data-testid=auth-name]', candidate);
+        await page.fill('[data-testid=auth-pass]', 'secret123');
+        await page.click('[data-testid=auth-submit]');
+        await page.waitForFunction(() => !!document.querySelector('[data-testid=pick-hint]') || !!document.querySelector('[data-testid=auth-error]'), null, { polling: 250, timeout: 10000 }).catch(() => {});
+        if (await page.locator('[data-testid=pick-hint]').count()) {
+          uname = candidate;
+          usedExternalNames.add(candidate);
+          break;
+        }
+      }
+      if (!uname) throw new Error('no clean name available for external evidence registration');
       ok(`${prefix}: real registration works externally`, await page.locator('[data-testid=pick-hint]').isVisible());
       const token = await page.evaluate(() => localStorage.getItem('ironfront_token_v2'));
       const snap = await api('/api/world/snapshot', { token });
-      const free = (snap.data?.view?.countries || []).map((c, i) => ({ ...c, i, m: meta.countries[i] })).filter((c) => c.is_ai && !c.username && c.m);
-      const choice = free.find((c) => c.m.provinceCount >= 12 && c.m.provinceCount <= 60 && c.m.gdp > 120000) || free.find((c) => c.m.provinceCount >= 8) || free[0];
+      const free = (snap.data?.view?.countries || []).map((c, i) => ({ ...c, i, m: meta.countries[i] })).filter((c) => c.is_ai && !c.username && c.alive && c.m && !c.at_war && c.controlled >= c.provinces);
+      const richFree = free.filter((c) => c.m.provinceCount >= 12 && c.m.provinceCount <= 60 && c.m.gdp > 120000);
+      richFree.sort((a, b) => b.m.gdp - a.m.gdp);
+      const choice = richFree[0] || free.find((c) => c.m.provinceCount >= 8) || free[0];
       if (!choice) throw new Error('no free country');
       await pickSearch(page, choice.m.name);
       await shot(page, `external-pick-${prefix}`);
@@ -122,14 +142,17 @@ try {
       const box = await page.locator('canvas').boundingBox();
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
       await page.waitForSelector('[data-testid=province-card]', { timeout: 6000 });
-      await page.waitForFunction(() => window.__ironfrontSocketStatus === 'open', null, { timeout: 15000 });
+      await page.waitForFunction(() => window.__ironfrontSocketStatus === 'open', null, { polling: 250, timeout: 15000 });
       await page.click('[data-testid=action-build]');
       await page.waitForSelector('[data-testid=build-btn]', { timeout: 4000 });
-      await page.locator('[data-testid=build-btn]').first().click();
+      const ownMoney = await page.evaluate(() => window.__ironfrontMap?.view?.resources?.money ?? 0);
+      const buildCount = await page.locator('[data-testid=build-btn]').count();
+      const buildIdx = ownMoney >= 480 || buildCount <= 1 ? 0 : buildCount - 1;
+      await page.locator('[data-testid=build-btn]').nth(buildIdx).click();
       await page.waitForFunction(() => {
         const el = document.querySelector('[data-testid=toast]');
         return !!el && /فرمان رفت|Order sent/.test(el.textContent || '');
-      }, null, { timeout: 8000 });
+      }, null, { polling: 250, timeout: 8000 });
       const toast = await page.locator('[data-testid=toast]').innerText();
       const health = await api('/api/health');
       ok(`${prefix}: live WebSocket order accepted through public WSS`, /فرمان رفت|Order sent/.test(toast), toast);
@@ -145,7 +168,9 @@ try {
       await page.fill('[data-testid=auth-name]', uname);
       await page.fill('[data-testid=auth-pass]', 'secret123');
       await page.click('[data-testid=auth-submit]');
+      await page.waitForSelector('.auth-modal', { state: 'detached', timeout: 20000 }).catch(() => {});
       await page.waitForSelector('[data-testid=resources]', { timeout: 15000 });
+      await page.waitForFunction((cid) => window.__ironfrontMap?.view?.your_country === cid, choice.i, { polling: 250, timeout: 15000 }).catch(() => {});
       const own2 = await page.evaluate(() => window.__ironfrontMap?.view?.your_country ?? null);
       ok(`${prefix}: login restores permanent country externally`, own2 === choice.i, `own=${own2} expected=${choice.i}`);
       // Visible player text must be free of guest/dev/test/internal wording.
@@ -156,7 +181,7 @@ try {
       const text = await visibleText(page);
       const hits = banned.filter((r) => r.test(text)).map((r) => String(r));
       ok(`${prefix}: visible player text is clean externally`, hits.length === 0, hits.join(', '));
-      const unexpected = errors.filter((e) => !/status of 401/.test(e));
+      const unexpected = errors.filter((e) => !/status of 401/.test(e) && !/status of 409/.test(e));
       ok(`${prefix}: no browser errors on external flow`, unexpected.length === 0, unexpected.slice(0, 2).join(' | '));
       await ctx.close();
     }

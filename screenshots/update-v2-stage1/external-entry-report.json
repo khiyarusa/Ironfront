@@ -1,6 +1,6 @@
 {
-  "url": "https://bdlwc-142-0-206-116.free.pinggy.net",
-  "at": "2026-12-31T19:58:36.954Z",
+  "url": "https://ironfront.g24585916.workers.dev",
+  "at": "2027-01-01T00:41:08.737Z",
   "total": 35,
   "passed": 35,
   "failed": 0,
@@ -26,9 +26,9 @@
       "detail": ""
     },
     {
-      "name": "mobile-fa: picked free Ukraine and entered shared map",
+      "name": "mobile-fa: picked free United States of America and entered shared map",
       "ok": true,
-      "detail": "own=33 expected=33"
+      "detail": "own=154 expected=154"
     },
     {
       "name": "mobile-fa: live WebSocket order accepted through public WSS",
@@ -43,7 +43,7 @@
     {
       "name": "mobile-fa: login restores permanent country externally",
       "ok": true,
-      "detail": "own=33 expected=33"
+      "detail": "own=154 expected=154"
     },
     {
       "name": "mobile-fa: visible player text is clean externally",
@@ -66,9 +66,9 @@
       "detail": ""
     },
     {
-      "name": "mobile-en: picked free Kazakhstan and entered shared map",
+      "name": "mobile-en: picked free Canada and entered shared map",
       "ok": true,
-      "detail": "own=41 expected=41"
+      "detail": "own=155 expected=155"
     },
     {
       "name": "mobile-en: live WebSocket order accepted through public WSS",
@@ -83,7 +83,7 @@
     {
       "name": "mobile-en: login restores permanent country externally",
       "ok": true,
-      "detail": "own=41 expected=41"
+      "detail": "own=155 expected=155"
     },
     {
       "name": "mobile-en: visible player text is clean externally",
@@ -106,9 +106,9 @@
       "detail": ""
     },
     {
-      "name": "desktop-fa: picked free Brazil and entered shared map",
+      "name": "desktop-fa: picked free Mexico and entered shared map",
       "ok": true,
-      "detail": "own=44 expected=44"
+      "detail": "own=156 expected=156"
     },
     {
       "name": "desktop-fa: live WebSocket order accepted through public WSS",
@@ -123,7 +123,7 @@
     {
       "name": "desktop-fa: login restores permanent country externally",
       "ok": true,
-      "detail": "own=44 expected=44"
+      "detail": "own=156 expected=156"
     },
     {
       "name": "desktop-fa: visible player text is clean externally",
@@ -146,9 +146,9 @@
       "detail": ""
     },
     {
-      "name": "desktop-en: picked free Czechia and entered shared map",
+      "name": "desktop-en: picked free Taiwan and entered shared map",
       "ok": true,
-      "detail": "own=48 expected=48"
+      "detail": "own=188 expected=188"
     },
     {
       "name": "desktop-en: live WebSocket order accepted through public WSS",
@@ -163,7 +163,7 @@
     {
       "name": "desktop-en: login restores permanent country externally",
       "ok": true,
-      "detail": "own=48 expected=48"
+      "detail": "own=188 expected=188"
     },
     {
       "name": "desktop-en: visible player text is clean externally",

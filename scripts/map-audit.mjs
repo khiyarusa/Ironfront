@@ -50,7 +50,21 @@ ok('ocean shimmer / moving light animated over living map', envSrc.includes('oce
 
 const tag = Math.random().toString(36).slice(2, 7);
 const meta = await (await fetch(BASE + '/world/meta.json')).json();
-const reg = await api('/api/auth/register', { body: { username: `map_${tag}`, password: 'secret123' } });
+const AUDIT_NAMES = [
+  'Arman', 'Sara', 'Navid', 'Laleh', 'Kaveh', 'Mina', 'Reza', 'Parisa', 'Arya', 'Nika',
+  'Omid', 'Shirin', 'Pouya', 'Tara', 'Behnam', 'Mahsa', 'Sohrab', 'Leila', 'Farid', 'Neda',
+  'Darius', 'Yasmin', 'Bardia', 'Roxana', 'Kian', 'Ava', 'Hamed', 'Sepideh', 'Arash', 'Mitra',
+  'Babak', 'Elham', 'Sina', 'Hasti', 'Kamran', 'Setareh', 'Mehdi', 'Bahar', 'Amir', 'Golnaz',
+  'Aria', 'Darya', 'Nima', 'Sahar', 'Ehsan', 'Ramin', 'Kiana', 'Sepehr', 'Anahita', 'Pouria',
+  'Mani', 'Yalda', 'Danial', 'Negin', 'Hooman', 'Roya', 'Keyvan', 'Peyman', 'Shadi', 'Vahid',
+  'Maryam', 'Iman', 'Tanaz', 'Kourosh', 'Azita', 'Behzad', 'Sima', 'Yasna', 'Gelareh', 'Shahab',
+];
+let reg = null;
+for (const name of AUDIT_NAMES) {
+  reg = await api('/api/auth/register', { body: { username: name, password: 'secret123' } });
+  if (reg.status === 200) break;
+}
+if (!reg || reg.status !== 200) reg = await api('/api/auth/register', { body: { username: `map_${tag}`, password: 'secret123' } });
 if (reg.status !== 200) throw new Error('register failed');
 const token = reg.data.token;
 const snap = await api('/api/world/snapshot', { token });
@@ -79,11 +93,11 @@ try {
       page.on('pageerror', (e) => errors.push(String(e)));
       page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
       await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' });
-      await page.waitForFunction(() => window.__ironfrontWorld?.loaded?.detail === true, null, { timeout: 50000 });
+      await page.waitForFunction(() => window.__ironfrontWorld?.loaded?.detail === true, null, { polling: 250, timeout: 50000 });
       await page.evaluate(() => document.fonts.ready);
       if (lang === 'en') await page.click('[data-testid=lang-toggle]');
       await page.evaluate(() => { const m = window.__ironfrontMap; m.setAutoReduced(false); m.fitWorld(false); });
-      await page.waitForFunction(() => { const m = window.__ironfrontMap; return m && m.hasRendered && !m.staticDirty && !m.interacting && m.view?.your_country !== null; }, null, { timeout: 15000 });
+      await page.waitForFunction(() => { const m = window.__ironfrontMap; return m && m.hasRendered && !m.staticDirty && !m.interacting && m.view?.your_country !== null; }, null, { polling: 250, timeout: 15000 });
       await page.waitForTimeout(300);
       const prefix = `${device.name}/${lang}`;
 
