@@ -291,7 +291,7 @@ export function drawAirDefenseRanges(self: any, _ctx: CanvasRenderingContext2D, 
 
 export function drawStraitBlockades(self: any, ctx: CanvasRenderingContext2D, now: number, v: PlayerView) {
   const w = self.world;
-  if (!w || !v.straits || !v.straits.length) return;
+  if (!w || !v.straits || !v.straits.length || self.ppd < 8.5) return;
   const tSec = now / 1000;
   ctx.save();
   for (const st of v.straits) {
@@ -414,7 +414,7 @@ export function drawFrontlines(self: any, ctx: CanvasRenderingContext2D, now: nu
 
 export function drawPockets(self: any, ctx: CanvasRenderingContext2D, now: number, v: PlayerView) {
   const w = self.world;
-  if (!w || !w.loaded.detail || !v.pockets || !v.pockets.length || self.ppd < 4.5) return;
+  if (!w || !w.loaded.detail || !v.pockets || !v.pockets.length || self.ppd < 10) return;
   const tSec = now / 1000;
   ctx.save();
   for (const p of v.pockets) {
@@ -456,12 +456,10 @@ export function drawPockets(self: any, ctx: CanvasRenderingContext2D, now: numbe
     ctx.strokeStyle = 'rgba(255,206,112,0.82)';
     ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.moveTo(sx, sy - ds); ctx.lineTo(sx + ds, sy); ctx.lineTo(sx, sy + ds); ctx.lineTo(sx - ds, sy); ctx.closePath(); ctx.stroke();
-    if (self.ppd >= 4.5) {
-      ctx.font = '700 9px Vazirmatn, system-ui, sans-serif';
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#ffe0b8';
-      ctx.fillText(`${Math.round(p.ring)}%`, sx, sy);
-    }
+    ctx.font = '700 9px Vazirmatn, system-ui, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffe0b8';
+    ctx.fillText(`${Math.round(p.ring)}%`, sx, sy);
   }
   ctx.restore();
 }
