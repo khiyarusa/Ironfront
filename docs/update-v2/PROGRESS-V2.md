@@ -5,7 +5,7 @@
 
 ## اصلاح رد گیت — دور ۴ (FIX ROUND 4) — ۲۰۲۷-۰۱-۰۲
 
-> وضعیت: کد، داده، تست‌های محلی و CI کامیت `1fe1695` سبز است؛ **استقرار روی آدرس ثابت و تست بیرونی به‌دلیل نبود دسترسی Cloudflare انجام نشده**؛ مارکر `.ironfront-v2-stage1-fix4-done` ساخته نشده و مرحله ۲+ شروع نشده. تأیید گیت با امین است.
+> وضعیت: کد، داده، تست‌های محلی و CI کامیت `1a222ca` (run `53209262145`) سبز است؛ **استقرار روی آدرس ثابت و تست بیرونی به‌دلیل نبود دسترسی Cloudflare انجام نشده**؛ مارکر `.ironfront-v2-stage1-fix4-done` ساخته نشده و مرحله ۲+ شروع نشده. تأیید گیت با امین است.
 
 ### ۱) نقشه واقع‌گرایانه و پیوسته (پاسخ به نقد امین)
 - **بافت واقعی زمین/دریا:** بافت Natural Earth I with Shaded Relief, Water, and Drainages (1:10m HR، public domain، v2.0.0) با گرید رنگی طبیعی به master 10800×5400 تبدیل شد و با `pipeline/build_map_tiles.py` به تایل‌های WebP شکسته شد: base 768×384 (۲۵٫۳KB) برای اولین رنگ‌آمیزی + چهار سطح زوم ۵۱۲px: z1 (8 تایل)، z2 (32)، z3 (128)، z4 (512) — مجموع ۶۸۰ تایل و ~۱۲٫۰MB بارگذاری تنبل. hillshade، بیوم‌ها، برف‌ها، ساحل نامنظم و برجستگی‌های اقیانوس از خود بافت واقعی می‌آید؛ هیچ بافت نویز/برچسب/biome ساختگی یا رنگ تخت پاستلی باقی نمانده.
@@ -44,7 +44,7 @@
 
 ### ۴) تست‌ها و CI
 - محلی روی MariaDB واقعی و همین HEAD: `check_world_data` **WORLD_DATA_OK** (۲۰۸۱ رود، ۱۳۱۰ دریاچه، ۶۸۰ تایل، manifest سالم)، `check_province_centers` **OK**، `check_i18n` **OK**، `cargo test --release` **44 passed; 0 failed**، `e2e` **155/155**، `stage1-check` **27/27**، `admin-ui-check` **46/46**، `menu-check` **36/36**، `entry-flow` **16/16**، `ui-text-audit` **17/17**، `map-audit` **76/76**، `perf` **PERF_OK**.
-- CI کامیت `1fe1695` (run `53192448442`): **success** — همهٔ مراحل از جمله Rust tests، build کلاینت/سرور، db-ops، e2e، stage1، admin UI، menu، entry-flow، map-audit، ui-text-audit و weak-phone perf. کامیت نهایی مستندات/شواهد پس از آن push می‌شود و CI آن هم ثبت خواهد شد.
+- CI کامیت `1a222ca` (run `53209262145`): **success** — همهٔ مراحل از جمله Rust tests، build کلاینت/سرور، db-ops، e2e، stage1، admin UI، menu، entry-flow، map-audit، ui-text-audit و weak-phone perf. کامیت‌های میانی همین دور `1fe1695` (run `53192448442`) و `d5bcef5` (run `53205489056`) هم سبز بودند.
 
 ### ۵) گیت ۲۳ موردی (۱۳ مورد اصلی + ۱۰ مورد واقع‌گرایی ۱۴–۲۳)
 | # | مورد | نتیجه | شاهد |
