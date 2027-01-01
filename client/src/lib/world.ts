@@ -1,4 +1,4 @@
-import type { WorldData, WorldMeta, GraphFile, PointsFile, SeaZone, LineFeature, Rings } from './types';
+import type { WorldData, WorldMeta, GraphFile, PointsFile, SeaZone, LineFeature, LakeFeature, Rings } from './types';
 
 async function fetchJSON<T>(url: string, attempts = 3): Promise<T> {
   let lastError: unknown = null;
@@ -64,6 +64,7 @@ export async function loadWorldBase(onProgress?: (pct: number, key: string) => v
     roads: [],
     rails: [],
     rivers: [],
+    lakes: [],
     provinceBBox: new Float32Array(meta.provinces.length * 4),
     countryBBox: bboxesFor(lod0),
     loaded: { base: true, detail: false, roads: false },
@@ -84,7 +85,7 @@ export async function loadWorldDetail(world: WorldData, onProgress?: (pct: numbe
   // layers degrade safely instead of blocking the whole world.
   onProgress?.(46, 'loadingDetail');
   const emptyPoints: PointsFile = { cities: [], ports: [], airports: [], curated: [] };
-  const [meta, lod1, graph, lod2, seas, points, roads, rails, rivers] = await Promise.all([
+  const [meta, lod1, graph, lod2, seas, points, roads, rails, rivers, lakes] = await Promise.all([
     fetchJSON<WorldMeta>('/world/meta.json'),
     fetchJSON<Rings>('/world/lod1.json'),
     fetchJSON<GraphFile>('/world/graph.json'),
@@ -94,6 +95,7 @@ export async function loadWorldDetail(world: WorldData, onProgress?: (pct: numbe
     fetchJSON<LineFeature[]>('/world/roadslines.json').catch(() => [] as LineFeature[]),
     fetchJSON<LineFeature[]>('/world/raillines.json').catch(() => [] as LineFeature[]),
     fetchJSON<LineFeature[]>('/world/rivers.json').catch(() => [] as LineFeature[]),
+    fetchJSON<LakeFeature[]>('/world/lakes.json').catch(() => [] as LakeFeature[]),
   ]);
   onProgress?.(78, 'loadingDetail');
   world.meta = meta;
@@ -105,6 +107,7 @@ export async function loadWorldDetail(world: WorldData, onProgress?: (pct: numbe
   world.roads = roads;
   world.rails = rails;
   world.rivers = rivers;
+  world.lakes = lakes;
   world.provinceBBox = bboxesFor(world.lod2.length === world.meta.provinces.length ? world.lod2 : lod1);
   world.loaded.detail = true;
   world.loaded.roads = true;

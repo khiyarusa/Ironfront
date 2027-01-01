@@ -87,4 +87,28 @@
   .load-ticker span { display: inline-block; font-size: 9px; letter-spacing: .14em; color: #4f708a; animation: ticker 16s linear infinite; }
   @keyframes ticker { from { transform: translateX(30%); } to { transform: translateX(-100%); } }
   @media (prefers-reduced-motion: reduce) { .lo, .lr-sweep, .lr-blip, .load-crest, .load-fill span, .load-ticker span, .lr-ring.r2 { animation: none !important; } }
+
+  /* Fix round 4 — deep natural emerald/gold loading stage */
+  .loading-overlay { background: radial-gradient(1100px 760px at 22% 18%, #0d3a38 0%, #061a24 48%, #020a10 100%); color: #eef5f2; }
+  .lo.a { background: radial-gradient(circle, rgba(42,176,152,.34), transparent 66%); }
+  .lo.b { background: radial-gradient(circle, rgba(214,150,72,.28), transparent 64%); }
+  .lo.c { background: radial-gradient(circle, rgba(64,118,172,.24), transparent 64%); }
+  .load-radar { border-color: rgba(236,192,106,.18); background: radial-gradient(circle, rgba(236,192,106,.08), rgba(48,188,160,.04) 64%, transparent 70%); }
+  .lr-ring { border-color: rgba(236,192,106,.16); }
+  .lr-ring.r3 { border-color: rgba(111,224,196,.28); }
+  .lr-sweep { background: conic-gradient(from 0deg, rgba(63,199,168,.34), rgba(63,199,168,.06) 22%, transparent 42%, transparent); }
+  .lr-cross { background: linear-gradient(transparent 49.7%, rgba(236,192,106,.12) 50%, transparent 50.3%), linear-gradient(90deg, transparent 49.7%, rgba(236,192,106,.12) 50%, transparent 50.3%); }
+  .lr-blip { background: #f0c878; box-shadow: 0 0 12px rgba(240,200,120,.75); }
+  .lr-blip.p2 { background: #3fc7a8; box-shadow: 0 0 12px rgba(63,199,168,.7); }
+  .lr-blip.p3 { background: #d98a6a; box-shadow: 0 0 12px rgba(217,138,106,.7); }
+  .load-crest { filter: drop-shadow(0 16px 30px rgba(0,0,0,.42)); }
+  .load-eyebrow { color: #7fe0c4; }
+  .live-dot { background: #3fc7a8; box-shadow: 0 0 0 3px rgba(63,199,168,.18); }
+  .load-stage h1 { background: linear-gradient(100deg, #fff7e2, #f0cf8e 52%, #74e0c2); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .load-status { color: #b6cccb; }
+  .load-track { background: rgba(255,255,255,.07); border: 1px solid rgba(190,225,225,.12); box-shadow: inset 0 1px 3px rgba(0,0,0,.28); }
+  .load-fill { background: linear-gradient(90deg, #2aa892, #e0a94e 70%, #f0d08c); box-shadow: 0 0 14px rgba(236,192,106,.26); }
+  .load-meta { color: #9bb4b5; }
+  .load-meta i { background: #5b7375; }
+  .load-ticker span { color: #8fa8a9; }
 </style>

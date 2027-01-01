@@ -1,21 +1,21 @@
 {
   "version": "1.0.0",
-  "builtAt": "2026-12-31T02:18:47.653Z",
+  "builtAt": "2027-01-01T19:41:03.676Z",
   "artifacts": [
     {
       "file": "release/ironfront-server-v1.0.0-linux-x64",
-      "bytes": 8409504,
-      "sha256": "60b5bd919b0700b4aa5b4156f5df7b4f1958a4cb44369b8c446b0822670cd462"
+      "bytes": 11143408,
+      "sha256": "e4de0782666ee6337dd6272aaad1e34d126f2477ca277334a16e634f41451155"
     },
     {
       "file": "release/ironfront-client-v1.0.0.tar.gz",
-      "bytes": 1553276,
-      "sha256": "4726e72665d9106e121799b96e32587d1d94044e106e8b0a2f44dd387fb1a8e7"
+      "bytes": 14435812,
+      "sha256": "032ec483a776722a7560add51063bc03876dfda1b9b8ec7ffea6334ce1e62cd2"
     },
     {
       "file": "client/static/world/manifest.json",
-      "bytes": 2007,
-      "sha256": "97be4a9368f94e0de77e2c901c27d31c1d47ba397eb3ff5aa11ef671b7310f36"
+      "bytes": 2379,
+      "sha256": "9968729bbe75bec5e02033d0aaef4f71b7ffe588190cb017b84e9aeb8ddd09f1"
     },
     {
       "file": "release/RELEASE-NOTES.md",

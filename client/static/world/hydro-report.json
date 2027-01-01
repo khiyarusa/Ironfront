@@ -1,0 +1,25 @@
+{
+  "source": "Natural Earth 10m rivers/lakes public domain; NOAA ETOPO5 public domain",
+  "river_max_rank": 8,
+  "simplify_deg": 0.02,
+  "rivers": 2081,
+  "river_points": 43031,
+  "lakes": 1310,
+  "lake_polygons": 1313,
+  "snapped_mouths": 144,
+  "stats": {
+    "mouth_sea": 293,
+    "mouth_snapped_sea": 144,
+    "mouth_lake": 257,
+    "mouth_junction": 1137,
+    "mouth_on_line": 205,
+    "mouth_inland_sink": 45,
+    "final_sea": 432,
+    "source_higher": 1862,
+    "uphill_steps": 1441,
+    "final_lake": 252,
+    "final_junction": 1346,
+    "source_not_higher": 219,
+    "final_inland_sink": 51
+  }
+}

@@ -4,6 +4,7 @@ import { hexToRgba } from './geometry';
 export function renderLive(self: any, ctx: CanvasRenderingContext2D, now: number, v: PlayerView) {
   const w = self.world!;
   if (!w || !w.loaded.base) return;
+  self.markerStats = { unitBadges: 0, battleMarkers: 0, redX: 0, circles: 0 };
   const tSec = now / 1000;
   const ppd = self.ppd;
   // Capture rings: newly taken provinces flash once, then fade.
@@ -75,64 +76,9 @@ export function renderLive(self: any, ctx: CanvasRenderingContext2D, now: number
       ctx.restore();
     }
   }
-  // Occupation unrest: only when zoomed into a country/province (never clutter the world
-  // view), limited to the strongest visible warnings so the map stays readable.
-  if (ppd >= 10.5 && v.provinces && v.provinces.length && w.loaded.detail) {
-    const pulse = self.reducedMotion ? 0.65 : 0.55 + 0.25 * Math.sin(tSec * 3.8);
-    const unrest: Array<{ pid: number; res: number }> = [];
-    for (let pid = 0; pid < v.provinces.length; pid++) {
-      const ps = v.provinces[pid];
-      if (!ps || ps.owner === ps.controller || (ps.resistance || 0) < 25) continue;
-      const prov = w.meta.provinces[pid];
-      if (!prov) continue;
-      const [x, y] = self.toScreen(prov.lon, prov.lat);
-      if (!self.pointNearView(x, y)) continue;
-      unrest.push({ pid, res: ps.resistance || 0 });
-    }
-    unrest.sort((a, b) => b.res - a.res);
-    const limit = ppd >= 24 ? 12 : 7;
-    for (let k = 0; k < Math.min(unrest.length, limit); k++) {
-      const { pid, res } = unrest[k];
-      const prov = w.meta.provinces[pid];
-      const [x, y] = self.toScreen(prov.lon, prov.lat);
-      const r = 3.6 + Math.min(2.4, (res / 100) * 2.4);
-      ctx.save();
-      ctx.globalAlpha = pulse;
-      ctx.fillStyle = 'rgba(255,116,72,0.85)';
-      ctx.strokeStyle = 'rgba(30,8,6,0.85)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(x, y - r * 1.9); ctx.lineTo(x + r, y + r * 0.9); ctx.lineTo(x - r, y + r * 0.9); ctx.closePath();
-      ctx.fill(); ctx.stroke();
-      ctx.restore();
-    }
-  }
-  // Fog of war: last-known enemy contacts fade with age; hidden stacks are never on the wire.
-  if (self.layers.fog && v.contacts && v.contacts.length && ppd >= 4.2) {
-    for (const c of v.contacts) {
-      const [x, y] = self.provincePos(c.pid);
-      if (!self.pointNearView(x, y)) continue;
-      const age = Math.max(0, v.tick - c.last_seen_tick);
-      const fade = Math.max(0.16, 1 - age / 24);
-      const col = self.colorHex[c.owner] || '#ff9a8c';
-      const r = self.reducedMotion ? 5.5 : 5.5 + 0.4 * Math.sin(tSec * 2.2 + c.unit_id);
-      ctx.save();
-      ctx.globalAlpha = fade;
-      ctx.fillStyle = 'rgba(10,16,26,0.62)';
-      ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = hexToRgba(col, 0.88);
-      ctx.lineWidth = 1.3;
-      ctx.setLineDash(c.stale ? [2, 2] : [3, 2]);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = 'rgba(255,226,150,0.92)';
-      ctx.font = '700 8px Vazirmatn, system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('?', x, y + 0.5);
-      ctx.restore();
-    }
-  }
+  // Occupation unrest and old fog-contact badges are intentionally not painted as
+  // permanent markers on the map; occupied provinces already show diagonal hatching and
+  // resistance is surfaced in the province panel, keeping the relief clean.
   // Trade flows.
   for (const tr of v.trade_routes) {
     if (!tr.active) continue;
@@ -164,68 +110,36 @@ export function renderLive(self: any, ctx: CanvasRenderingContext2D, now: number
   self.drawPockets(ctx, now, v);
   self.drawPlans(ctx, now, v, tSec);
   self.drawDraftPlan(ctx, now, tSec);
-  // Front lines / battles (tactical markers only when zoomed in; world view stays clean).
-  for (const b of (ppd >= 4.5 ? v.battles : [])) {
+  // Battles: only a soft animated province outline when zoomed in; no red X markers,
+  // no diamond badges and no permanent progress bars cluttering the terrain.
+  for (const b of (ppd >= 7 ? v.battles : [])) {
+    if (!w.loaded.detail || !w.lod1[b.pid]) continue;
     const [x, y] = self.provincePos(b.pid);
     if (!self.pointNearView(x, y)) continue;
-    if (w.loaded.detail && w.lod1[b.pid]) {
-      ctx.save();
-      self.traceProvince(ctx, b.pid);
-      ctx.strokeStyle = `rgba(255,122,72,${0.55 + 0.25 * Math.sin(tSec * 4 + b.pid)})`;
-      ctx.lineWidth = ppd > 10 ? 2.4 : 1.6;
-      ctx.setLineDash([6, 4]);
-      ctx.lineDashOffset = -(tSec * 14) % 10;
-      ctx.stroke();
-      ctx.restore();
-    }
-    const pulse = self.reducedMotion ? 1 : 1 + 0.08 * Math.sin(tSec * 5 + b.pid);
     ctx.save();
-    const sz = 7.4 * pulse;
-    ctx.fillStyle = 'rgba(34,10,10,0.82)';
-    ctx.strokeStyle = '#ffb054';
-    ctx.lineWidth = 1.7;
-    ctx.beginPath();
-    ctx.moveTo(x, y - sz); ctx.lineTo(x + sz, y); ctx.lineTo(x, y + sz); ctx.lineTo(x - sz, y); ctx.closePath();
-    ctx.fill(); ctx.stroke();
-    ctx.strokeStyle = '#ffe1c2';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(x - 3, y - 3); ctx.lineTo(x + 3, y + 3);
-    ctx.moveTo(x + 3, y - 3); ctx.lineTo(x - 3, y + 3);
+    self.traceProvince(ctx, b.pid);
+    ctx.strokeStyle = `rgba(255,154,94,${0.34 + 0.22 * Math.sin(tSec * 4 + b.pid)})`;
+    ctx.lineWidth = ppd > 12 ? 1.8 : 1.1;
+    ctx.setLineDash([5, 5]);
+    ctx.lineDashOffset = -(tSec * 12) % 10;
     ctx.stroke();
-    // Tactical control bar (no circle ring): clear friend/enemy progress without clutter.
-    const bw = 20;
-    ctx.fillStyle = 'rgba(8,12,20,0.78)';
-    ctx.fillRect(x - bw / 2, y + 11, bw, 3);
-    ctx.fillStyle = '#ffb054';
-    ctx.fillRect(x - bw / 2, y + 11, bw * Math.min(1, Math.max(0, b.control / 100)), 3);
-    if (ppd >= 4) {
-      ctx.font = '700 8.5px Vazirmatn, system-ui, sans-serif';
-      ctx.direction = self.lang === 'fa' ? 'rtl' : 'ltr';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#ffd6ad';
-      ctx.fillText(`${Math.round(b.control)}%`, x, y + 23);
-    }
     ctx.restore();
   }
-  // Army counters with smooth client-side interpolation between authoritative ticks.
-  // Layer information only appears at a useful zoom (keeps the world view clean and fast
-  // on weak phones; selected units still render their temporary range arc).
-  const showUnits = ppd >= 4.6;
-  const unitZoom = ppd >= 8.4;
-  const unitCap = unitZoom ? 260 : 44;
+  // Army counters: only at country/province zoom, and never as red X squares or circles.
+  // Own/allied/selected units use compact angular badges; enemy counters fade in only
+  // at very close zoom with a dim neutral outline. World/continent views stay marker-free.
+  const showUnits = ppd >= 10;
+  const unitCap = self.qualityTier === 'low' ? 22 : 40;
   let drawnUnits = 0;
   const liveDt = Math.min(120, Math.max(8, now - (self.lastLiveAt || now - 16)));
   self.lastLiveAt = now;
-  const liveAlive = new Set<number>();
   for (const u of showUnits ? v.units : []) {
     const own = v.your_country !== null && u.owner === v.your_country;
     const allied = v.your_country !== null && v.alliances.some(([a, b]) => (a === v.your_country && b === u.owner) || (b === v.your_country && a === u.owner));
-    // Declutter world/continent views: only the player's own/allied counters and the
-    // selected unit are drawn there (full army detail fades in at country/province zoom).
-    if (!unitZoom && u.id !== self.selectedUnitId && !own && !allied) continue;
-    if (drawnUnits >= unitCap && u.id !== self.selectedUnitId) continue;
-    liveAlive.add(u.id);
+    const selected = u.id === self.selectedUnitId;
+    if (!own && !allied && !selected && ppd < 18) continue;
+    if (!own && !allied && !selected && drawnUnits >= Math.min(12, unitCap)) continue;
+    if (drawnUnits >= unitCap && !selected) continue;
     const [tx, ty] = self.unitPos(u);
     let sm = self.unitSmooth.get(u.id);
     if (!sm || Math.hypot(tx - sm.x, ty - sm.y) > 180) { sm = { x: tx, y: ty }; }
@@ -237,114 +151,98 @@ export function renderLive(self: any, ctx: CanvasRenderingContext2D, now: number
     self.unitSmooth.set(u.id, sm);
     const x = sm.x, y = sm.y;
     if (!self.pointNearView(x, y)) continue;
-    if (drawnUnits >= unitCap && u.id !== self.selectedUnitId) continue;
     drawnUnits++;
+    self.markerStats.unitBadges++;
     const col = self.colorHex[u.owner] || '#ccd6e4';
-    const r = own ? 8.2 : 6.8;
+    const r = own || selected ? 5.6 : 4.8;
     ctx.save();
-    // Moving dust/sea wake trail: subtle, fades behind the counter.
     if ((u.state === 'moving' || u.state === 'attacking') && u.route && u.route.length >= 2) {
       const prev = self.unitSmooth.get(u.id);
       if (prev) {
         const ang = Math.atan2(y - prev.y, x - prev.x);
         if (Number.isFinite(ang)) {
-          ctx.strokeStyle = u.kind === 'navy' ? 'rgba(150,215,255,0.20)' : 'rgba(255,224,150,0.16)';
-          ctx.lineWidth = 1.2;
+          ctx.strokeStyle = u.kind === 'navy' ? 'rgba(150,215,255,0.18)' : 'rgba(255,224,150,0.14)';
+          ctx.lineWidth = 1.1;
           ctx.beginPath();
-          ctx.moveTo(x - Math.cos(ang) * (r + 3), y - Math.sin(ang) * (r + 3));
-          ctx.lineTo(x - Math.cos(ang) * (r + 13 + (u.kind === 'navy' ? 8 : 0)), y - Math.sin(ang) * (r + 13));
+          ctx.moveTo(x - Math.cos(ang) * (r + 2), y - Math.sin(ang) * (r + 2));
+          ctx.lineTo(x - Math.cos(ang) * (r + 11 + (u.kind === 'navy' ? 6 : 0)), y - Math.sin(ang) * (r + 11));
           ctx.stroke();
         }
       }
     }
-    if (u.id === self.selectedUnitId) {
-      const pulse = self.reducedMotion ? 1 : 1 + 0.14 * Math.sin(tSec * 6);
-      self.roundRect(ctx, x - r - 4.5, y - r - 4.5, (r + 4.5) * 2 * pulse, (r + 4.5) * 2 * pulse, 5);
+    if (selected) {
+      const pulse = self.reducedMotion ? 1 : 1 + 0.1 * Math.sin(tSec * 6);
+      const mr = (r + 3.6) * pulse;
       ctx.strokeStyle = 'rgba(255,226,132,0.95)';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.7;
+      ctx.beginPath();
+      ctx.moveTo(x - mr, y - mr + 3.4); ctx.lineTo(x - mr, y - mr); ctx.lineTo(x - mr + 3.4, y - mr);
+      ctx.moveTo(x + mr - 3.4, y - mr); ctx.lineTo(x + mr, y - mr); ctx.lineTo(x + mr, y - mr + 3.4);
+      ctx.moveTo(x + mr, y + mr - 3.4); ctx.lineTo(x + mr, y + mr); ctx.lineTo(x + mr - 3.4, y + mr);
+      ctx.moveTo(x - mr + 3.4, y + mr); ctx.lineTo(x - mr, y + mr); ctx.lineTo(x - mr, y + mr - 3.4);
       ctx.stroke();
     }
-    // counter body: compact rounded-square badge (no permanent circular clutter)
-    self.roundRect(ctx, x - r - 2, y - r - 2, (r + 2) * 2, (r + 2) * 2, 4.5);
-    ctx.fillStyle = 'rgba(4,10,18,0.88)';
+    // Angular diamond badge, no circles and no red X.
+    ctx.beginPath();
+    ctx.moveTo(x, y - r - 1.6); ctx.lineTo(x + r + 1.6, y); ctx.lineTo(x, y + r + 1.6); ctx.lineTo(x - r - 1.6, y); ctx.closePath();
+    ctx.fillStyle = 'rgba(4,12,20,0.86)';
     ctx.fill();
-    self.roundRect(ctx, x - r, y - r, r * 2, r * 2, 3.6);
-    ctx.fillStyle = hexToRgba(col, own || allied ? 0.96 : 0.86);
+    ctx.beginPath();
+    ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath();
+    ctx.fillStyle = hexToRgba(col, own || allied || selected ? 0.92 : 0.62);
     ctx.fill();
-    ctx.strokeStyle = own ? '#fff0bd' : allied ? '#9dffd8' : '#ff9a8c';
-    ctx.lineWidth = own ? 1.8 : 1.2;
+    ctx.strokeStyle = selected ? '#fff0bd' : own ? '#ffe9b0' : allied ? '#9dffd8' : 'rgba(206,216,226,0.55)';
+    ctx.lineWidth = selected || own ? 1.5 : 1.0;
     ctx.stroke();
-    // symbol
-    ctx.fillStyle = '#06101c';
+    // Simple angular unit glyphs (no X, no dots).
     ctx.strokeStyle = '#06101c';
-    ctx.lineWidth = 1.5;
+    ctx.fillStyle = '#06101c';
+    ctx.lineWidth = 1.45;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
     if (u.kind === 'armor') {
-      ctx.beginPath(); ctx.ellipse(x, y, 3.6, 2.2, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillRect(x - 3.2, y - 1.5, 6.4, 3.0);
     } else if (u.kind === 'infantry') {
       ctx.beginPath();
-      ctx.moveTo(x - 3.2, y - 3.2); ctx.lineTo(x + 3.2, y + 3.2);
-      ctx.moveTo(x + 3.2, y - 3.2); ctx.lineTo(x - 3.2, y + 3.2);
+      ctx.moveTo(x - 3.1, y + 1.9); ctx.lineTo(x, y - 2.4); ctx.lineTo(x + 3.1, y + 1.9);
       ctx.stroke();
     } else if (u.kind === 'artillery') {
-      ctx.beginPath(); ctx.arc(x, y, 2.2, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 3.4, y - 3.4); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x, y - 2.8); ctx.lineTo(x + 3.1, y + 2.2); ctx.lineTo(x - 3.1, y + 2.2); ctx.closePath();
+      ctx.fill();
     } else if (u.kind === 'navy') {
       ctx.beginPath();
-      ctx.moveTo(x - 4.4, y + 1.4); ctx.lineTo(x + 4.4, y + 1.4); ctx.lineTo(x + 2.6, y + 3.8); ctx.lineTo(x - 2.6, y + 3.8); ctx.closePath(); ctx.fill();
-      ctx.fillRect(x - 0.7, y - 3.4, 1.4, 4.6);
-    } else if (u.kind === 'missile') {
+      ctx.moveTo(x - 3.8, y + 1.2); ctx.lineTo(x + 3.8, y + 1.2); ctx.lineTo(x + 2.2, y + 3.2); ctx.lineTo(x - 2.2, y + 3.2); ctx.closePath();
+      ctx.fill();
+      ctx.fillRect(x - 0.6, y - 3.2, 1.2, 4.2);
+    } else if (u.kind === 'missile' || u.kind === 'special') {
       ctx.beginPath();
-      ctx.moveTo(x, y - 4.8); ctx.lineTo(x + 2.7, y - 0.6); ctx.lineTo(x + 1.7, y + 3.6); ctx.lineTo(x - 1.7, y + 3.6); ctx.lineTo(x - 2.7, y - 0.6); ctx.closePath(); ctx.fill();
-    } else if (u.kind === 'special') {
-      ctx.beginPath();
-      ctx.moveTo(x, y - 4.8); ctx.lineTo(x + 2.2, y - 0.4); ctx.lineTo(x + 0.9, y + 3.8); ctx.lineTo(x - 0.9, y + 3.8); ctx.lineTo(x - 2.2, y - 0.4); ctx.closePath(); ctx.fill();
-      ctx.fillRect(x - 4.2, y + 0.2, 2.2, 1.3);
+      ctx.moveTo(x, y - 4.1); ctx.lineTo(x + 2.3, y - 0.4); ctx.lineTo(x + 1.4, y + 3.2); ctx.lineTo(x - 1.4, y + 3.2); ctx.lineTo(x - 2.3, y - 0.4); ctx.closePath();
+      ctx.fill();
     } else {
-      ctx.beginPath(); ctx.moveTo(x, y - 4); ctx.lineTo(x + 3.8, y + 3); ctx.lineTo(x, y + 1.2); ctx.lineTo(x - 3.8, y + 3); ctx.closePath(); ctx.fill();
-    }
-    // strength bar
-    ctx.fillStyle = 'rgba(4,10,18,0.78)';
-    ctx.fillRect(x - 7, y + r + 2.2, 14, 2.3);
-    ctx.fillStyle = u.strength > 60 ? '#7ee08a' : u.strength > 30 ? '#ffd166' : '#ff6b6b';
-    ctx.fillRect(x - 7, y + r + 2.2, 14 * Math.max(0, Math.min(1, u.strength / 100)), 2.3);
-    if ((u.xp || 0) >= 8) {
-      ctx.fillStyle = (u.xp || 0) >= 30 ? '#fff1a8' : '#ffd166';
-      const pips = (u.xp || 0) >= 30 ? 2 : 1;
-      for (let pi = 0; pi < pips; pi++) {
-        const px = x + (pi === 0 ? -2.6 : 2.6);
-        ctx.beginPath();
-        ctx.moveTo(px, y - r - 7); ctx.lineTo(px + 2.2, y - r - 4.8); ctx.lineTo(px, y - r - 2.6); ctx.lineTo(px - 2.2, y - r - 4.8); ctx.closePath(); ctx.fill();
-      }
-    }
-    if (self.layers.supply) {
-      ctx.fillStyle = 'rgba(4,10,18,0.62)';
-      ctx.fillRect(x - 7, y + r + 5.2, 14, 1.7);
-      ctx.fillStyle = u.supply > 50 ? '#67b8ff' : u.supply > 25 ? '#ffd166' : '#ff6b6b';
-      ctx.fillRect(x - 7, y + r + 5.2, 14 * Math.max(0, Math.min(1, u.supply / 100)), 1.7);
-    }
-    if (u.mission) {
-      const mc = u.mission === 'blockade' ? '#ff7a62' : u.mission === 'bombing' ? '#ffb054' : u.mission === 'superiority' ? '#7fe4ff'
-        : u.mission === 'amphibious' ? '#ffd166' : u.mission === 'sead' ? '#7cecda' : u.mission === 'strategic' ? '#ff6a58' : '#6fe3c2';
-      ctx.strokeStyle = mc;
-      ctx.lineWidth = 1.4;
-      const mr = r + 4.2 + (self.reducedMotion ? 0 : 0.4 * Math.sin(tSec * 4 + u.id));
       ctx.beginPath();
-      ctx.moveTo(x - mr, y - mr + 4); ctx.lineTo(x - mr, y - mr); ctx.lineTo(x - mr + 4, y - mr);
-      ctx.moveTo(x + mr - 4, y - mr); ctx.lineTo(x + mr, y - mr); ctx.lineTo(x + mr, y - mr + 4);
-      ctx.moveTo(x + mr, y + mr - 4); ctx.lineTo(x + mr, y + mr); ctx.lineTo(x + mr - 4, y + mr);
-      ctx.moveTo(x - mr + 4, y + mr); ctx.lineTo(x - mr, y + mr); ctx.lineTo(x - mr, y + mr - 4);
-      ctx.stroke();
-      if (u.mission === 'blockade') {
-        ctx.beginPath(); ctx.moveTo(x - 3, y + r + 8); ctx.lineTo(x + 3, y + r + 8); ctx.moveTo(x, y + r + 5); ctx.lineTo(x, y + r + 11); ctx.stroke();
+      ctx.moveTo(x, y - 3.6); ctx.lineTo(x + 3.2, y + 2.4); ctx.lineTo(x, y + 0.9); ctx.lineTo(x - 3.2, y + 2.4); ctx.closePath();
+      ctx.fill();
+    }
+    if (selected) {
+      ctx.fillStyle = 'rgba(4,10,18,0.76)';
+      ctx.fillRect(x - 8, y + r + 3.4, 16, 2.2);
+      ctx.fillStyle = u.strength > 60 ? '#7ee08a' : u.strength > 30 ? '#ffd166' : '#ff8c7a';
+      ctx.fillRect(x - 8, y + r + 3.4, 16 * Math.max(0, Math.min(1, u.strength / 100)), 2.2);
+      if (self.layers.supply) {
+        ctx.fillStyle = 'rgba(4,10,18,0.62)';
+        ctx.fillRect(x - 8, y + r + 6.2, 16, 1.7);
+        ctx.fillStyle = u.supply > 50 ? '#67b8ff' : u.supply > 25 ? '#ffd166' : '#ff8c7a';
+        ctx.fillRect(x - 8, y + r + 6.2, 16 * Math.max(0, Math.min(1, u.supply / 100)), 1.7);
       }
     }
     if ((u.state === 'moving' || u.state === 'attacking' || u.state === 'retreating') && u.route && u.route.length >= 2) {
       const nextIdx = Math.min(u.route.length - 1, u.route_idx + 1);
-      const [tx, ty] = self.provincePos(u.route[nextIdx]);
-      ctx.strokeStyle = u.state === 'attacking' ? 'rgba(255,150,110,0.68)' : 'rgba(255,224,145,0.58)';
-      ctx.lineWidth = 1.3;
+      const [tx2, ty2] = self.provincePos(u.route[nextIdx]);
+      ctx.strokeStyle = u.state === 'attacking' ? 'rgba(255,150,110,0.56)' : 'rgba(255,224,145,0.46)';
+      ctx.lineWidth = 1.1;
       ctx.setLineDash([4, 4]);
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(tx, ty); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(tx2, ty2); ctx.stroke();
       ctx.setLineDash([]);
     }
     ctx.restore();
@@ -380,35 +278,9 @@ export function drawPendingOrders(self: any, ctx: CanvasRenderingContext2D, now:
   ctx.restore();
 }
 
-export function drawCoalitions(self: any, ctx: CanvasRenderingContext2D, now: number, v: PlayerView) {
-  if (!v.coalitions || !v.coalitions.length || self.ppd < 4.5) return;
-  const w = self.world;
-  if (!w || !w.meta.countries.length) return;
-  const tSec = now / 1000;
-  ctx.save();
-  for (const co of v.coalitions) {
-    if (!co.active) continue;
-    const cap = w.meta.countries[co.hegemon]?.capital;
-    if (cap === null || cap === undefined || cap >= w.meta.provinces.length) continue;
-    const [x, y] = self.provincePos(cap);
-    if (!self.pointNearView(x, y)) continue;
-    const pulse = self.reducedMotion ? 1 : 1 + 0.1 * Math.sin(tSec * 4 + co.hegemon);
-    const sz = 7.5 * pulse;
-    ctx.strokeStyle = 'rgba(255,96,78,0.88)';
-    ctx.lineWidth = 1.6;
-    ctx.setLineDash([4, 3]);
-    ctx.beginPath(); ctx.moveTo(x, y - sz * 1.4); ctx.lineTo(x + sz * 1.3, y + sz); ctx.lineTo(x - sz * 1.3, y + sz); ctx.closePath(); ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = 'rgba(255,96,78,0.85)';
-    ctx.beginPath(); ctx.moveTo(x, y - 7); ctx.lineTo(x + 5, y + 2.5); ctx.lineTo(x - 5, y + 2.5); ctx.closePath(); ctx.fill();
-    if (self.ppd >= 4.5) {
-      ctx.font = '700 9px Vazirmatn, system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = 'rgba(255,196,168,0.92)';
-      ctx.fillText(self.lang === 'fa' ? 'ائتلاف' : 'Coalition', x, y - 14);
-    }
-  }
-  ctx.restore();
+export function drawCoalitions(_self: any, _ctx: CanvasRenderingContext2D, _now: number, _v: PlayerView) {
+  // Coalition status is shown in the diplomacy panel and live ticker, not as permanent
+  // warning triangles stamped over the map.
 }
 
 export function drawAirDefenseRanges(self: any, _ctx: CanvasRenderingContext2D, _now: number, _v: PlayerView) {
@@ -428,15 +300,13 @@ export function drawStraitBlockades(self: any, ctx: CanvasRenderingContext2D, no
     const [x, y] = self.toScreen(st.lon, st.lat);
     if (!self.pointNearView(x, y)) continue;
     const pulse = self.reducedMotion ? 1 : 1 + 0.08 * Math.sin(tSec * 4 + st.lon);
-    const sz = 7 * pulse;
-    ctx.strokeStyle = st.closed && !blocked ? 'rgba(255,168,72,0.9)' : 'rgba(255,96,78,0.88)';
-    ctx.lineWidth = 1.7;
+    const sz = 6.2 * pulse;
+    ctx.strokeStyle = st.closed && !blocked ? 'rgba(255,196,112,0.78)' : 'rgba(255,160,128,0.78)';
+    ctx.lineWidth = 1.4;
     ctx.setLineDash([3, 3]);
     ctx.lineDashOffset = self.reducedMotion ? 0 : -((tSec * 16) % 6);
     ctx.beginPath(); ctx.moveTo(x, y - sz); ctx.lineTo(x + sz, y); ctx.lineTo(x, y + sz); ctx.lineTo(x - sz, y); ctx.closePath(); ctx.stroke();
     ctx.setLineDash([]);
-    ctx.strokeStyle = 'rgba(255,170,140,0.9)';
-    ctx.beginPath(); ctx.moveTo(x - 3.4, y - 3.4); ctx.lineTo(x + 3.4, y + 3.4); ctx.moveTo(x + 3.4, y - 3.4); ctx.lineTo(x - 3.4, y + 3.4); ctx.stroke();
   }
   ctx.restore();
 }

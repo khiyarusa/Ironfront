@@ -29,7 +29,7 @@ for (const rel of ['static/fonts/Vazirmatn-Regular.woff2', 'static/icons/icon.sv
   if (fs.existsSync(p)) appGzip += gz(p);
 }
 // Initial assets that must be requested before the first interactive map (base meta + world outline).
-const baseWorldFiles = ['meta-base.json', 'lod0.json'];
+const baseWorldFiles = ['meta-base.json', 'lod0.json', 'tiles/base.webp'];
 let initialWorldGzip = 0;
 for (const f of baseWorldFiles) initialWorldGzip += gz(path.join(root, 'client/static/world', f));
 // Main app chunk only (admin bundle is a separate route, not part of the player first load).
@@ -83,6 +83,13 @@ const fullWorldDownloadKb = +(totalTransferBytes / 1024).toFixed(1);
 const heapInfo = await page.evaluate(() => ({
   heapMb: performance.memory ? +(performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null,
 }));
+const rasterInfo = await page.evaluate(() => {
+  const s = window.__ironfrontMap?.getRenderStats?.() || {};
+  return {
+    base: s.rasterBase, tiles: s.rasterTiles, pending: s.rasterPending,
+    targetLevel: s.rasterTargetLevel, maxLevel: s.rasterMaxLevel,
+  };
+});
 
 async function settle(setup) {
   await page.evaluate(setup);
@@ -175,6 +182,8 @@ const report = {
   navNowMs: navTiming.now,
   heapMb: heapInfo.heapMb,
   heapLimitMb: 60,
+  raster: rasterInfo,
+  tileTransferAfterInitialKb: +(totalTransferBytes / 1024 - initialTransferKb).toFixed(1),
   fpsFloor: 50,
   onePercentFloor: 15,
   scenarios,

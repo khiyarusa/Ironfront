@@ -370,6 +370,8 @@ pub async fn run() {
         .route("/api/admin/action", post(admin_api::admin_action))
         .route("/api/*rest", any(api_not_found))
         .route("/ws", get(ws::ws_handler))
+        .route("/world/tiles/base.webp", get(serve_world_base_tile))
+        .route("/world/tiles/:z/:x/:file", get(serve_world_tile))
         .route("/world/:name", get(serve_world_file))
         .nest_service("/fonts", font_service)
         .nest_service("/icons", icon_service)
@@ -391,6 +393,50 @@ pub async fn run() {
         world.meta.countries.len(), world.meta.provinces.len()
     );
     axum::serve(listener, app).await.expect("serve");
+}
+
+#[derive(serde::Deserialize)]
+struct TilePath {
+    z: u32,
+    x: u32,
+    file: String,
+}
+
+fn tile_response(path: PathBuf) -> Response {
+    match std::fs::read(&path) {
+        Ok(bytes) => {
+            let mut res = Response::new(Body::from(bytes));
+            let h = res.headers_mut();
+            h.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/webp"));
+            h.insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=31536000, immutable"));
+            res
+        }
+        Err(_) => (StatusCode::NOT_FOUND, "not found").into_response(),
+    }
+}
+
+async fn serve_world_base_tile(State(state): State<Arc<AppState>>) -> Response {
+    tile_response(state.world_dir.join("tiles").join("base.webp"))
+}
+
+async fn serve_world_tile(State(state): State<Arc<AppState>>, AxPath(t): AxPath<TilePath>) -> Response {
+    if t.z < 1 || t.z > 4 {
+        return (StatusCode::NOT_FOUND, "not found").into_response();
+    }
+    let Some(stem) = t.file.strip_suffix(".webp") else {
+        return (StatusCode::NOT_FOUND, "not found").into_response();
+    };
+    let Ok(y) = stem.parse::<u32>() else {
+        return (StatusCode::NOT_FOUND, "not found").into_response();
+    };
+    let cols = 1u32 << (t.z + 1);
+    let rows = 1u32 << t.z;
+    if t.x >= cols || y >= rows {
+        return (StatusCode::NOT_FOUND, "not found").into_response();
+    }
+    tile_response(
+        state.world_dir.join("tiles").join(format!("z{}", t.z)).join(t.x.to_string()).join(format!("{y}.webp")),
+    )
 }
 
 /// Serves world JSON chunks with a pre-gzipped in-memory cache: the 1.4 MB compressed

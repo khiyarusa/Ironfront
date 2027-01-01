@@ -142,33 +142,33 @@
     <div class="hub-sun" aria-hidden="true"></div>
     <svg class="hub-map" viewBox="0 0 420 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
       <defs>
-        <linearGradient id="hmLandA" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#79e4d0"/><stop offset="1" stop-color="#3bb7c9"/></linearGradient>
-        <linearGradient id="hmLandB" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffd07a"/><stop offset="1" stop-color="#ff9a72"/></linearGradient>
-        <linearGradient id="hmLandC" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#a9c9ff"/><stop offset="1" stop-color="#748ff2"/></linearGradient>
+        <linearGradient id="hmLandA" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#3fa890"/><stop offset="1" stop-color="#176a78"/></linearGradient>
+        <linearGradient id="hmLandB" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#d8ae6a"/><stop offset="1" stop-color="#8d5c34"/></linearGradient>
+        <linearGradient id="hmLandC" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#6d99b8"/><stop offset="1" stop-color="#2d526d"/></linearGradient>
         <path id="hmA" d="M-20 210 C90 140 170 270 270 190 S390 100 450 180" />
         <path id="hmB" d="M-20 540 C100 620 190 480 290 550 S410 640 450 580" />
         <path id="hmC" d="M-10 760 C120 700 220 820 330 740 S430 760 450 790" />
-        <linearGradient id="hmGrad" x1="0" y1="0" x2="1" y2="0"><stop stop-color="rgba(34,132,190,0)"/><stop offset=".5" stop-color="rgba(28,130,196,.58)"/><stop offset="1" stop-color="rgba(34,132,190,0)"/></linearGradient>
+        <linearGradient id="hmGrad" x1="0" y1="0" x2="1" y2="0"><stop stop-color="rgba(236,192,106,0)"/><stop offset=".5" stop-color="rgba(236,192,106,.62)"/><stop offset="1" stop-color="rgba(236,192,106,0)"/></linearGradient>
       </defs>
       <g class="hm-continents">
-        <path d="M40 190c38-36 104-32 128-4 18 18 8 42-14 52-16 8-20 34-38 40-28 8-60-2-76-26-16-20-22-44 0-62z" fill="url(#hmLandA)" opacity=".52"/>
-        <path d="M220 270c32-26 90-20 112 8 18 22 8 50-12 72-16 18-20 50-44 60-26 10-58-4-70-32-14-32-18-82 14-108z" fill="url(#hmLandC)" opacity=".48"/>
-        <path d="M270 570c40-18 92-10 102 18 10 28-26 50-58 62-30 12-66 22-80 0-14-24 8-60 36-80z" fill="url(#hmLandB)" opacity=".46"/>
+        <path d="M40 190c38-36 104-32 128-4 18 18 8 42-14 52-16 8-20 34-38 40-28 8-60-2-76-26-16-20-22-44 0-62z" fill="url(#hmLandA)" opacity=".40"/>
+        <path d="M220 270c32-26 90-20 112 8 18 22 8 50-12 72-16 18-20 50-44 60-26 10-58-4-70-32-14-32-18-82 14-108z" fill="url(#hmLandC)" opacity=".38"/>
+        <path d="M270 570c40-18 92-10 102 18 10 28-26 50-58 62-30 12-66 22-80 0-14-24 8-60 36-80z" fill="url(#hmLandB)" opacity=".36"/>
         <path d="M84 600c28-14 62-8 72 16 10 24-14 42-38 48-24 6-52-4-56-24-4-20 6-30 22-40z" fill="url(#hmLandB)" opacity=".36"/>
       </g>
-      <g fill="none" stroke="rgba(24,112,176,.20)" stroke-width="1.1" stroke-dasharray="3 7">
+      <g fill="none" stroke="rgba(190,225,225,.16)" stroke-width="1.1" stroke-dasharray="3 7">
         <use href="#hmA" /><use href="#hmB" /><use href="#hmC" />
       </g>
       <g fill="none" stroke="url(#hmGrad)" stroke-width="1.7">
         <use href="#hmA" /><use href="#hmB" />
       </g>
-      <path id="hmFront" d="M-10 610 C80 560 160 680 250 600 S380 520 440 590" fill="none" stroke="rgba(238,116,74,.62)" stroke-width="1.8" stroke-dasharray="6 8">
+      <path id="hmFront" d="M-10 610 C80 560 160 680 250 600 S380 520 440 590" fill="none" stroke="rgba(236,192,106,.72)" stroke-width="1.8" stroke-dasharray="6 8">
         <animate attributeName="stroke-dashoffset" from="0" to="-112" dur="6s" repeatCount="indefinite" />
       </path>
-      <circle r="3.2" fill="#1cb8a0" stroke="#fff" stroke-width="1.6"><animateMotion dur="11s" repeatCount="indefinite"><mpath href="#hmA" /></animateMotion></circle>
-      <circle r="2.8" fill="#4f6df5" stroke="#fff" stroke-width="1.6"><animateMotion dur="14s" begin="-5s" repeatCount="indefinite"><mpath href="#hmB" /></animateMotion></circle>
-      <circle r="2.8" fill="#ff9a4a" stroke="#fff" stroke-width="1.6"><animateMotion dur="16s" begin="-9s" repeatCount="indefinite"><mpath href="#hmC" /></animateMotion></circle>
-      <circle r="2.5" fill="#ee5b55" stroke="#fff" stroke-width="1.6"><animateMotion dur="13s" begin="-3s" repeatCount="indefinite"><mpath href="#hmFront" /></animateMotion></circle>
+      <circle r="3.2" fill="#3fc7a8" stroke="#fff" stroke-width="1.6"><animateMotion dur="11s" repeatCount="indefinite"><mpath href="#hmA" /></animateMotion></circle>
+      <circle r="2.8" fill="#6d99b8" stroke="#fff" stroke-width="1.6"><animateMotion dur="14s" begin="-5s" repeatCount="indefinite"><mpath href="#hmB" /></animateMotion></circle>
+      <circle r="2.8" fill="#e8b76a" stroke="#fff" stroke-width="1.6"><animateMotion dur="16s" begin="-9s" repeatCount="indefinite"><mpath href="#hmC" /></animateMotion></circle>
+      <circle r="2.5" fill="#d98a6a" stroke="#fff" stroke-width="1.6"><animateMotion dur="13s" begin="-3s" repeatCount="indefinite"><mpath href="#hmFront" /></animateMotion></circle>
     </svg>
     <div class="hub-scan" aria-hidden="true"></div>
     <header class="hub-head">
@@ -399,4 +399,80 @@
   @media (prefers-reduced-motion: reduce) {
     .hub-crest, .hub-glow, .hub-sun, .cc-pulse i, .wave span, .hub-map *, .hub-scan, .q-card, .cc-wave-fill { animation: none !important; }
   }
+
+  /* Fix round 4 — deep natural emerald/gold glass theme */
+  .hub-backdrop { background: radial-gradient(1000px 700px at 15% 20%, rgba(12,52,48,.55), rgba(2,8,13,.78) 72%); backdrop-filter: blur(10px) saturate(1.05); }
+  .hub-panel { background: linear-gradient(168deg, #0a2027 0%, #06161d 48%, #030c12 100%); border-inline: 1px solid rgba(236,192,106,.18); box-shadow: 0 30px 90px rgba(0,0,0,.62), 0 1px 0 rgba(255,255,255,.05) inset; color: #eef5f2; }
+  .hub-panel::before { background: radial-gradient(260px 260px at var(--spotx, 50%) var(--spoty, 30%), rgba(236,192,106,.12), transparent 72%); }
+  .hub-glow { background: radial-gradient(circle, rgba(44,178,154,.22), transparent 68%); }
+  .hub-sun { background: radial-gradient(circle, rgba(236,192,106,.20), transparent 68%); }
+  .hub-map { opacity: .78; }
+  .hub-scan { background: linear-gradient(180deg, transparent, rgba(236,192,106,.08) 62%, rgba(236,192,106,.14)); mix-blend-mode: screen; }
+  .hub-head { border-bottom: 1px solid rgba(190,225,225,.10); background: rgba(7,21,27,.62); backdrop-filter: blur(10px); }
+  .hub-crest { filter: drop-shadow(0 8px 16px rgba(0,0,0,.4)); }
+  .hub-brand b { color: #f7faf5; }
+  .hub-brand small { color: #9bb4b5; }
+  .live-dot { background: #3fc7a8; box-shadow: 0 0 0 3px rgba(63,199,168,.16); }
+  .hub-close { background: rgba(255,255,255,.05); border: 1px solid rgba(190,225,225,.14); color: #d0e0de; box-shadow: none; }
+  .hub-close:hover { color: #ffd78c; border-color: rgba(236,192,106,.46); background: rgba(236,192,106,.08); }
+  .hub-scroll { scrollbar-color: rgba(236,192,106,.24) transparent; }
+  .hub-hint { color: #8fa8a9; }
+  .country-card { background: linear-gradient(150deg, rgba(17,44,48,.92), rgba(7,22,29,.9)); border: 1px solid rgba(190,225,225,.12); box-shadow: 0 14px 30px rgba(0,0,0,.28), 0 1px 0 rgba(255,255,255,.04) inset; }
+  .country-card::before { background: radial-gradient(160px 90px at 90% 0%, rgba(236,192,106,.16), transparent 72%), radial-gradient(150px 100px at 0% 100%, rgba(48,188,160,.12), transparent 72%); }
+  .cc-flag { background: linear-gradient(145deg, #d8ae6a, #a8763c 55%, #7d5a32); border-color: rgba(255,238,200,.28); color: #fff9ec; box-shadow: 0 10px 20px rgba(0,0,0,.26), 0 1px 0 rgba(255,255,255,.2) inset; }
+  .cc-name small { color: #9bb4b5; }
+  .cc-name b { color: #f4f8f3; }
+  .cc-name span { color: #9bb4b5; }
+  .cc-pulse i { background: linear-gradient(180deg, #f0c878, #b47a32); }
+  .cc-res span { background: rgba(4,14,20,.55); border: 1px solid rgba(190,225,225,.10); box-shadow: none; }
+  .cc-res small { color: #93acad; }
+  .cc-res b { color: #f1f7f2; }
+  .cc-wave path { stroke: rgba(236,192,106,.62) !important; }
+  .cc-wave-fill { stroke: rgba(111,224,196,.7) !important; }
+  .empty-country b { color: #f4f8f3; }
+  .empty-country small { color: #9bb4b5; }
+  .ec-mark { background: linear-gradient(145deg, rgba(236,192,106,.18), rgba(48,188,160,.10)); color: #f0c878; border: 1px solid rgba(236,192,106,.24); box-shadow: none; }
+  .auth-cta { background: linear-gradient(145deg, rgba(18,44,48,.9), rgba(8,22,29,.88)); border: 1px solid rgba(236,192,106,.16); box-shadow: 0 12px 26px rgba(0,0,0,.24); }
+  .auth-cta p { color: #b6cccb; }
+  .hub-primary { background: linear-gradient(135deg, #f0c878, #cf9441 65%, #a06d2c); color: #151006; border-color: rgba(255,240,200,.36); box-shadow: 0 10px 20px rgba(200,140,60,.22), 0 1px 0 rgba(255,255,255,.26) inset; }
+  .hub-ghost { background: rgba(255,255,255,.05); border: 1px solid rgba(190,225,225,.16); color: #e3efec; box-shadow: none; }
+  .hub-ghost:hover { background: rgba(255,255,255,.09); border-color: rgba(236,192,106,.34); }
+  .pulse-feed { background: rgba(8,24,31,.72); border: 1px solid rgba(190,225,225,.10); box-shadow: none; }
+  .pf-title { color: #f0c878; }
+  .pf-row { color: #c2d5d4; }
+  .pf-dot { background: #5fb8d8; }
+  .pf-dot.sev-2, .pf-dot.sev-3 { background: #e8b76a; }
+  .pf-dot.sev-4, .pf-dot.sev-5 { background: #e38b74; }
+  .hub-section h3 { color: #f0c878; }
+  .sec-head small { color: #8fa8a9; }
+  .q-card { background: linear-gradient(150deg, rgba(17,44,48,.9), rgba(8,22,29,.88)); border: 1px solid rgba(190,225,225,.11); color: #eef5f2; box-shadow: 0 9px 20px rgba(0,0,0,.24), 0 1px 0 rgba(255,255,255,.04) inset; }
+  .q-card::before { background: linear-gradient(180deg, var(--accent, #2f9c9a), transparent); opacity: .7; }
+  .q-card::after { background: linear-gradient(115deg, transparent 28%, rgba(255,235,190,.12) 48%, transparent 66%); }
+  .q-card:hover { border-color: rgba(236,192,106,.32); background: linear-gradient(150deg, rgba(23,54,58,.95), rgba(11,28,35,.92)); box-shadow: 0 14px 26px rgba(0,0,0,.32), 0 1px 0 rgba(255,255,255,.06) inset; }
+  .q-card.locked { opacity: .82; border-style: dashed; border-color: rgba(190,225,225,.16); background: linear-gradient(150deg, rgba(14,36,40,.78), rgba(7,20,26,.82)); }
+  .q-card.locked .q-ico { background: rgba(255,255,255,.04); color: #8fa8a9; box-shadow: none; }
+  .q-card.locked small { color: #d9a860; }
+  .q-card.hot { background: linear-gradient(150deg, rgba(24,52,52,.92), rgba(15,32,30,.9)); }
+  .q-ico { background: linear-gradient(145deg, rgba(32,68,68,.9), rgba(13,34,40,.9)); border: 1px solid rgba(190,225,225,.12); color: var(--accent, #7fe0c4); box-shadow: none; }
+  .q-card b { color: #f2f7f3; }
+  .q-card small { color: #9bb4b5; }
+  .q-arrow { color: #8fa8a9; }
+  .pulse-panel { background: linear-gradient(150deg, rgba(16,42,46,.88), rgba(7,21,28,.86)); border: 1px solid rgba(190,225,225,.10); box-shadow: none; }
+  .pp-title { color: #f0c878; }
+  .pp-sub { color: #8fa8a9; }
+  .pulse-grid > div { background: rgba(4,14,20,.55); border: 1px solid rgba(190,225,225,.09); box-shadow: none; }
+  .pulse-grid small { color: #93acad; }
+  .pulse-grid b { color: #f1f7f2; }
+  .wave span { background: linear-gradient(90deg, rgba(63,199,168,.28), rgba(236,192,106,.56), rgba(100,150,200,.28)); }
+  .t-row { background: rgba(8,24,31,.7); border: 1px solid rgba(190,225,225,.10); color: #dce9e6; box-shadow: none; }
+  .t-row:hover { background: rgba(14,38,42,.86); border-color: rgba(236,192,106,.26); box-shadow: none; }
+  .t-ico { color: #7fe0c4; }
+  .t-switch { background: rgba(255,255,255,.12); box-shadow: inset 0 1px 3px rgba(0,0,0,.3); }
+  .t-switch i { background: #f4f8f3; box-shadow: 0 2px 5px rgba(0,0,0,.35); }
+  .t-row.on .t-switch { background: linear-gradient(135deg, #2aa892, #e0a94e); }
+  .t-val { color: #f0c878; }
+  .t-row.highlight { border-color: rgba(236,192,106,.38); background: rgba(70,52,24,.46); }
+  .hub-logout { border: 1px solid rgba(255,140,120,.26); background: rgba(90,30,26,.36); color: #ffd1c8; }
+  .hub-back { background: linear-gradient(135deg, #f0c878, #cf9441 65%, #a06d2c); border-color: rgba(255,240,200,.36); color: #151006; box-shadow: 0 12px 22px rgba(200,140,60,.24), 0 1px 0 rgba(255,255,255,.26) inset; }
+  @media (prefers-reduced-motion: reduce) { .hub-map *, .hub-scan, .q-card { animation: none !important; } }
 </style>

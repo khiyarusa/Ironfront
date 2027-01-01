@@ -1,0 +1,44 @@
+{
+  "source": "Natural Earth I with Shaded Relief, Water, and Drainages (1:10m, public domain)",
+  "tile": 512,
+  "base": {
+    "file": "base.webp",
+    "width": 768,
+    "height": 384,
+    "bytes": 25868
+  },
+  "levels": [
+    {
+      "z": 1,
+      "cols": 4,
+      "rows": 2,
+      "tile": 512,
+      "tiles": 8,
+      "bytes": 194802
+    },
+    {
+      "z": 2,
+      "cols": 8,
+      "rows": 4,
+      "tile": 512,
+      "tiles": 32,
+      "bytes": 783064
+    },
+    {
+      "z": 3,
+      "cols": 16,
+      "rows": 8,
+      "tile": 512,
+      "tiles": 128,
+      "bytes": 3102474
+    },
+    {
+      "z": 4,
+      "cols": 32,
+      "rows": 16,
+      "tile": 512,
+      "tiles": 512,
+      "bytes": 8233890
+    }
+  ]
+}

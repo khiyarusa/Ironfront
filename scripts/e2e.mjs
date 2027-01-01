@@ -830,6 +830,7 @@ await page.click('[data-testid=layers-toggle]');
   ok('admin broadcast shows in world events', rep2.events.some((e) => e.kind === 'admin_broadcast'));
   await page.click('[data-testid=replay-toggle]');
   await page.waitForSelector('[data-testid=replay-panel]', { timeout: 5000 });
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid=replay-list] .mini-row').length >= 1, null, { timeout: 6000 }).catch(() => {});
   ok('replay panel shows timeline/events', (await page.locator('[data-testid=replay-list] .mini-row').count()) >= 1);
   await page.click('[data-testid=replay-verify]');
   await page.waitForFunction(() => document.querySelector('[data-testid=replay-status]')?.classList.contains('ok'), null, { timeout: 8000 }).catch(() => {});

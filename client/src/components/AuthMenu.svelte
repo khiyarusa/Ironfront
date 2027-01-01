@@ -73,7 +73,7 @@
         <filter id="crestShadow" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="8" stdDeviation="7" flood-color="#1d5d8f" flood-opacity=".30"/></filter>
       </defs>
       <g filter="url(#crestShadow)">
-        <circle cx="56" cy="56" r="50" fill="#ffffff" opacity=".56"/>
+        <circle cx="56" cy="56" r="50" fill="#ffffff" opacity=".42"/>
         <circle cx="56" cy="56" r="45" fill="none" stroke="#2d8ec9" stroke-opacity=".24" stroke-width="1.2" stroke-dasharray="3 6"/>
         <path d="M56 9l30 10.5v27c0 22-13 37.5-30 45C39 84 26 69 26 46.5v-27L56 9z" fill="url(#crestGold)"/>
         <path d="M56 18l21 7.5v20c0 16.6-9.2 28.4-21 34.3C44.2 73.9 35 62.1 35 45.5v-20L56 18z" fill="url(#crestCore)"/>
@@ -134,43 +134,43 @@
     <div class="lb-clouds"><span class="cl c1"></span><span class="cl c2"></span><span class="cl c3"></span><span class="cl c4"></span></div>
     <svg class="lb-map" viewBox="0 0 1000 640" preserveAspectRatio="xMidYMid slice">
       <defs>
-        <linearGradient id="landA" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#7be6d2"/><stop offset="1" stop-color="#2fb6c9"/></linearGradient>
-        <linearGradient id="landB" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffc56e"/><stop offset="1" stop-color="#ff8a65"/></linearGradient>
-        <linearGradient id="landC" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#9ec6ff"/><stop offset="1" stop-color="#6c8df5"/></linearGradient>
-        <linearGradient id="routeGrad" x1="0" y1="0" x2="1" y2="0"><stop stop-color="rgba(30,126,190,0)"/><stop offset=".5" stop-color="rgba(24,132,200,.55)"/><stop offset="1" stop-color="rgba(30,126,190,0)"/></linearGradient>
+        <linearGradient id="landA" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#3fa890"/><stop offset="1" stop-color="#176a78"/></linearGradient>
+        <linearGradient id="landB" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#d8ae6a"/><stop offset="1" stop-color="#8d5c34"/></linearGradient>
+        <linearGradient id="landC" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#6d99b8"/><stop offset="1" stop-color="#2d526d"/></linearGradient>
+        <linearGradient id="routeGrad" x1="0" y1="0" x2="1" y2="0"><stop stop-color="rgba(236,192,106,0)"/><stop offset=".5" stop-color="rgba(236,192,106,.62)"/><stop offset="1" stop-color="rgba(236,192,106,0)"/></linearGradient>
         <path id="pathA" d="M-40 430 C150 310 250 480 430 360 S700 230 1040 350" />
         <path id="pathB" d="M-30 150 C180 230 310 90 480 170 S760 270 960 125" />
         <path id="pathC" d="M-20 540 C220 580 370 440 580 490 S820 540 980 485" />
         <path id="pathFront" d="M-30 320 C140 265 235 338 370 292 S650 235 960 302" />
       </defs>
       <g class="lb-continents">
-        <path d="M105 150c55-46 140-38 175-6 22 20 10 47-18 60-20 10-24 43-48 50-34 10-76-4-98-32-20-25-31-54-11-72z" fill="url(#landA)" opacity=".62"/>
-        <path d="M490 190c42-34 118-27 148 6 25 28 11 64-15 92-22 24-26 68-58 82-34 15-77-3-94-39-20-41-23-107 19-141z" fill="url(#landC)" opacity=".58"/>
-        <path d="M690 118c74-24 160-4 180 30 15 25-22 45-60 47-46 2-94 23-126 2-28-18-32-61 6-79z" fill="url(#landB)" opacity=".56"/>
-        <path d="M738 372c52-28 122-15 134 22 11 34-37 62-83 77-36 12-75 28-94 2-20-28 4-75 43-101z" fill="url(#landA)" opacity=".50"/>
-        <path d="M270 428c42-20 92-11 105 20 13 31-20 62-54 70-35 8-74-6-80-34-6-27 5-44 29-56z" fill="url(#landB)" opacity=".46"/>
+        <path d="M105 150c55-46 140-38 175-6 22 20 10 47-18 60-20 10-24 43-48 50-34 10-76-4-98-32-20-25-31-54-11-72z" fill="url(#landA)" opacity=".36"/>
+        <path d="M490 190c42-34 118-27 148 6 25 28 11 64-15 92-22 24-26 68-58 82-34 15-77-3-94-39-20-41-23-107 19-141z" fill="url(#landC)" opacity=".44"/>
+        <path d="M690 118c74-24 160-4 180 30 15 25-22 45-60 47-46 2-94 23-126 2-28-18-32-61 6-79z" fill="url(#landB)" opacity=".42"/>
+        <path d="M738 372c52-28 122-15 134 22 11 34-37 62-83 77-36 12-75 28-94 2-20-28 4-75 43-101z" fill="url(#landA)" opacity=".40"/>
+        <path d="M270 428c42-20 92-11 105 20 13 31-20 62-54 70-35 8-74-6-80-34-6-27 5-44 29-56z" fill="url(#landB)" opacity=".36"/>
       </g>
-      <g fill="none" stroke="rgba(22,112,174,.22)" stroke-width="1.2" stroke-dasharray="3 7">
+      <g fill="none" stroke="rgba(190,225,225,.18)" stroke-width="1.2" stroke-dasharray="3 7">
         <use href="#pathA" /><use href="#pathB" /><use href="#pathC" />
       </g>
       <g fill="none" stroke="url(#routeGrad)" stroke-width="2.2" stroke-linecap="round">
         <use href="#pathA" /><use href="#pathB" />
       </g>
-      <g fill="none" stroke="rgba(238,116,74,.78)" stroke-width="2.4" stroke-dasharray="10 10" stroke-linecap="round">
+      <g fill="none" stroke="rgba(236,192,106,.82)" stroke-width="2.4" stroke-dasharray="10 10" stroke-linecap="round">
         <animate attributeName="stroke-dashoffset" from="0" to="-200" dur="5s" repeatCount="indefinite" />
         <use href="#pathFront" />
       </g>
       <g>
-        <circle r="4" fill="#1cb8a0" stroke="#fff" stroke-width="2"><animateMotion dur="9s" repeatCount="indefinite"><mpath href="#pathA" /></animateMotion></circle>
-        <circle r="3.4" fill="#4f6df5" stroke="#fff" stroke-width="2"><animateMotion dur="12s" repeatCount="indefinite" begin="-4s"><mpath href="#pathB" /></animateMotion></circle>
-        <circle r="3.6" fill="#ff9a4a" stroke="#fff" stroke-width="2"><animateMotion dur="14s" repeatCount="indefinite" begin="-7s"><mpath href="#pathC" /></animateMotion></circle>
-        <circle r="3.2" fill="#ee5b55" stroke="#fff" stroke-width="2"><animateMotion dur="16s" repeatCount="indefinite" begin="-2s"><mpath href="#pathFront" /></animateMotion></circle>
+        <circle r="4" fill="#3fc7a8" stroke="#fff" stroke-width="2"><animateMotion dur="9s" repeatCount="indefinite"><mpath href="#pathA" /></animateMotion></circle>
+        <circle r="3.4" fill="#6d99b8" stroke="#fff" stroke-width="2"><animateMotion dur="12s" repeatCount="indefinite" begin="-4s"><mpath href="#pathB" /></animateMotion></circle>
+        <circle r="3.6" fill="#e8b76a" stroke="#fff" stroke-width="2"><animateMotion dur="14s" repeatCount="indefinite" begin="-7s"><mpath href="#pathC" /></animateMotion></circle>
+        <circle r="3.2" fill="#d98a6a" stroke="#fff" stroke-width="2"><animateMotion dur="16s" repeatCount="indefinite" begin="-2s"><mpath href="#pathFront" /></animateMotion></circle>
       </g>
       <g>
-        <circle cx="168" cy="168" r="6" fill="#fff" stroke="#1cb8a0" stroke-width="2"/>
-        <circle cx="168" cy="168" r="13" fill="none" stroke="#1cb8a0" stroke-opacity=".35" stroke-width="1.4"><animate attributeName="r" values="9;22" dur="2.6s" repeatCount="indefinite"/><animate attributeName="opacity" values=".75;0" dur="2.6s" repeatCount="indefinite"/></circle>
-        <circle cx="586" cy="252" r="5" fill="#fff" stroke="#ee5b55" stroke-width="2"/>
-        <circle cx="812" cy="164" r="5" fill="#fff" stroke="#4f6df5" stroke-width="2"/>
+        <circle cx="168" cy="168" r="6" fill="#fff" stroke="#3fc7a8" stroke-width="2"/>
+        <circle cx="168" cy="168" r="13" fill="none" stroke="#3fc7a8" stroke-opacity=".35" stroke-width="1.4"><animate attributeName="r" values="9;22" dur="2.6s" repeatCount="indefinite"/><animate attributeName="opacity" values=".75;0" dur="2.6s" repeatCount="indefinite"/></circle>
+        <circle cx="586" cy="252" r="5" fill="#fff" stroke="#d98a6a" stroke-width="2"/>
+        <circle cx="812" cy="164" r="5" fill="#fff" stroke="#6d99b8" stroke-width="2"/>
       </g>
     </svg>
     <div class="lb-scan"></div>
@@ -404,5 +404,79 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .menu-shell, .showcase-crest, .lb-orb, .lb-scan, .showcase-radar span, .lb-map, .lb-compass i, .brief-text, .pulse-bar i::after, .lb-sun, .lb-clouds .cl { animation: none !important; }
+  }
+
+  /* Fix round 4 — deep natural emerald/gold glass theme (Amin: Telegram/Pulp-like, not AI pastel) */
+  .menu-backdrop { background: radial-gradient(1100px 700px at 20% 18%, rgba(12,52,48,.62), rgba(2,8,13,.84) 70%); backdrop-filter: blur(10px) saturate(1.05); }
+  .live-backdrop { background: radial-gradient(1200px 800px at 16% 14%, #0d3a38 0%, #071d26 46%, #020a10 100%); }
+  .lb-sun { background: radial-gradient(circle, rgba(236,192,106,.22), rgba(236,192,106,.05) 42%, transparent 70%); filter: blur(10px); }
+  .lb-orb.a { background: radial-gradient(circle, rgba(42,176,152,.30), transparent 66%); }
+  .lb-orb.b { background: radial-gradient(circle, rgba(214,150,72,.24), transparent 64%); }
+  .lb-orb.c { background: radial-gradient(circle, rgba(64,118,172,.24), transparent 64%); }
+  .lb-clouds .cl { background: rgba(190,222,224,.12); box-shadow: none; }
+  .lb-scan { background: linear-gradient(180deg, transparent, rgba(236,192,106,.10) 60%, rgba(236,192,106,.18)); mix-blend-mode: screen; }
+  .lb-compass { background: rgba(6,20,27,.58); border-color: rgba(236,192,106,.24); box-shadow: 0 12px 30px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.06); }
+  .lb-compass span { border-color: rgba(236,192,106,.34); }
+  .lb-compass i { background: linear-gradient(180deg, #f0c878, rgba(240,200,120,0)); }
+  .lb-compass b { color: #f0cf92; }
+  .menu-shell { background: linear-gradient(150deg, rgba(8,25,31,.94), rgba(4,14,20,.96)); border: 1px solid rgba(236,192,106,.22); box-shadow: 0 40px 110px rgba(0,0,0,.62), 0 1px 0 rgba(255,255,255,.06) inset; color: #eef5f2; }
+  .menu-shell::before { background: radial-gradient(45% 40% at 12% 8%, rgba(48,188,160,.14), transparent 64%), radial-gradient(36% 34% at 92% 92%, rgba(236,192,106,.14), transparent 68%); }
+  .menu-showcase { background: linear-gradient(160deg, rgba(11,40,39,.84), rgba(5,19,26,.82)); border-inline-end: 1px solid rgba(236,192,106,.14); }
+  .showcase-eyebrow { color: #7fe0c4; }
+  .showcase-day { color: #ecd7a8; border-color: rgba(236,192,106,.24); background: rgba(236,192,106,.08); box-shadow: none; }
+  .showcase-crest { filter: drop-shadow(0 16px 30px rgba(0,0,0,.42)); }
+  .menu-showcase h2 { background: linear-gradient(100deg, #fff7e2, #f0cf8e 48%, #74e0c2); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .showcase-sub { color: #b6cccb; }
+  .pulse-card { background: linear-gradient(155deg, rgba(18,44,48,.88), rgba(8,22,29,.86)); border: 1px solid rgba(190,225,225,.11); box-shadow: 0 10px 22px rgba(0,0,0,.24), 0 1px 0 rgba(255,255,255,.04) inset; }
+  .pulse-card:hover { box-shadow: 0 16px 30px rgba(0,0,0,.32), 0 1px 0 rgba(255,255,255,.06) inset; border-color: rgba(236,192,106,.26); }
+  .pulse-card::after { background: linear-gradient(110deg, transparent 30%, rgba(255,235,190,.14) 50%, transparent 70%); }
+  .pulse-card .pc-ico { color: #7fe0c4; background: rgba(62,184,160,.12); }
+  .pulse-card.p2 .pc-ico { color: #f0c878; background: rgba(236,192,106,.12); }
+  .pulse-card.p3 .pc-ico { color: #9cc7e8; background: rgba(110,170,220,.12); }
+  .pulse-card.p4 .pc-ico { color: #e8b76a; background: rgba(232,183,106,.12); }
+  .pulse-card small { color: #9bb4b5; }
+  .pulse-card b { color: #f4f8f3; }
+  .pulse-bar { background: rgba(255,255,255,.08); }
+  .pulse-bar i { background: linear-gradient(90deg, #2aa892, #7fe0c4); }
+  .pulse-card.p2 .pulse-bar i { background: linear-gradient(90deg, #c98c3c, #f0d08c); }
+  .pulse-card.p3 .pulse-bar i { background: linear-gradient(90deg, #3d789c, #9cc7e8); }
+  .pulse-card.p4 .pulse-bar i { background: linear-gradient(90deg, #a87936, #e8c98c); }
+  .showcase-features li { color: #c5d7d5; }
+  .f-ico { background: linear-gradient(145deg, rgba(28,64,64,.9), rgba(12,32,38,.9)); border-color: rgba(190,225,225,.12); color: #7fe0c4; box-shadow: none; }
+  .showcase-features li:nth-child(2) .f-ico { color: #f0c878; background: linear-gradient(145deg, rgba(70,54,30,.85), rgba(30,24,14,.9)); border-color: rgba(236,192,106,.16); }
+  .showcase-features li:nth-child(3) .f-ico { color: #9cc7e8; background: linear-gradient(145deg, rgba(30,52,70,.85), rgba(14,26,38,.9)); border-color: rgba(120,170,220,.16); }
+  .showcase-brief { background: rgba(7,22,29,.72); border: 1px solid rgba(190,225,225,.10); color: #c6d9d7; box-shadow: none; }
+  .brief-line { background: linear-gradient(90deg, #e8b76a, transparent); }
+  .showcase-steps span { background: rgba(7,22,29,.64); border-color: rgba(190,225,225,.10); color: #b3c9c8; box-shadow: none; }
+  .showcase-steps i { background: linear-gradient(145deg, #2aa892, #1d7480); }
+  .showcase-radar { border-color: rgba(111,224,196,.14); }
+  .showcase-radar span { border-color: rgba(236,192,106,.14); }
+  .menu-form-panel { background: linear-gradient(170deg, rgba(7,21,28,.88), rgba(3,12,18,.92)); }
+  .menu-close { background: rgba(255,255,255,.05); border: 1px solid rgba(190,225,225,.14); color: #d0e0de; box-shadow: none; }
+  .menu-close:hover { color: #ffd78c; border-color: rgba(236,192,106,.46); background: rgba(236,192,106,.08); }
+  .form-kicker { color: #e8b76a; }
+  .k-line { background: linear-gradient(90deg, #e8b76a, transparent); }
+  .form-head h1 { color: #f7faf5; }
+  .form-head p { color: #9eb7b8; }
+  .auth-tabs { background: rgba(255,255,255,.05); border: 1px solid rgba(190,225,225,.10); box-shadow: inset 0 2px 5px rgba(0,0,0,.28); }
+  .tab-glider { background: linear-gradient(140deg, #2bb39a, #1d7d86); box-shadow: 0 8px 18px rgba(0,0,0,.32), 0 1px 0 rgba(255,255,255,.16) inset; }
+  .auth-tabs button { color: #9eb6b8; }
+  .auth-tabs button.active { color: #ffffff; }
+  .live-field > span { color: #b9cfd0; }
+  .field-ico { color: #7f9ea0; }
+  .field-shell:focus-within .field-ico { color: #f0c878; }
+  .live-field input { background: rgba(2,11,17,.74); border: 1.5px solid rgba(190,225,225,.14); color: #f2f7f3; box-shadow: inset 0 1px 2px rgba(0,0,0,.28); }
+  .live-field input::placeholder { color: #6f8a8d; }
+  .live-field input:focus { border-color: #e8b76a; box-shadow: 0 0 0 4px rgba(236,192,106,.12), 0 10px 22px rgba(0,0,0,.28); background: rgba(4,15,22,.92); }
+  .live-primary { background: linear-gradient(135deg, #f0c878, #cf9441 62%, #a06d2c); color: #151006; border-color: rgba(255,240,200,.38); box-shadow: 0 14px 28px rgba(200,140,60,.24), 0 1px 0 rgba(255,255,255,.3) inset; }
+  .live-primary:hover { box-shadow: 0 19px 34px rgba(200,140,60,.32), 0 1px 0 rgba(255,255,255,.3) inset; filter: brightness(1.04); }
+  .live-primary::after { background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.34) 50%, transparent 70%); }
+  .form-foot { border-top-color: rgba(190,225,225,.10); color: #819b9e; }
+  .foot-badge { color: #7fe0c4; }
+  .form-error { color: #ffd7d0; background: rgba(116,38,32,.44); border-color: rgba(255,140,120,.34); box-shadow: none; }
+  :global(.menu-backdrop) { color: #eef5f2; }
+  @media (max-width: 760px) {
+    .menu-shell { border-radius: 28px; background: linear-gradient(170deg, rgba(8,25,31,.97), rgba(3,12,18,.98)); }
+    .menu-showcase { background: linear-gradient(170deg, rgba(11,40,39,.9), rgba(5,19,26,.9)); }
   }
 </style>

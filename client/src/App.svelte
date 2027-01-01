@@ -278,6 +278,9 @@
         map?.fitWorld(false);
         ready = true;
         progress = 45; progressKey = 'loadingDetail';
+        // Sharpen the first-paint base texture only after the interactive map is on screen,
+        // so the first load stays under budget while the relief tiles stream in lazily.
+        setTimeout(() => map?.enableTiles(), 90);
         // Load the Persian font after the map is usable, then redraw labels once.
         setTimeout(() => {
           try {

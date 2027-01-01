@@ -55,7 +55,8 @@ export interface PointsFile {
   cities: CityPoint[]; ports: PortPoint[]; airports: AirportPoint[]; curated: CuratedPoint[];
 }
 
-export interface LineFeature { l: number[][]; }
+export interface LineFeature { l: number[][]; r?: number; k?: number; }
+export interface LakeFeature { n: string; fa: string; r: number; l: number[][][]; }
 
 export interface WorldData {
   meta: WorldMeta;
@@ -68,6 +69,7 @@ export interface WorldData {
   roads: LineFeature[];
   rails: LineFeature[];
   rivers: LineFeature[];
+  lakes: LakeFeature[];
   provinceBBox: Float32Array;
   countryBBox: Float32Array;
   loaded: { base: boolean; detail: boolean; roads: boolean };

@@ -82,73 +82,11 @@ export function dayNightStats(self: any) {
   return { sunLon, sunLat, utcH };
 }
 
-export function drawDayNight(self: any, ctx: CanvasRenderingContext2D) {
-  const now = new Date();
-  const utcH = now.getUTCHours() + now.getUTCMinutes() / 60;
-  const sunLon = ((12 - utcH) * 15 + 540) % 360 - 180;
-  const start = Date.UTC(now.getUTCFullYear(), 0, 0);
-  const day = Math.floor((Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - start) / 86400000);
-  const dec = (-23.44 * Math.cos((2 * Math.PI * (day + 10)) / 365.25)) * Math.PI / 180;
-  const tanDec = Math.tan(dec);
-  const tl = self.screenToLonLat(0, 0), br = self.screenToLonLat(self.width, self.height);
-  const steps = 26;
-  const pts: [number, number][] = [];
-  for (let i = 0; i <= steps; i++) {
-    const lon = tl.lon + ((br.lon - tl.lon) * i) / steps;
-    const dlon = ((lon - sunLon) * Math.PI) / 180;
-    let lat: number;
-    if (Math.abs(tanDec) < 0.035) {
-      lat = Math.cos(dlon) * Math.sign(dec || 1) < 0 ? 90 : -90;
-    } else {
-      const t = -Math.cos(dlon) / tanDec;
-      lat = Math.atan(t) * 180 / Math.PI;
-    }
-    const [x, y] = self.toScreen(lon, lat);
-    pts.push([x, y]);
-  }
-  ctx.save();
-  ctx.beginPath();
-  if (dec >= 0) {
-    ctx.moveTo(pts[0][0], pts[0][1]);
-    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
-    ctx.lineTo(self.width, self.height); ctx.lineTo(0, self.height);
-  } else {
-    ctx.moveTo(pts[0][0], pts[0][1]);
-    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
-    ctx.lineTo(self.width, 0); ctx.lineTo(0, 0);
-  }
-  ctx.closePath();
-  // Very soft night-side veil (no terminator line, no hard beam across the map).
-  const nightGrad = ctx.createLinearGradient(0, 0, 0, self.height);
-  nightGrad.addColorStop(0, 'rgba(3,10,26,0.10)');
-  nightGrad.addColorStop(0.55, 'rgba(3,10,26,0.16)');
-  nightGrad.addColorStop(1, 'rgba(2,8,20,0.12)');
-  ctx.fillStyle = nightGrad;
-  ctx.fill();
-  // Living sun glow on the day side; moves with real UTC time.
-  const sunLat = (dec * 180) / Math.PI;
-  const [sx, sy] = self.toScreen(sunLon, sunLat);
-  if (sx > -self.width && sx < self.width * 2 && sy > -self.height && sy < self.height * 2) {
-    const pulse = self.reducedMotion ? 0 : Math.sin(performance.now() / 4200) * 0.025;
-    const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, Math.max(self.width, self.height) * 0.65);
-    g.addColorStop(0, `rgba(255, 220, 150, ${(0.13 + pulse).toFixed(3)})`);
-    g.addColorStop(0.45, 'rgba(255, 190, 110, 0.055)');
-    g.addColorStop(1, 'rgba(255, 190, 110, 0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, self.width, self.height);
-  }
-  // Subtle twinkling night-side stars (only a handful, cheap, no dots on land).
-  if (!self.reducedMotion) {
-    const nowMs = performance.now();
-    for (let i = 0; i < 22; i++) {
-      const px = ((i * 137.5 + nowMs * 0.004 * (1 + (i % 3))) % (self.width + 40)) - 20;
-      const py = ((i * 71.3) % (self.height * 0.55));
-      // only draw in polar night-ish band; keep very faint
-      ctx.fillStyle = `rgba(200, 225, 255, ${(0.10 + 0.12 * Math.sin(nowMs / 900 + i)).toFixed(3)})`;
-      ctx.fillRect(px, py, 1.4, 1.4);
-    }
-  }
-  ctx.restore();
+export function drawDayNight(_self: any, _ctx: CanvasRenderingContext2D) {
+  // The old moving day/night terminator veil painted a large diagonal shadow across the
+  // natural relief and read as an artificial light band. The map now keeps one consistent,
+  // natural hillshade light direction; day/night sun position remains available through
+  // dayNightStats() for HUD/time features without tinting the continuous terrain.
 }
 
 export function drawWeatherOverlay(self: any, ctx: CanvasRenderingContext2D, v: PlayerView) {
@@ -157,24 +95,22 @@ export function drawWeatherOverlay(self: any, ctx: CanvasRenderingContext2D, v: 
   const tSec = performance.now() / 1000;
   const ppd = self.ppd;
   ctx.save();
-  // Subtle animated ocean light/caustics: wide soft sun-glint bands drift with time.
-  // Screen-blended and very low alpha so they read as living water/light, not a line.
+  // Subtle animated ocean light/caustics: soft radial sun glints drift with time.
+  // No hard diagonal beam or parallelogram band: light stays a gentle living sheen.
   const shimmer = self.reducedMotion ? 1 : 0.72 + 0.28 * Math.sin(tSec * 0.8);
   ctx.save();
   ctx.globalCompositeOperation = 'screen';
-  for (let b = 0; b < (self.qualityLevel === 0 ? 2 : 3); b++) {
-    const phase = (tSec * (7 + b * 2.2) + b * 170) % (self.width + 360);
-    const x = phase - 180;
-    const y = self.height * (0.22 + b * 0.27);
-    const g = ctx.createLinearGradient(x - 180, y - 90, x + 180, y + 90);
-    g.addColorStop(0, 'rgba(130,225,255,0)');
-    g.addColorStop(0.5, `rgba(130,225,255,${(0.055 * shimmer).toFixed(3)})`);
+  for (let b = 0; b < (self.qualityLevel === 0 ? 1 : 2); b++) {
+    const phase = (tSec * (5 + b * 2.2) + b * 230) % (self.width + 520);
+    const x = phase - 260;
+    const y = self.height * (0.34 + b * 0.28);
+    const rad = Math.max(220, self.width * 0.28);
+    const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+    g.addColorStop(0, `rgba(130,225,255,${(0.032 * shimmer).toFixed(3)})`);
+    g.addColorStop(0.55, `rgba(130,225,255,${(0.014 * shimmer).toFixed(3)})`);
     g.addColorStop(1, 'rgba(130,225,255,0)');
     ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.moveTo(x - 190, y + 60); ctx.lineTo(x + 40, y - 110); ctx.lineTo(x + 210, y - 80); ctx.lineTo(x - 20, y + 100);
-    ctx.closePath();
-    ctx.fill();
+    ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
   }
   ctx.restore();
   // Drifting soft cloud shadows at every zoom (living weather, cheaper on weak phones).
@@ -187,8 +123,8 @@ export function drawWeatherOverlay(self: any, ctx: CanvasRenderingContext2D, v: 
     const rx = 150 + (i % 3) * 60;
     const ry = 52 + (i % 2) * 30;
     const g = ctx.createRadialGradient(cx, cy, 8, cx, cy, rx);
-    g.addColorStop(0, 'rgba(205, 228, 250, 0.075)');
-    g.addColorStop(0.6, 'rgba(180, 214, 244, 0.030)');
+    g.addColorStop(0, 'rgba(205, 228, 250, 0.045)');
+    g.addColorStop(0.6, 'rgba(180, 214, 244, 0.018)');
     g.addColorStop(1, 'rgba(180, 214, 244, 0)');
     ctx.save();
     ctx.translate(cx, cy);
@@ -309,14 +245,6 @@ export function drawWeatherOverlay(self: any, ctx: CanvasRenderingContext2D, v: 
       }
       ctx.stroke();
     }
-    // Broad moving sun/moon sheen across open water.
-    const sheenX = ((tSec * 9) % (self.width + 260)) - 130;
-    const g = ctx.createLinearGradient(sheenX - 150, 0, sheenX + 150, self.height * 0.35);
-    g.addColorStop(0, 'rgba(150,220,255,0)');
-    g.addColorStop(0.5, 'rgba(150,220,255,0.045)');
-    g.addColorStop(1, 'rgba(150,220,255,0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, self.width, self.height);
     ctx.restore();
   }
   ctx.restore();

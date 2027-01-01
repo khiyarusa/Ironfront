@@ -9,6 +9,7 @@ import * as LiveMap from './map/live';
 import * as EnvMap from './map/environment';
 import * as PlanMap from './map/plans';
 import * as TerrainMap from './map/terrain';
+import { RasterTiles } from './map/tiles';
 export { defaultLayers };
 export type { Layers, MapCallbacks };
 
@@ -126,15 +127,13 @@ export class MapRenderer {
   private colorLow: string[] = [];
   private colorLine: string[] = [];
   private colorHi: string[] = [];
-  private landPattern: CanvasPattern | null = null;
-  terrainCanvas: HTMLCanvasElement | null = null;
-  oceanCanvas: HTMLCanvasElement | null = null;
-  terrainKey = '';
+  tiles: RasterTiles;
   private lastProvSig = '';
   private lastCountrySig = '';
   private pulses = new Map<number, number>();
   lastLabelStats = { total: 0, owned: 0, unclaimed: 0, ppd: 0 };
   lastLabelBoxes: Array<{ x0: number; y0: number; x1: number; y1: number }> = [];
+  markerStats = { unitBadges: 0, battleMarkers: 0, redX: 0, circles: 0 };
   private pointers = new Map<number, { x: number; y: number }>();
   private dragMoved = 0;
   private lastTap = { t: 0, x: 0, y: 0 };
@@ -165,41 +164,20 @@ export class MapRenderer {
     this.baseCanvas = document.createElement('canvas');
     this.baseCtx = this.baseCanvas.getContext('2d', { alpha: false })!;
     this.callbacks = callbacks;
-    this.landPattern = this.makeLandPattern();
     this.eventTarget = canvas.parentElement || canvas;
     this.rootEl = canvas.closest('.map-root') as HTMLElement | null;
     try { this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { this.reducedMotion = false; }
     this.detectCapability();
+    this.tiles = new RasterTiles(() => this.dirtyStatic(), { lowPower: this.lowPower });
+    this.tiles.loadBase();
     this.resize();
     this.attachEvents();
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(canvas.parentElement || canvas);
   }
 
-  private makeLandPattern(): CanvasPattern | null {
-    try {
-      const c = document.createElement('canvas');
-      c.width = 72; c.height = 72;
-      const p = c.getContext('2d');
-      if (!p) return null;
-      let seed = 20261231;
-      const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
-      // Subtle grain + soft relief strokes give every country a printed-map texture
-      // instead of a flat fill. The tile is tiny and generated once at startup.
-      for (let i = 0; i < 230; i++) {
-        const x = rnd() * 72, y = rnd() * 72, r = 0.35 + rnd() * 0.95;
-        const light = rnd() > 0.46;
-        p.fillStyle = light ? `rgba(255,255,255,${(0.07 + rnd() * 0.09).toFixed(3)})` : `rgba(4,18,34,${(0.06 + rnd() * 0.09).toFixed(3)})`;
-        p.beginPath(); p.arc(x, y, r, 0, Math.PI * 2); p.fill();
-      }
-      p.lineWidth = 0.6;
-      for (let i = 0; i < 26; i++) {
-        const x = rnd() * 72, y = rnd() * 72, len = 5 + rnd() * 12;
-        p.strokeStyle = rnd() > 0.5 ? 'rgba(255,255,255,0.055)' : 'rgba(5,20,36,0.065)';
-        p.beginPath(); p.moveTo(x, y); p.lineTo(x + len * 0.55, y - len); p.stroke();
-      }
-      return this.staticCtx.createPattern(c, 'repeat');
-    } catch { return null; }
+  enableTiles() {
+    this.tiles?.enable();
   }
 
   detectCapability() {
@@ -242,6 +220,7 @@ export class MapRenderer {
       worldCenterLat: +this.centerLat.toFixed(2),
       worldFrameSpan: WORLD_LAT_SPAN,
       labels: { ...this.lastLabelStats },
+      markers: { ...this.markerStats },
       frameEmaMs: +this.frameEma.toFixed(2),
       renderFrames: this.renderFrames,
       staticMs: +this.staticMsEma.toFixed(2),
@@ -298,9 +277,10 @@ export class MapRenderer {
     this.colorLow = new Array(n);
     this.colorLine = new Array(n);
     this.colorHi = new Array(n);
-    // Rich, varied political palette: each country gets its own stable hue from a golden-angle
-    // spread + saturation/lightness jitter, so the 258 countries never collapse to a small
-    // repeated swatch set and no fill is flat.
+    // Harmonious atlas palette: earthy terracotta, ochre, olive, teal, slate-blue, plum
+    // and sand, with golden-angle + stable hash variation so all 258 countries stay
+    // distinguishable without turning the natural map into neon pastel paper.
+    const BASE_HUES = [8, 18, 30, 42, 54, 66, 80, 96, 112, 128, 146, 164, 180, 194, 208, 222, 236, 250, 266, 282, 298, 316, 334, 350];
     const CB = ['#0072B2', '#E69F00', '#009E73', '#CC79A7', '#56B4E9', '#D55E00', '#F0E442', '#8C8C8C'];
     for (let i = 0; i < n; i++) {
       const metaC = w.meta.countries[i] as any;
@@ -308,25 +288,22 @@ export class MapRenderer {
       if (this.colorBlindMode) {
         c = CB[i % CB.length];
       } else if (metaC.id === 'ATA' || metaC.iso2 === 'AQ') {
-        // Antarctica stays a muted icy slate if a player pans far south; the default
-        // world frame keeps it out of view, so no pale band sits under the map.
-        c = '#7fa3b5';
+        c = '#8ea7b4';
       } else {
         const key = `${metaC.id || ''}|${metaC.iso2 || ''}|${metaC.name || i}`;
         let h = 2166136261 >>> 0;
         for (let k = 0; k < key.length; k++) { h ^= key.charCodeAt(k); h = Math.imul(h, 16777619) >>> 0; }
-        // Golden-angle spread keeps neighbours distinct; hash adds stable per-country variation.
-        const hue = (i * 137.508 + (h % 29) - 14 + 360) % 360;
-        const sat = 50 + ((h >>> 7) % 21);
-        const lig = 45 + ((h >>> 15) % 17);
+        const hue = (BASE_HUES[(i * 7 + (h % 5)) % BASE_HUES.length] + ((h % 11) - 5) + 360) % 360;
+        const sat = 26 + ((h >>> 7) % 18);
+        const lig = 36 + ((h >>> 15) % 13);
         c = hslToHex(hue, sat, lig);
       }
       this.colorHex[i] = c;
       this.colorFill[i] = hexToRgba(c, 0.95);
-      // Translucent political wash drawn over the biome/relief texture: ownership colors
-      // stay distinct while the terrain underneath remains visible.
-      this.colorTint[i] = hexToRgba(c, 0.58);
-      this.colorLow[i] = hexToRgba(c, 0.32);
+      // Very translucent wash: the real terrain/relief texture stays the star while
+      // ownership remains readable through colour + borders + labels.
+      this.colorTint[i] = hexToRgba(c, 0.16);
+      this.colorLow[i] = hexToRgba(c, 0.14);
       this.colorLine[i] = shadeHex(c, 0.54);
       this.colorHi[i] = hexToRgba(shadeHex(c, 1.26), 0.74);
     }
@@ -427,6 +404,11 @@ export class MapRenderer {
     const h = Math.max(1, parent ? parent.clientHeight : window.innerHeight);
     const first = this.width === 800 && this.height === 600;
     this.detectCapability();
+    if (this.tiles) {
+      this.tiles.maxLevel = this.lowPower ? 3 : 4;
+      this.tiles.maxCached = this.lowPower ? 28 : 72;
+      this.tiles.maxConcurrent = this.lowPower ? 3 : 5;
+    }
     // Weak phones render at a 0.75x backing store (CSS stays full-size, canvas cost drops
     // ~44% and frame pacing holds 50+ fps); stronger screens get a crisp 1.35x cap.
     const dprCap = this.qualityTier === 'low' ? 0.75 : 1.35;
@@ -953,10 +935,9 @@ export class MapRenderer {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.drawOcean(ctx);
     if (!this.world || !this.world.loaded.base) return;
-    if (this.layers.seas) this.drawSeas(ctx);
     this.drawLand(ctx);
+    this.drawHydro(ctx);
     if (this.layers.roads) this.drawGraphRoads(ctx);
-    if (this.layers.seas) this.drawStraits(ctx);
     if (this.layers.points) this.drawPoints(ctx);
     if (this.showLabels) this.drawLabels(ctx);
   }
@@ -1088,13 +1069,10 @@ export class MapRenderer {
 
 
   private drawOcean(ctx: CanvasRenderingContext2D) { StaticMap.drawOcean(this, ctx); }
-  private drawOceanDepth(ctx: CanvasRenderingContext2D) { TerrainMap.drawOceanDepth(this, ctx); }
-  private drawTerrainDepth(ctx: CanvasRenderingContext2D, landPath: Path2D | null) { TerrainMap.drawTerrainDepth(this, ctx, landPath); }
-  private drawLandLighting(ctx: CanvasRenderingContext2D, landPath: Path2D | null) { TerrainMap.drawLandLighting(this, ctx, landPath); }
-  private drawSeas(ctx: CanvasRenderingContext2D) { StaticMap.drawSeas(this, ctx); }
+  private drawRasterBase(ctx: CanvasRenderingContext2D) { TerrainMap.drawRasterBase(this, ctx); }
   private drawLand(ctx: CanvasRenderingContext2D) { StaticMap.drawLand(this, ctx); }
+  private drawHydro(ctx: CanvasRenderingContext2D) { StaticMap.drawHydro(this, ctx); }
   private drawGraphRoads(ctx: CanvasRenderingContext2D) { StaticMap.drawGraphRoads(this, ctx); }
-  private drawStraits(ctx: CanvasRenderingContext2D) { StaticMap.drawStraits(this, ctx); }
   private drawPoints(ctx: CanvasRenderingContext2D) { StaticMap.drawPoints(this, ctx); }
   private drawLabels(ctx: CanvasRenderingContext2D) { StaticMap.drawLabels(this, ctx); }
   private renderLive(ctx: CanvasRenderingContext2D, now: number, v: PlayerView) { LiveMap.renderLive(this, ctx, now, v); }
@@ -1119,6 +1097,7 @@ export class MapRenderer {
   private renderPending(ctx: CanvasRenderingContext2D, now: number) { PlanMap.renderPending(this, ctx, now); }
   dispose() {
     this.stop();
+    this.tiles?.dispose();
     if (this.settleTimer) clearTimeout(this.settleTimer);
     if (this.ro) this.ro.disconnect();
     for (const [name, fn] of this.boundHandlers) this.eventTarget.removeEventListener(name, fn);

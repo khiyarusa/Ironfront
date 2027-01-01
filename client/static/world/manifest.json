@@ -56,18 +56,26 @@
     },
     {
       "file": "rivers.json",
-      "bytes": 102000,
-      "gzip": 34712,
-      "sha256": "7c45cd436def9bbc4593cc08402fd37a8eadf55ca4479d2672e1c152481ee1e3"
+      "bytes": 583740,
+      "gzip": 197026,
+      "sha256": "8f72e5d06f9181b6672939627d53a9e7430b1d57ff5f9942a77203bc8ddc2d7a"
     },
     {
       "file": "points.json",
       "bytes": 896282,
       "gzip": 239375,
       "sha256": "f0225dbd564f844840300d11d6b61e8006d90b676fc3265fbbe564ba26231bdf"
+    },
+    {
+      "file": "lakes.json",
+      "bytes": 494707,
+      "gzip": 144039,
+      "sha256": "8f6a4ab8203108d99c1aef19d2453b59357a371ba17010b55df937f2b118000e"
     }
   ],
-  "generated": "2026-12-30",
+  "generated": "2027-01-01",
   "source": "Natural Earth 10m commit ca96624a56bd078437bca8184e78163e5039ad19",
-  "version": "1.0.0"
+  "version": "1.0.0",
+  "hydro_source": "Natural Earth 10m rivers/lakes + NOAA ETOPO5 validation (public domain)",
+  "relief_source": "Natural Earth I with Shaded Relief, Water, and Drainages 1:10m (public domain)"
 }

@@ -27,24 +27,41 @@ const liveSrc = fs.readFileSync(path.join(ROOT, 'client/src/lib/map/live.ts'), '
 const planSrc = fs.readFileSync(path.join(ROOT, 'client/src/lib/map/plans.ts'), 'utf8');
 const mapSrc = fs.readFileSync(path.join(ROOT, 'client/src/lib/map.ts'), 'utf8');
 const terrainSrc = fs.readFileSync(path.join(ROOT, 'client/src/lib/map/terrain.ts'), 'utf8');
+const tilesSrc = fs.readFileSync(path.join(ROOT, 'client/src/lib/map/tiles.ts'), 'utf8');
 const envSrc = fs.readFileSync(path.join(ROOT, 'client/src/lib/map/environment.ts'), 'utf8');
 const rivers = JSON.parse(fs.readFileSync(path.join(ROOT, 'client/static/world/rivers.json'), 'utf8'));
+const lakes = JSON.parse(fs.readFileSync(path.join(ROOT, 'client/static/world/lakes.json'), 'utf8'));
+const tileManifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'client/static/world/tiles/manifest.json'), 'utf8'));
 ok('map renderer culls provinces/countries to viewport', staticSrc.includes('inViewBBox') && mapSrc.includes('traceRings') && mapSrc.includes('updateViewBounds'));
 ok('map uses zoom-dependent geometry LOD (lod0/lod1/lod2)', staticSrc.includes('useLod2') && staticSrc.includes('lod1') && mapSrc.includes('lod2[pid]'));
-ok('province borders are faint and zoom-dependent', staticSrc.includes('ppd >= 6.6') && staticSrc.includes('provAlpha') && staticSrc.includes('smallFaint'));
-ok('no permanent range circles on map (selected air/missile range removed)', liveSrc.includes('drawAirDefenseRanges') && liveSrc.includes('return;') && !/arc\(x, y, radius/.test(liveSrc));
+ok('province borders are faint and zoom-dependent', staticSrc.includes('ppd >= 7.4') && staticSrc.includes('provAlpha') && staticSrc.includes('smallFaint'));
+ok('no permanent range circles on map (selected air/missile range removed)', liveSrc.includes('drawAirDefenseRanges') && liveSrc.includes('return;') && !/\.arc\(/.test(liveSrc) && !/\.arc\(/.test(staticSrc) && !/\.arc\(/.test(planSrc));
 ok('battle-plan overlays use angular markers, no circles', !planSrc.includes('.arc(') && !planSrc.includes('ctx.arc('));
 ok('world map has no permanent grid/triangle network lines', !staticSrc.includes('triangleGrid') && !mapSrc.includes('drawGrid') && !staticSrc.includes('drawGraphTriangle'));
 ok('labels use collision boxes + viewport bounds', staticSrc.includes('const fits') && staticSrc.includes('boxes.push') && staticSrc.includes('lastLabelBoxes'));
 ok('map caches static/env and transforms during motion', mapSrc.includes('baseCanvas') && mapSrc.includes('applyInterimTransform') && mapSrc.includes('updateEnvironment'));
 ok('low-power adaptive quality + reduced DPR present', mapSrc.includes("qualityTier") && mapSrc.includes('dprCap') && mapSrc.includes('adaptQuality'));
-ok('terrain/biome texture with real relief hillshade and snow caps', terrainSrc.includes('TERRAIN_RGB') && terrainSrc.includes('hillshade') && terrainSrc.includes('slope') && terrainSrc.includes('snowLine') && terrainSrc.includes('fbm') && mapSrc.includes('terrainCanvas'));
-ok('ocean has real bathymetry texture (not a flat fill)', terrainSrc.includes('oceanCanvas') && terrainSrc.includes('mid-ocean ridges') && terrainSrc.includes('depth') && staticSrc.includes('drawOceanDepth'));
-ok('country colors are rich + terrain wash/texture instead of flat fills', mapSrc.includes('hslToHex') && mapSrc.includes('golden-angle') && mapSrc.includes('colorTint') && mapSrc.includes('landPattern') && terrainSrc.includes('drawTerrainDepth') && terrainSrc.includes('drawLandLighting') && terrainSrc.includes('soft-light'));
+ok('realistic continuous raster basemap (Natural Earth relief) with lazy zoom tiles',
+  terrainSrc.includes('RasterTiles') && terrainSrc.includes('drawRasterBase') && terrainSrc.includes('tiles.ensure') && terrainSrc.includes('tiles.levelFor') &&
+  mapSrc.includes('new RasterTiles') && mapSrc.includes('enableTiles') && tilesSrc.includes('class RasterTiles') && tilesSrc.includes('maxCached') &&
+  tileManifest.base.bytes < 80 * 1024 && tileManifest.levels.length === 4 && tileManifest.levels.every((l) => l.tiles === l.cols * l.rows) &&
+  fs.existsSync(path.join(ROOT, 'client/static/world/tiles/base.webp')),
+  JSON.stringify({ baseBytes: tileManifest.base.bytes, levels: tileManifest.levels.map((l) => l.z) }));
+ok('no procedural fake terrain / flat pastel country paper left',
+  !terrainSrc.includes('TERRAIN_RGB') && !terrainSrc.includes('fbm') && !terrainSrc.includes('hillshade') &&
+  !mapSrc.includes('terrainCanvas') && !mapSrc.includes('landPattern') && !staticSrc.includes('drawOceanDepth'));
+ok('country ownership wash stays translucent over the real terrain', mapSrc.includes('hslToHex') && mapSrc.includes('golden-angle') && mapSrc.includes('colorTint') && staticSrc.includes('0.26') && staticSrc.includes('0.075'));
 ok('world view frames the land belt (no Antarctica polar band)', mapSrc.includes('WORLD_MIN_LAT = -57') && mapSrc.includes('WORLD_MAX_LAT = 83') && mapSrc.includes('WORLD_LAT_SPAN') && mapSrc.includes('minPpd = cover'));
-ok('country borders strong, province borders fainter and zoom-dependent', staticSrc.includes('rgba(5,18,34,0.92)') && staticSrc.includes('const provAlpha = 0.095 * provFade') && staticSrc.includes('ppd >= 6.6'));
-ok('capital/city/port/airport markers are designed icons, not bare dots', staticSrc.includes('drawCityMarker') && staticSrc.includes('drawPortIcon') && staticSrc.includes('drawAirportIcon') && staticSrc.includes('Four-point command star') && staticSrc.includes('facets'));
-ok('major real rivers data present and drawn at high zoom', rivers.length >= 100 && rivers.every((r) => Array.isArray(r.l) && r.l[0].length >= 4) && staticSrc.includes("drawLines(w.rivers"));
+ok('country borders have warm rim + crisp dark core and gold player edge', staticSrc.includes('rgba(246,238,214,0.12)') && staticSrc.includes('rgba(5,14,22,0.78)') && staticSrc.includes('rgba(255,222,154,0.94)') && staticSrc.includes('const provAlpha = 0.062 * provFade'));
+ok('city/port/airport markers removed; cartographic text labels only', !staticSrc.includes('drawCityMarker') && !staticSrc.includes('drawPortIcon') && !staticSrc.includes('drawAirportIcon') && staticSrc.includes('clean cartographic text') && staticSrc.includes("strokeStyle = 'rgba(2,9,16,0.88)'"));
+ok('real lakes and rivers drawn from Natural Earth hydro data',
+  rivers.length >= 100 && rivers.every((r) => Array.isArray(r.l) && r.l[0].length >= 4 && typeof r.r === 'number' && typeof r.k === 'number') &&
+  lakes.length >= 100 && lakes.every((l) => Array.isArray(l.l) && l.l.length >= 1 && Array.isArray(l.l[0][0]) && l.l[0][0].length >= 6) &&
+  staticSrc.includes('export function drawHydro') && staticSrc.includes('w.lakes') && staticSrc.includes('w.rivers') && mapSrc.includes('this.drawHydro(ctx)'),
+  JSON.stringify({ rivers: rivers.length, lakes: lakes.length }));
+ok('unit counters are angular diamonds at close zoom; no red X or extra circle markers',
+  liveSrc.includes('unitBadges: 0, battleMarkers: 0, redX: 0, circles: 0') && liveSrc.includes('no circles and no red X') &&
+  !liveSrc.includes('drawUnrestMarker') && !liveSrc.includes('coalitionMarkers') && liveSrc.includes('ppd >= 10'));
 ok('selection pulse / hover glow animate in live layer', liveSrc.includes('Selected province: animated golden border pulse') && liveSrc.includes('soft moving glow') && liveSrc.includes('self.traceProvince'));
 ok('ocean shimmer / moving light animated over living map', envSrc.includes('ocean light/caustics') && envSrc.includes('globalCompositeOperation') && envSrc.includes('shimmer'));
 
@@ -98,7 +115,8 @@ try {
       if (lang === 'en') await page.click('[data-testid=lang-toggle]');
       await page.evaluate(() => { const m = window.__ironfrontMap; m.setAutoReduced(false); m.fitWorld(false); });
       await page.waitForFunction(() => { const m = window.__ironfrontMap; return m && m.hasRendered && !m.staticDirty && !m.interacting && m.view?.your_country !== null; }, null, { polling: 250, timeout: 15000 });
-      await page.waitForTimeout(300);
+      await page.waitForFunction(() => { const m = window.__ironfrontMap; const s = m?.getRenderStats(); return s && s.rasterBase === true && s.tileStats?.enabled === true && s.rasterTiles >= 1 && !m.staticDirty; }, null, { polling: 250, timeout: 15000 }).catch(() => {});
+      await page.waitForTimeout(400);
       const prefix = `${device.name}/${lang}`;
 
       // 1) Full-screen cover fit over the land belt: no Antarctica pale band, no wasted ocean.
@@ -131,14 +149,12 @@ try {
         JSON.stringify({ minLat: fit.stats.worldMinLat, maxLat: fit.stats.worldMaxLat, antarctica: fit.stats.antarcticaVisible, paleIce: fit.paleIce, landCoverage: +fit.landCoverage.toFixed(1) }));
       ok(`${prefix}: countries use a rich varied palette`, fit.uniqueColors >= 150, `unique=${fit.uniqueColors}`);
       const tex = await page.evaluate(() => window.__ironfrontMap.getRenderStats());
-      ok(`${prefix}: biome/relief and ocean textures generated and active`,
-        tex.terrainTexture === true && tex.oceanTexture === true && tex.biome && tex.biome.startsWith('d|') && Array.isArray(tex.terrainSize) && tex.terrainSize[0] >= 448,
-        JSON.stringify({ biome: tex.biome, size: tex.terrainSize, ocean: tex.oceanTexture }));
-      // Terrain/relief texture must not be a single flat color: sample the generated biome canvas.
+      ok(`${prefix}: Natural Earth raster base + lazy tiles active (no procedural noise)`,
+        tex.rasterBase === true && tex.tileStats?.enabled === true && tex.rasterTargetLevel >= 1 && tex.rasterMaxLevel >= 3 && tex.rasterTiles >= 1,
+        JSON.stringify({ base: tex.rasterBase, target: tex.rasterTargetLevel, max: tex.rasterMaxLevel, tiles: tex.rasterTiles, pending: tex.rasterPending }));
+      // The rendered map must not be a single flat color: sample the live canvas pixels.
       const texVar = await page.evaluate(() => {
-        const m = window.__ironfrontMap;
-        const c = m.terrainCanvas;
-        if (!c) return 0;
+        const c = window.__ironfrontMap.canvas;
         const data = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
         const buckets = new Set();
         for (let i = 0; i < data.length; i += 4 * 97) {
@@ -146,8 +162,10 @@ try {
         }
         return buckets.size;
       });
-      ok(`${prefix}: terrain texture has rich biome/relief variation`, texVar >= 40, `colorBuckets=${texVar}`);
-      ok(`${prefix}: world view has no labels, clean map`, fit.stats.labels.total === 0, JSON.stringify(fit.stats.labels));
+      ok(`${prefix}: rendered map has rich natural relief/color variation`, texVar >= 40, `colorBuckets=${texVar}`);
+      ok(`${prefix}: world view has no labels and no extra markers, clean map`,
+        fit.stats.labels.total === 0 && fit.stats.markers.redX === 0 && fit.stats.markers.circles === 0 && fit.stats.markers.unitBadges === 0,
+        JSON.stringify({ labels: fit.stats.labels, markers: fit.stats.markers }));
 
       // 2) Zoom/pan bounds and seamless longitude wrap.
       const bounds = await page.evaluate(async () => {
@@ -211,6 +229,9 @@ try {
       ok(`${prefix}: zoomed labels show owned + unclaimed with zero overlaps`,
         detail.labels.owned >= 1 && detail.labels.unclaimed >= 1 && detail.overlaps === 0 && detail.outside === 0,
         JSON.stringify(detail));
+      ok(`${prefix}: no red X or circle markers at country zoom`,
+        detail.stats.markers.redX === 0 && detail.stats.markers.circles === 0 && detail.stats.markers.battleMarkers === 0,
+        JSON.stringify(detail.stats.markers));
 
       // 5) Panels and notification ticker stay fully inside viewport; sheets do not clip.
       const panelChecks = [];
