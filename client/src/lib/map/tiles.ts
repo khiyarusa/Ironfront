@@ -119,17 +119,21 @@ export class RasterTiles {
       const img = new Image();
       img.decoding = 'async';
       img.onload = () => {
-        this.active--;
-        this.pending.delete(job.key);
-        if (this.disposed) return;
-        this.images.set(job.key, img);
-        this.lru.push(job.key);
-        while (this.lru.length > this.maxCached) {
-          const evict = this.lru.shift()!;
-          if (!this.queue.some((q) => q.key === evict)) this.images.delete(evict);
-        }
-        this.onUpdate();
-        this.pump();
+        const finish = () => {
+          this.active--;
+          this.pending.delete(job.key);
+          if (this.disposed) return;
+          this.images.set(job.key, img);
+          this.lru.push(job.key);
+          while (this.lru.length > this.maxCached) {
+            const evict = this.lru.shift()!;
+            if (!this.queue.some((q) => q.key === evict)) this.images.delete(evict);
+          }
+          this.onUpdate();
+          this.pump();
+        };
+        if (typeof img.decode === 'function') img.decode().then(finish, finish);
+        else finish();
       };
       img.onerror = () => {
         this.active--;

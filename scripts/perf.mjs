@@ -95,7 +95,9 @@ async function settle(setup) {
   await page.evaluate(setup);
   await page.waitForFunction(() => {
     const m = window.__ironfrontMap;
-    return m && m.hasRendered && !m.staticDirty && !m.interacting && !m.anim && m.view;
+    if (!m || !m.hasRendered || m.staticDirty || m.interacting || m.anim || !m.view) return false;
+    const s = m.getRenderStats();
+    return s.rasterBase === true && s.rasterTiles >= 1 && s.rasterPending === 0 && s.rasterQueued === 0;
   }, null, { timeout: 15000 });
   await page.waitForTimeout(750);
 }

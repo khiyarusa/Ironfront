@@ -477,6 +477,8 @@
   :global(.menu-backdrop) { color: #eef5f2; }
   @media (max-width: 760px) {
     .menu-shell { border-radius: 28px; background: linear-gradient(170deg, rgba(8,25,31,.97), rgba(3,12,18,.98)); }
-    .menu-showcase { background: linear-gradient(170deg, rgba(11,40,39,.9), rgba(5,19,26,.9)); }
+    .menu-showcase { background: linear-gradient(170deg, rgba(11,40,39,.9), rgba(5,19,26,.9)); padding-top: 12px; }
+    .menu-showcase h2, .showcase-sub { display: none; }
+    .showcase-crest { width: 46px; height: 46px; }
   }
 </style>

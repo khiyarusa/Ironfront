@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "builtAt": "2027-01-01T19:41:03.676Z",
+  "builtAt": "2027-01-01T21:22:49.992Z",
   "artifacts": [
     {
       "file": "release/ironfront-server-v1.0.0-linux-x64",
@@ -9,8 +9,8 @@
     },
     {
       "file": "release/ironfront-client-v1.0.0.tar.gz",
-      "bytes": 14435812,
-      "sha256": "032ec483a776722a7560add51063bc03876dfda1b9b8ec7ffea6334ce1e62cd2"
+      "bytes": 14435871,
+      "sha256": "3f849d6898c39ff266dc739191409104a312c1f284fce339613c8f7cecbafb48"
     },
     {
       "file": "client/static/world/manifest.json",

@@ -75,6 +75,15 @@ const saveShot = async (page, name) => {
   await page.screenshot({ path: path.join(OUT, name + '.png'), fullPage: false });
   console.log('shot', name);
 };
+const settleMap = async (page) => {
+  await page.waitForFunction(() => {
+    const m = window.__ironfrontMap;
+    if (!m) return false;
+    const s = m.getRenderStats();
+    return s.rasterBase === true && s.rasterTiles >= 1 && s.rasterPending === 0 && s.rasterQueued === 0 && !m.staticDirty;
+  }, null, { polling: 200, timeout: 15000 }).catch(() => {});
+  await page.waitForTimeout(420);
+};
 
 for (const device of devices) {
   for (const lang of langs) {
@@ -101,16 +110,16 @@ for (const device of devices) {
     if (lang === 'en') await page.click('[data-testid=lang-toggle]');
     await page.waitForTimeout(500);
     await page.evaluate(() => { const m = window.__ironfrontMap; m.setAutoReduced(false); m.fitWorld(false); });
-    await page.waitForTimeout(700);
+    await settleMap(page);
     await saveShot(page, `map-world-${device.name}-${lang}`);
     await page.evaluate(({ lon, lat }) => { const m = window.__ironfrontMap; m.setAutoReduced(false); m.flyTo(lon, lat, 9, 0); }, { lon: ownProv.lon, lat: ownProv.lat });
-    await page.waitForTimeout(700);
+    await settleMap(page);
     await saveShot(page, `map-continent-${device.name}-${lang}`);
     await page.evaluate(({ lon, lat }) => { const m = window.__ironfrontMap; m.setAutoReduced(false); m.flyTo(lon, lat, 13.5, 0); }, { lon: ownProv.lon, lat: ownProv.lat });
-    await page.waitForTimeout(700);
+    await settleMap(page);
     await saveShot(page, `map-country-${device.name}-${lang}`);
     await page.evaluate(({ lon, lat }) => { const m = window.__ironfrontMap; m.setAutoReduced(false); m.flyTo(lon, lat, 32, 0); }, { lon: ownProv.lon, lat: ownProv.lat });
-    await page.waitForTimeout(700);
+    await settleMap(page);
     await saveShot(page, `map-province-${device.name}-${lang}`);
     // Province sheet on own capital
     const cbox = await page.locator('canvas').boundingBox();

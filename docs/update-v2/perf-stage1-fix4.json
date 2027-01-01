@@ -1,0 +1,185 @@
+{
+  "profile": "mobile 390x844 dpr2, 4G 4Mbps/80ms RTT, CPU 4x throttle, cache disabled",
+  "initialPayloadKb": 263.1,
+  "initialTransferKb": 263.1,
+  "initialAssetsGzipKb": 292.9,
+  "firstLoadLimitKb": 300,
+  "fullWorldDownloadKb": 263.1,
+  "worldFilesGzipKb": 1744.5,
+  "appGzipKb": 207.8,
+  "gzipLimitKb": 300,
+  "firstMapPaintMs": 2400,
+  "timeToInteractiveMs": 2400,
+  "firstMapPaintBudgetMs": 4000,
+  "navNowMs": 9735,
+  "heapMb": 18.4,
+  "heapLimitMb": 60,
+  "raster": {
+    "base": true,
+    "tiles": 8,
+    "pending": 0,
+    "targetLevel": 1,
+    "maxLevel": 3
+  },
+  "tileTransferAfterInitialKb": 0,
+  "fpsFloor": 50,
+  "onePercentFloor": 15,
+  "scenarios": [
+    {
+      "name": "world",
+      "mode": "panzoom",
+      "runs": 3,
+      "samples": [
+        {
+          "fps": 46.5,
+          "onePercentLowFps": 59.5,
+          "p99FrameMs": 16.8
+        },
+        {
+          "fps": 60,
+          "onePercentLowFps": 59.5,
+          "p99FrameMs": 16.8
+        },
+        {
+          "fps": 60.2,
+          "onePercentLowFps": 59.5,
+          "p99FrameMs": 16.8
+        }
+      ],
+      "fps": 60,
+      "onePercentLowFps": 59.5,
+      "minFps": 30,
+      "avgFrameMs": 16.67,
+      "p95FrameMs": 16.8,
+      "p99FrameMs": 16.8,
+      "maxFrameMs": 33.3,
+      "heapMb": 18.4,
+      "staticMs": 98.59,
+      "settleMs": 1002,
+      "qualityLevel": 0,
+      "labels": {
+        "total": 0,
+        "owned": 0,
+        "unclaimed": 0,
+        "ppd": 6.03
+      }
+    },
+    {
+      "name": "continent",
+      "mode": "panzoom",
+      "runs": 3,
+      "samples": [
+        {
+          "fps": 47.1,
+          "onePercentLowFps": 59.5,
+          "p99FrameMs": 16.8
+        },
+        {
+          "fps": 60.2,
+          "onePercentLowFps": 59.5,
+          "p99FrameMs": 16.8
+        },
+        {
+          "fps": 60.2,
+          "onePercentLowFps": 59.5,
+          "p99FrameMs": 16.8
+        }
+      ],
+      "fps": 60.2,
+      "onePercentLowFps": 59.5,
+      "minFps": 30,
+      "avgFrameMs": 16.62,
+      "p95FrameMs": 16.7,
+      "p99FrameMs": 16.8,
+      "maxFrameMs": 33.3,
+      "heapMb": 18.4,
+      "staticMs": 117.11,
+      "settleMs": 1110,
+      "qualityLevel": 0,
+      "labels": {
+        "total": 18,
+        "owned": 2,
+        "unclaimed": 16,
+        "ppd": 9
+      }
+    },
+    {
+      "name": "country",
+      "mode": "panzoom",
+      "runs": 3,
+      "samples": [
+        {
+          "fps": 60.1,
+          "onePercentLowFps": 59.5,
+          "p99FrameMs": 16.8
+        },
+        {
+          "fps": 54.5,
+          "onePercentLowFps": 20,
+          "p99FrameMs": 50
+        },
+        {
+          "fps": 31.5,
+          "onePercentLowFps": 12,
+          "p99FrameMs": 83.3
+        }
+      ],
+      "fps": 54.5,
+      "onePercentLowFps": 20,
+      "minFps": 20,
+      "avgFrameMs": 18.34,
+      "p95FrameMs": 33.3,
+      "p99FrameMs": 50,
+      "maxFrameMs": 50,
+      "heapMb": 18.4,
+      "staticMs": 154.05,
+      "settleMs": 1153,
+      "qualityLevel": 0,
+      "labels": {
+        "total": 17,
+        "owned": 1,
+        "unclaimed": 16,
+        "ppd": 16
+      }
+    },
+    {
+      "name": "province",
+      "mode": "panzoom",
+      "runs": 3,
+      "samples": [
+        {
+          "fps": 53.5,
+          "onePercentLowFps": 20,
+          "p99FrameMs": 50
+        },
+        {
+          "fps": 60.1,
+          "onePercentLowFps": 59.5,
+          "p99FrameMs": 16.8
+        },
+        {
+          "fps": 60.2,
+          "onePercentLowFps": 59.5,
+          "p99FrameMs": 16.8
+        }
+      ],
+      "fps": 60.1,
+      "onePercentLowFps": 59.5,
+      "minFps": 59.5,
+      "avgFrameMs": 16.63,
+      "p95FrameMs": 16.8,
+      "p99FrameMs": 16.8,
+      "maxFrameMs": 16.8,
+      "heapMb": 18.4,
+      "staticMs": 65.57,
+      "settleMs": 987,
+      "qualityLevel": 0,
+      "labels": {
+        "total": 5,
+        "owned": 1,
+        "unclaimed": 4,
+        "ppd": 42
+      }
+    }
+  ]
+}
